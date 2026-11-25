@@ -14,6 +14,8 @@ Phase 9 enhancements:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
@@ -21,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import torch
 
 from cutile_forge.cuda_tile_init import ct
+from cutile_forge.engine.radix_cache import RadixPrefixCache
 from cutile_forge.kernels.attention_gqa import (
     fused_attention_gqa,
     fused_attention_gqa_decode_pos,
@@ -49,6 +52,20 @@ if TYPE_CHECKING:
 
 GraphStrategy = Literal["bucketed", "device_masked"]
 DEFAULT_CONTEXT_BUCKETS: tuple[int, ...] = (512, 1024, 2048, 4096)
+
+
+def extend_context_buckets(context_buckets: tuple[int, ...], max_seq_len: int) -> tuple[int, ...]:
+    """Extend context buckets with power-of-two sizes up to `max_seq_len` when > 4096."""
+    buckets = list(context_buckets)
+    if context_buckets == DEFAULT_CONTEXT_BUCKETS and max_seq_len > 4096:
+        p = 8192
+        while p <= max_seq_len:
+            buckets.append(p)
+            p *= 2
+    valid = tuple(sorted({min(b, max_seq_len) for b in buckets if b > 0}))
+    if not valid or valid[-1] < max_seq_len:
+        valid = (*valid, max_seq_len)
+    return valid
 
 
 def _next_pow2(n: int) -> int:
@@ -158,28 +175,40 @@ class NativeModelRuntime:
     def __init__(
         self,
         model: Mistral7B,
-        max_seq_len: int = 2048,
+        max_seq_len: int | None = None,
         block_size: int = 16,
         kv_dtype: str = "fp16",
         use_cuda_graph: bool = True,
         graph_strategy: GraphStrategy = "bucketed",
         context_buckets: tuple[int, ...] = DEFAULT_CONTEXT_BUCKETS,
         max_batch_size: int = 1,
+        enable_prefix_cache: bool = False,
+        model_revision: str = "default",
+        adapter_id: str = "",
     ) -> None:
         self.model = model
         self.config = model.config
+        self.max_position_embeddings: int = int(self.config.max_position_embeddings)
+        if max_seq_len is None:
+            resolved_max_seq = min(2048, self.max_position_embeddings)
+        else:
+            resolved_max_seq = int(max_seq_len)
+            if resolved_max_seq > self.max_position_embeddings:
+                raise ValueError(
+                    f"max_seq_len={resolved_max_seq} exceeds model "
+                    f"max_position_embeddings={self.max_position_embeddings}"
+                )
         self.device = model.device
         self.use_cuda = self.device.type == "cuda" and torch.cuda.is_available()
         self.use_cuda_graph = use_cuda_graph and self.use_cuda
         self.graph_fallback_count: int = 0
         self.graph_strategy: GraphStrategy = graph_strategy
-        self.max_seq_len = max_seq_len
+        self.max_seq_len = resolved_max_seq
         self.block_size = block_size
 
-        valid_buckets = tuple(sorted({min(b, max_seq_len) for b in context_buckets if b > 0}))
-        if not valid_buckets or valid_buckets[-1] < max_seq_len:
-            valid_buckets = (*valid_buckets, max_seq_len)
-        self.context_buckets: tuple[int, ...] = valid_buckets
+        self.context_buckets: tuple[int, ...] = extend_context_buckets(
+            context_buckets, self.max_seq_len
+        )
 
         self.stream_manager = NativeStreamManager(self.device)
         self.kv_cache = NativePagedKVCache(
@@ -187,7 +216,7 @@ class NativeModelRuntime:
             num_kv_heads=self.config.num_key_value_heads,
             head_dim=self.config.head_dim,
             block_size=block_size,
-            max_seq_len=max_seq_len,
+            max_seq_len=self.max_seq_len,
             max_batch_size=max_batch_size,
             kv_dtype=kv_dtype,
             device=self.device,
@@ -223,6 +252,34 @@ class NativeModelRuntime:
         self._workspaces: dict[int, _DecodeGraphWorkspace] = {}
         self._last_slot_bucket: int = -1
         self._last_active_slots: tuple[int, ...] = ()
+        self.enable_prefix_cache: bool = enable_prefix_cache
+        self.model_revision: str = model_revision
+        self.adapter_id: str = adapter_id
+        self.radix_cache = RadixPrefixCache(max_entries=64)
+        self._rope_config_hash: str = hashlib.sha256(
+            json.dumps(
+                {
+                    "rope_theta": float(self.config.rope_theta),
+                    "head_dim": int(self.config.head_dim),
+                    "sliding_window": int(self.config.sliding_window or 0),
+                },
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()[:16]
+        self.last_prefix_matched_tokens: int = 0
+
+    def invalidate_prefix_cache(
+        self,
+        model_revision: str | None = None,
+        adapter_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> int:
+        """Invalidate isolated prefix cache entries on model/adapter/tenant change."""
+        return self.radix_cache.invalidate_model(
+            model_revision=model_revision,
+            adapter_id=adapter_id,
+            tenant_id=tenant_id,
+        )
 
     def _pack_layer(self, lw: MistralLayerWeights) -> _PackedNativeLayer:
         qp = _prep_perm_i32(lw.q_proj.perm, self.device)
@@ -498,6 +555,8 @@ class NativeModelRuntime:
                 n_kv_heads=cfg.num_key_value_heads,
                 head_dim=cfg.head_dim,
                 block_size=self.block_size,
+                k_scales=(self.kv_cache.k_scales[idx][:bsz] if self.kv_cache.k_scales else None),
+                v_scales=(self.kv_cache.v_scales[idx][:bsz] if self.kv_cache.v_scales else None),
             )
 
             fused_attention_gqa_decode_pos(
@@ -509,6 +568,14 @@ class NativeModelRuntime:
                 out=ws.attn_out,
                 dynamic_loop=dyn_loop,
                 sliding_window=int(cfg.sliding_window or 0),
+                k_scales=(self.kv_cache.k_scales[idx][:bsz] if self.kv_cache.k_scales else None),
+                v_scales=(self.kv_cache.v_scales[idx][:bsz] if self.kv_cache.v_scales else None),
+                block_table=(
+                    None
+                    if self.kv_cache._is_linear_mapping
+                    else self.kv_cache.block_tables[idx][:bsz]
+                ),
+                block_size=self.block_size,
             )
 
             attn_2d = ws.attn_out.view(bsz, cfg.hidden_size)
@@ -613,6 +680,16 @@ class NativeModelRuntime:
         scratch_slot = min(bucket_len - 1, self.max_seq_len - 1)
         saved_k = [kp[: ws.batch_size, :, scratch_slot, :].clone() for kp in self.kv_cache.k_pools]
         saved_v = [vp[: ws.batch_size, :, scratch_slot, :].clone() for vp in self.kv_cache.v_pools]
+        saved_ks = (
+            [ks[: ws.batch_size, scratch_slot].clone() for ks in self.kv_cache.k_scales]
+            if self.kv_cache.k_scales
+            else []
+        )
+        saved_vs = (
+            [vs[: ws.batch_size, scratch_slot].clone() for vs in self.kv_cache.v_scales]
+            if self.kv_cache.v_scales
+            else []
+        )
 
         ws.pos_buf.fill_(scratch_slot)
         ws.step_buf.fill_(0)
@@ -630,6 +707,9 @@ class NativeModelRuntime:
         for idx in range(self.config.num_hidden_layers):
             self.kv_cache.k_pools[idx][: ws.batch_size, :, scratch_slot, :].copy_(saved_k[idx])
             self.kv_cache.v_pools[idx][: ws.batch_size, :, scratch_slot, :].copy_(saved_v[idx])
+            if saved_ks:
+                self.kv_cache.k_scales[idx][: ws.batch_size, scratch_slot].copy_(saved_ks[idx])
+                self.kv_cache.v_scales[idx][: ws.batch_size, scratch_slot].copy_(saved_vs[idx])
         ws.token_id.copy_(saved_tok)
         ws.pos_buf.copy_(saved_pos)
         ws.step_buf.copy_(saved_step)
@@ -816,7 +896,7 @@ class NativeModelRuntime:
         if slot_indices is not None:
             end_p = pos_offset + seq_len
             if end_p > self.kv_cache.max_seq_len:
-                raise RuntimeError(
+                raise ValueError(
                     f"KV sequence length {end_p} exceeds max_seq_len={self.kv_cache.max_seq_len}"
                 )
             slot_t = (
@@ -824,19 +904,49 @@ class NativeModelRuntime:
                 if slot_tensor is not None
                 else torch.tensor(slot_indices, device=self.device, dtype=torch.long)
             )
-            self.kv_cache.k_pools[idx][slot_t, :, pos_offset:end_p, :] = k.to(
-                self.kv_cache.storage_dtype
-            )
-            self.kv_cache.v_pools[idx][slot_t, :, pos_offset:end_p, :] = v.to(
-                self.kv_cache.storage_dtype
-            )
-            if pos_offset == 0:
-                k_full, v_full = k, v
+            if self.kv_cache.storage_dtype == torch.float8_e4m3fn and self.kv_cache.k_scales:
+                req_k_sc64 = (k.abs().amax(dim=(1, 3)).double() / 448.0).clamp(min=1e-6)
+                req_v_sc64 = (v.abs().amax(dim=(1, 3)).double() / 448.0).clamp(min=1e-6)
+                req_k_sc = req_k_sc64.float()
+                req_v_sc = req_v_sc64.float()
+                inv_k = (1.0 / req_k_sc64).float().unsqueeze(1).unsqueeze(-1)
+                inv_v = (1.0 / req_v_sc64).float().unsqueeze(1).unsqueeze(-1)
+                self.kv_cache.k_scales[idx][slot_t, pos_offset:end_p] = req_k_sc
+                self.kv_cache.v_scales[idx][slot_t, pos_offset:end_p] = req_v_sc
+                self.kv_cache.k_pools[idx][slot_t, :, pos_offset:end_p, :] = (
+                    (k.float() * inv_k).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                )
+                self.kv_cache.v_pools[idx][slot_t, :, pos_offset:end_p, :] = (
+                    (v.float() * inv_v).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                )
+                if pos_offset == 0:
+                    k_full, v_full = k, v
+                else:
+                    ks = self.kv_cache.k_scales[idx][slot_t, :end_p].unsqueeze(1).unsqueeze(-1)
+                    vs = self.kv_cache.v_scales[idx][slot_t, :end_p].unsqueeze(1).unsqueeze(-1)
+                    k_full = (self.kv_cache.k_pools[idx][slot_t, :, :end_p, :].float() * ks).to(
+                        q.dtype
+                    )
+                    v_full = (self.kv_cache.v_pools[idx][slot_t, :, :end_p, :].float() * vs).to(
+                        q.dtype
+                    )
             else:
-                k_full = self.kv_cache.k_pools[idx][slot_t, :, :end_p, :].to(torch.float16)
-                v_full = self.kv_cache.v_pools[idx][slot_t, :, :end_p, :].to(torch.float16)
+                self.kv_cache.k_pools[idx][slot_t, :, pos_offset:end_p, :] = k.to(
+                    self.kv_cache.storage_dtype
+                )
+                self.kv_cache.v_pools[idx][slot_t, :, pos_offset:end_p, :] = v.to(
+                    self.kv_cache.storage_dtype
+                )
+                if pos_offset == 0:
+                    k_full, v_full = k, v
+                else:
+                    k_full = self.kv_cache.k_pools[idx][slot_t, :, :end_p, :].to(q.dtype)
+                    v_full = self.kv_cache.v_pools[idx][slot_t, :, :end_p, :].to(q.dtype)
         else:
             k_full, v_full = self.kv_cache.append_and_get(idx, k, v, start_pos=pos_offset)
+            if k_full.dtype != q.dtype:
+                k_full = k_full.to(q.dtype)
+                v_full = v_full.to(q.dtype)
         attn_out = fused_attention_gqa(
             q,
             k_full,
@@ -894,30 +1004,152 @@ class NativeModelRuntime:
             group_size=lw.down_proj.group_size,
         )
 
+    def _validate_context_end(self, end_pos: int) -> None:
+        limit = min(self.max_seq_len, self.max_position_embeddings)
+        if end_pos > limit:
+            raise ValueError(
+                f"Context length {end_pos} exceeds max_position_embeddings="
+                f"{self.max_position_embeddings} / max_seq_len={self.max_seq_len}"
+            )
+
     @torch.inference_mode()
-    def prefill(self, input_ids: torch.Tensor) -> torch.Tensor:
-        """Prefill prompt `(B, S)` using native CuTile kernels and return greedy next token `(B, 1)`."""
-        self.reset()
+    def prefill(
+        self,
+        input_ids: torch.Tensor,
+        chunk_size: int | None = None,
+        *,
+        tenant_id: str | None = "default",
+        model_revision: str | None = None,
+        adapter_id: str | None = None,
+        multimodal_hash: str = "",
+        use_prefix_cache: bool | None = None,
+    ) -> torch.Tensor:
+        """Prefill prompt `(B, S)` using native CuTile kernels (chunked & prefix-cache aware)."""
         ids = input_ids.to(self.device)
         if ids.ndim == 1:
             ids = ids.unsqueeze(0)
         bsz, seq_len = int(ids.shape[0]), int(ids.shape[1])
-        self.kv_cache.ensure_batch_capacity(bsz)
-        h = cutile_embedding_lookup(ids.reshape(bsz * seq_len), self._embed_w).view(
-            bsz * seq_len, self.config.hidden_size
+        self._validate_context_end(seq_len)
+        self.last_prefix_matched_tokens = 0
+
+        use_pc = (self.enable_prefix_cache if use_prefix_cache is None else use_prefix_cache) and (
+            bsz == 1 and seq_len > self.block_size
         )
-        for idx in range(self.config.num_hidden_layers):
-            h = self._forward_layer_native(idx, h, pos_offset=0, seq_len=seq_len, batch_size=bsz)
-        h_last = h.view(bsz, seq_len, self.config.hidden_size)[:, -1, :].contiguous()
-        _, next_tok = cutile_lm_head_fused(
-            h_last, self._norm_w, self._lm_head_w, eps=self.config.rms_norm_eps, top_k=1
+        rev = self.model_revision if model_revision is None else model_revision
+        adp = self.adapter_id if adapter_id is None else adapter_id
+        cache_kw: dict[str, Any] = {
+            "tenant_id": tenant_id,
+            "model_revision": rev,
+            "adapter_id": adp,
+            "kv_dtype": self.kv_cache.kv_dtype,
+            "kv_layout": "paged_bh_sd",
+            "rope_config_hash": self._rope_config_hash,
+            "sliding_window": int(self.config.sliding_window or 0),
+            "multimodal_hash": multimodal_hash,
+        }
+        tok_list: list[int] = [int(t) for t in ids[0].tolist()] if use_pc else []
+        matched_len = 0
+        if use_pc:
+            m_len, cached_kv, _ = self.radix_cache.match_prefix(tok_list, **cache_kw)
+            m_len = min(m_len, ((seq_len - 1) // self.block_size) * self.block_size)
+            if m_len > 0 and cached_kv is not None:
+                self.reset()
+                self.kv_cache.ensure_batch_capacity(1)
+                for l_idx, (k_c, v_c) in cached_kv.items():
+                    if self.kv_cache.storage_dtype in (torch.float16, torch.bfloat16):
+                        self.kv_cache.k_pools[l_idx][0:1, :, :m_len, :].copy_(
+                            k_c.to(device=self.device, dtype=self.kv_cache.storage_dtype)
+                        )
+                        self.kv_cache.v_pools[l_idx][0:1, :, :m_len, :].copy_(
+                            v_c.to(device=self.device, dtype=self.kv_cache.storage_dtype)
+                        )
+                    else:
+                        self.kv_cache.append_and_get(
+                            l_idx, k_c.to(self.device), v_c.to(self.device), start_pos=0
+                        )
+                self.kv_cache.seq_lens = [m_len] * self.config.num_hidden_layers
+                self.last_prefix_matched_tokens = m_len
+                matched_len = m_len
+
+        eff_chunk = (
+            chunk_size if chunk_size is not None else (4096 if seq_len - matched_len > 8192 else 0)
         )
-        if self._all_layers_on_gpu:
-            ws = self._get_or_create_workspace(bsz)
-            ws.token_id.copy_(next_tok.view(bsz, 1).to(torch.int32))
-            ws.pos_buf.fill_(seq_len)
-            ws.step_buf.fill_(0)
-        return next_tok.view(bsz, 1)
+        if matched_len > 0:
+            rem_start = matched_len
+            if eff_chunk > 0 and (seq_len - rem_start) > eff_chunk:
+                out_tok: torch.Tensor | None = None
+                for start in range(rem_start, seq_len, eff_chunk):
+                    end = min(seq_len, start + eff_chunk)
+                    out_tok = self.prefill_chunk(
+                        ids[:, start:end],
+                        start_pos=start,
+                        emit_next_token=(end == seq_len),
+                    )
+                assert out_tok is not None
+            else:
+                out_tok = self.prefill_chunk(
+                    ids[:, rem_start:seq_len],
+                    start_pos=rem_start,
+                    emit_next_token=True,
+                )
+                assert out_tok is not None
+            next_tok_out = out_tok
+        elif eff_chunk > 0 and seq_len > eff_chunk:
+            self.reset()
+            out_tok = None
+            for start in range(0, seq_len, eff_chunk):
+                end = min(seq_len, start + eff_chunk)
+                out_tok = self.prefill_chunk(
+                    ids[:, start:end],
+                    start_pos=start,
+                    emit_next_token=(end == seq_len),
+                )
+            assert out_tok is not None
+            next_tok_out = out_tok
+        else:
+            self.reset()
+            self.kv_cache.ensure_batch_capacity(bsz)
+            h = cutile_embedding_lookup(ids.reshape(bsz * seq_len), self._embed_w).view(
+                bsz * seq_len, self.config.hidden_size
+            )
+            for idx in range(self.config.num_hidden_layers):
+                h = self._forward_layer_native(
+                    idx, h, pos_offset=0, seq_len=seq_len, batch_size=bsz
+                )
+            h_last = h.view(bsz, seq_len, self.config.hidden_size)[:, -1, :].contiguous()
+            _, next_tok = cutile_lm_head_fused(
+                h_last, self._norm_w, self._lm_head_w, eps=self.config.rms_norm_eps, top_k=1
+            )
+            if self._all_layers_on_gpu:
+                ws = self._get_or_create_workspace(bsz)
+                ws.token_id.copy_(next_tok.view(bsz, 1).to(torch.int32))
+                ws.pos_buf.fill_(seq_len)
+                ws.step_buf.fill_(0)
+            next_tok_out = next_tok.view(bsz, 1)
+
+        if use_pc and self.use_cuda:
+            aligned_end = ((seq_len - 1) // self.block_size) * self.block_size
+            if aligned_end > matched_len and aligned_end >= self.block_size:
+                if self.kv_cache.storage_dtype in (torch.float16, torch.bfloat16):
+                    snap = {
+                        l_idx: (
+                            self.kv_cache.k_pools[l_idx][0:1, :, :aligned_end, :].clone(),
+                            self.kv_cache.v_pools[l_idx][0:1, :, :aligned_end, :].clone(),
+                        )
+                        for l_idx in range(self.config.num_hidden_layers)
+                    }
+                else:
+                    snap = {
+                        l_idx: self.kv_cache.get_kv(l_idx, end_pos=aligned_end, batch_size=1)
+                        for l_idx in range(self.config.num_hidden_layers)
+                    }
+                self.radix_cache.insert(
+                    tok_list[:aligned_end],
+                    snap,
+                    next_tok_out.float(),
+                    **cache_kw,
+                )
+        return next_tok_out
 
     @torch.inference_mode()
     def prefill_chunk(
@@ -933,6 +1165,7 @@ class NativeModelRuntime:
         if ids.ndim == 1:
             ids = ids.unsqueeze(0)
         bsz, s_chunk = int(ids.shape[0]), int(ids.shape[1])
+        self._validate_context_end(start_pos + s_chunk)
         self.kv_cache.ensure_batch_capacity(bsz)
         h = cutile_embedding_lookup(ids.reshape(bsz * s_chunk), self._embed_w).view(
             bsz * s_chunk, self.config.hidden_size
@@ -967,9 +1200,11 @@ class NativeModelRuntime:
         use_g = self.use_cuda_graph if use_graph is None else (use_graph and self.use_cuda)
         bsz = 1 if token_id is None else max(1, int(token_id.shape[0]) if token_id.ndim >= 2 else 1)
 
+        cur_pos = self.kv_cache.seq_lens[0] if pos is None else pos
+        self._validate_context_end(cur_pos + 1)
+
         if use_g and self._all_layers_on_gpu:
             ws = self._get_or_create_workspace(bsz)
-            cur_pos = self.kv_cache.seq_lens[0] if pos is None else pos
             bucket_len = self._select_bucket(cur_pos)
             try:
                 graph = self._capture_full_step_graph(ws, bucket_len)
@@ -1013,11 +1248,24 @@ class NativeModelRuntime:
         max_new_tokens: int = 32,
         sync_interval: int = 32,
         eos_token_id: int | None = None,
+        *,
+        tenant_id: str | None = "default",
+        model_revision: str | None = None,
+        adapter_id: str | None = None,
+        use_prefix_cache: bool | None = None,
+        chunk_size: int | None = None,
     ) -> tuple[list[int], dict[str, Any]]:
         """Run full prefill + native decode loop (supports chained multi-step CUDA Graph replay)."""
         t0 = time.perf_counter()
         prompt_t = torch.tensor([prompt_ids], dtype=torch.long, device=self.device)
-        next_tok = self.prefill(prompt_t)
+        next_tok = self.prefill(
+            prompt_t,
+            chunk_size=chunk_size,
+            tenant_id=tenant_id,
+            model_revision=model_revision,
+            adapter_id=adapter_id,
+            use_prefix_cache=use_prefix_cache,
+        )
         if self.use_cuda:
             torch.cuda.synchronize()
         t_prefill = (time.perf_counter() - t0) * 1000.0
@@ -1106,6 +1354,7 @@ class NativeModelRuntime:
             "decode_ms": round(t_decode, 2),
             "decode_tok_s": round((gen_n / max(1e-6, t_decode)) * 1000.0, 2),
             "ms_per_token": round(t_decode / gen_n, 2),
+            "prefix_matched_tokens": self.last_prefix_matched_tokens,
         }
 
     @staticmethod

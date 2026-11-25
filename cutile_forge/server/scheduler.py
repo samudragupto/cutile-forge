@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import heapq
+import itertools
 import threading
 import time
 from collections import deque
@@ -11,6 +12,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import torch
+
+from cutile_forge.runtime.native_kv_cache import DynamicBlockPool, KVCapacityError
 
 
 @dataclass
@@ -23,6 +26,9 @@ class ScheduledRequest:
     queue: asyncio.Queue[int | None | Exception] | None
     future: asyncio.Future[list[int]] | None = None
     stream: bool = True
+    tenant_id: str = "default"
+    req_key: str = ""
+    bypass_count: int = 0
     tokens_acc: list[int] = field(default_factory=list)
     cancel_event: threading.Event = field(default_factory=threading.Event)
     enqueued_at: float = field(default_factory=time.perf_counter)
@@ -46,11 +52,18 @@ class ContinuousBatchScheduler:
         max_batch_size: int = 64,
         batch_wait_ms: float = 1.5,
         telemetry: dict[str, Any] | None = None,
+        block_pool: DynamicBlockPool | None = None,
+        max_bypass_count: int = 4,
+        sliding_window: int = 0,
     ) -> None:
         self.runtime = runtime
         self.max_batch_size = max(1, int(max_batch_size))
         self.batch_wait_s = max(0.0, float(batch_wait_ms) / 1000.0)
         self._telemetry = telemetry
+        self.block_pool = block_pool
+        self.max_bypass_count = max(1, int(max_bypass_count))
+        self.sliding_window = max(0, int(sliding_window))
+        self._req_counter = itertools.count(1)
 
         self._lock = threading.Lock()
         self._wake = threading.Condition(self._lock)
@@ -81,19 +94,46 @@ class ContinuousBatchScheduler:
             return len(self._free_slots)
 
     def enqueue(
-        self, prompt_ids: list[int], max_tokens: int, stream: bool = True
+        self,
+        prompt_ids: list[int],
+        max_tokens: int,
+        stream: bool = True,
+        tenant_id: str = "default",
     ) -> ScheduledRequest:
         """Enqueue a prompt onto the continuous batching GPU loop."""
+        ids = [int(x) for x in prompt_ids]
+        mtok = max(1, int(max_tokens))
+        rt_max_seq = int(getattr(self.runtime, "max_seq_len", 131072))
+        rt_max_pos = int(getattr(self.runtime, "max_position_embeddings", rt_max_seq))
+        limit = min(rt_max_seq, rt_max_pos)
+        if len(ids) + mtok > limit:
+            raise ValueError(
+                f"prompt_tokens ({len(ids)}) + max_tokens ({mtok}) exceeds context limit {limit}"
+            )
+        req_key = f"sched-{next(self._req_counter)}"
+        if self.block_pool is not None:
+            need_blocks = max(
+                1, (len(ids) + self.block_pool.block_size - 1) // self.block_pool.block_size
+            )
+            if need_blocks > self.block_pool.total_blocks:
+                self.block_pool.capacity_rejections += 1
+                raise KVCapacityError(
+                    f"Prompt requires {need_blocks} KV blocks exceeding pool capacity "
+                    f"{self.block_pool.total_blocks}"
+                )
+
         loop = asyncio.get_running_loop()
         q: asyncio.Queue[int | None | Exception] | None = asyncio.Queue() if stream else None
         fut: asyncio.Future[list[int]] | None = None if stream else loop.create_future()
         req = ScheduledRequest(
-            prompt_ids=[int(x) for x in prompt_ids],
-            max_tokens=max(1, int(max_tokens)),
+            prompt_ids=ids,
+            max_tokens=mtok,
             loop=loop,
             queue=q,
             future=fut,
             stream=stream,
+            tenant_id=tenant_id,
+            req_key=req_key,
         )
         with self._lock:
             self._pending.append(req)
@@ -104,6 +144,17 @@ class ContinuousBatchScheduler:
         """Signal worker thread shutdown and wait briefly for drain."""
         with self._lock:
             self._stop = True
+            for req in self._pending:
+                req.cancel_event.set()
+            for slot_obj in self._active.values():
+                slot_obj.req.cancel_event.set()
+                if self.block_pool is not None:
+                    self.block_pool.free_request_blocks(
+                        slot_obj.req.req_key, record_stream_event=False
+                    )
+            self._active.clear()
+            self._free_slots = list(range(self.max_batch_size))
+            heapq.heapify(self._free_slots)
             self._wake.notify_all()
         if self._thread.is_alive():
             self._thread.join(timeout=timeout_s)
@@ -169,7 +220,9 @@ class ContinuousBatchScheduler:
             pass
 
     def _release_slot_locked(self, slot_id: int) -> None:
-        self._active.pop(slot_id, None)
+        slot_obj = self._active.pop(slot_id, None)
+        if self.block_pool is not None and slot_obj is not None:
+            self.block_pool.free_request_blocks(slot_obj.req.req_key)
         if slot_id not in self._free_slots:
             heapq.heappush(self._free_slots, slot_id)
         if hasattr(self.runtime, "clear_slot"):
@@ -215,12 +268,45 @@ class ContinuousBatchScheduler:
                             prev_pending = len(self._pending)
                             deadline = min(max_deadline, time.perf_counter() + 0.002)
 
-                while self._pending and self._free_slots:
-                    req = self._pending.popleft()
-                    if req.cancel_event.is_set():
-                        continue
-                    sid = heapq.heappop(self._free_slots)
-                    admit.append((sid, req))
+                if self.block_pool is None:
+                    while self._pending and self._free_slots:
+                        req = self._pending.popleft()
+                        if req.cancel_event.is_set():
+                            continue
+                        sid = heapq.heappop(self._free_slots)
+                        admit.append((sid, req))
+                else:
+                    head_blocked = False
+                    new_pending: deque[ScheduledRequest] = deque()
+                    while self._pending:
+                        req = self._pending.popleft()
+                        if req.cancel_event.is_set():
+                            continue
+                        if not self._free_slots:
+                            new_pending.append(req)
+                            new_pending.extend(self._pending)
+                            self._pending.clear()
+                            break
+                        if head_blocked:
+                            new_pending.append(req)
+                            continue
+                        need_blks = max(
+                            1,
+                            (len(req.prompt_ids) + self.block_pool.block_size - 1)
+                            // self.block_pool.block_size,
+                        )
+                        try:
+                            self.block_pool.alloc_blocks(req.req_key, need_blks)
+                        except KVCapacityError:
+                            if not new_pending and req.bypass_count >= self.max_bypass_count:
+                                head_blocked = True
+                            new_pending.append(req)
+                            continue
+                        for skipped_req in new_pending:
+                            skipped_req.bypass_count += 1
+                        sid = heapq.heappop(self._free_slots)
+                        admit.append((sid, req))
+                    self._pending = new_pending
 
                 decode_list = list(self._active.values())
 
@@ -275,6 +361,8 @@ class ContinuousBatchScheduler:
                     for sid, req, tok0 in pending_deliver:
                         if req.cancel_event.is_set():
                             with self._lock:
+                                if self.block_pool is not None:
+                                    self.block_pool.free_request_blocks(req.req_key)
                                 if hasattr(self.runtime, "clear_slot"):
                                     self.runtime.clear_slot(sid)
                                 heapq.heappush(self._free_slots, sid)
@@ -283,6 +371,8 @@ class ContinuousBatchScheduler:
                         if req.max_tokens <= 1:
                             self._deliver_done(req)
                             with self._lock:
+                                if self.block_pool is not None:
+                                    self.block_pool.free_request_blocks(req.req_key)
                                 if hasattr(self.runtime, "clear_slot"):
                                     self.runtime.clear_slot(sid)
                                 heapq.heappush(self._free_slots, sid)
@@ -307,6 +397,8 @@ class ContinuousBatchScheduler:
                         for sid, req in admit:
                             self._deliver_error(req, exc)
                             self._active.pop(sid, None)
+                            if self.block_pool is not None:
+                                self.block_pool.free_request_blocks(req.req_key)
                             if hasattr(self.runtime, "clear_slot"):
                                 self.runtime.clear_slot(sid)
                             if sid not in self._free_slots:
@@ -316,7 +408,21 @@ class ContinuousBatchScheduler:
 
             # 2. Execute continuous decode step(s) across all currently active slots
             with self._lock:
-                decode_list = [s for s in self._active.values() if not s.req.cancel_event.is_set()]
+                decode_list = []
+                for s in list(self._active.values()):
+                    if s.req.cancel_event.is_set():
+                        self._release_slot_locked(s.slot_id)
+                        continue
+                    if self.block_pool is not None:
+                        try:
+                            self.block_pool.ensure_blocks_for_pos(
+                                s.req.req_key, s.pos + 1, sliding_window=self.sliding_window
+                            )
+                        except KVCapacityError as cap_exc:
+                            self._deliver_error(s.req, cap_exc)
+                            self._release_slot_locked(s.slot_id)
+                            continue
+                    decode_list.append(s)
                 if not decode_list:
                     self._sync_slot_metrics_locked()
                     continue

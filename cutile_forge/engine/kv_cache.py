@@ -7,6 +7,16 @@ from dataclasses import dataclass
 
 import torch
 
+from cutile_forge.runtime.native_kv_cache import BlockState, DynamicBlockPool, KVCapacityError
+
+__all__ = [
+    "BlockState",
+    "DynamicBlockPool",
+    "KVCapacityError",
+    "KVPage",
+    "PagedKVCache",
+]
+
 
 @dataclass
 class KVPage:

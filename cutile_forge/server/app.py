@@ -19,6 +19,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from cutile_forge import __version__
+from cutile_forge.runtime.native_kv_cache import KVCapacityError
 from cutile_forge.server.scheduler import ContinuousBatchScheduler
 
 logger = logging.getLogger(__name__)
@@ -191,6 +192,8 @@ def create_app(
     api_key: str | None = None,
     max_concurrent_requests: int = 64,
     max_prompt_tokens: int = 2048,
+    block_pool: Any | None = None,
+    scheduler: ContinuousBatchScheduler | None = None,
 ) -> FastAPI:
     """Create FastAPI app exposing `/health`, `/metrics`, `/v1/models`, and `/v1/chat/completions`."""
     telemetry: dict[str, Any] = {
@@ -215,17 +218,19 @@ def create_app(
         "host_rss_mb": 0.0,
     }
     native_rt = getattr(engine, "runtime", None)
-    scheduler: ContinuousBatchScheduler | None = None
     gpu_executor: concurrent.futures.ThreadPoolExecutor | None = None
     batcher: DynamicBatcher | None = None
     batch_lock: asyncio.Lock | None = None
 
-    if native_rt is not None and hasattr(native_rt, "prefill_into_slots"):
+    if scheduler is not None:
+        pass
+    elif native_rt is not None and hasattr(native_rt, "prefill_into_slots"):
         scheduler = ContinuousBatchScheduler(
             native_rt,
             max_batch_size=max_batch_size,
             batch_wait_ms=batch_wait_ms,
             telemetry=telemetry,
+            block_pool=block_pool,
         )
     else:
         gpu_executor = concurrent.futures.ThreadPoolExecutor(
@@ -261,13 +266,14 @@ def create_app(
         errs[key] = int(errs.get(key, 0)) + 1
 
     def _authorize(request: Request) -> str:
+        tenant_hdr = request.headers.get("x-tenant-id") or request.headers.get("x-user-id")
         if api_key is None:
-            return request.headers.get("x-user-id", "anonymous")
+            return tenant_hdr or "anonymous"
         auth = request.headers.get("authorization", "")
         if auth != f"Bearer {api_key}":
             _record_error(401)
             raise HTTPException(status_code=401, detail="Unauthorized")
-        return request.headers.get("x-user-id", f"auth:{auth[-6:]}")
+        return tenant_hdr or f"auth:{auth[-6:]}"
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
@@ -384,7 +390,18 @@ def create_app(
         created = int(time.time())
 
         if req.stream and scheduler is not None:
-            slot_req = scheduler.enqueue(p_tok_list, max_tokens=req.max_tokens, stream=True)
+            try:
+                slot_req = scheduler.enqueue(
+                    p_tok_list, max_tokens=req.max_tokens, stream=True, tenant_id=tenant
+                )
+            except KVCapacityError as cap_exc:
+                telemetry["requests_inflight"] = max(0, telemetry["requests_inflight"] - 1)
+                _record_error(503)
+                raise HTTPException(status_code=503, detail=str(cap_exc)) from cap_exc
+            except ValueError as val_exc:
+                telemetry["requests_inflight"] = max(0, telemetry["requests_inflight"] - 1)
+                _record_error(400)
+                raise HTTPException(status_code=400, detail=str(val_exc)) from val_exc
             assert slot_req.queue is not None
 
             async def continuous_event_stream() -> AsyncIterator[str]:
@@ -535,7 +552,9 @@ def create_app(
 
         try:
             if scheduler is not None:
-                slot_req = scheduler.enqueue(p_tok_list, max_tokens=req.max_tokens, stream=False)
+                slot_req = scheduler.enqueue(
+                    p_tok_list, max_tokens=req.max_tokens, stream=False, tenant_id=tenant
+                )
                 assert slot_req.future is not None
                 out_ids = await slot_req.future
             else:
@@ -549,6 +568,12 @@ def create_app(
                 )
             telemetry["tokens_generated_total"] += len(out_ids)
             telemetry["requests_succeeded"] += 1
+        except KVCapacityError as cap_exc:
+            _record_error(503)
+            raise HTTPException(status_code=503, detail=str(cap_exc)) from cap_exc
+        except ValueError as val_exc:
+            _record_error(400)
+            raise HTTPException(status_code=400, detail=str(val_exc)) from val_exc
         except HTTPException as exc:
             _record_error(exc.status_code)
             raise

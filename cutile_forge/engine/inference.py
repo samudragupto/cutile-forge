@@ -6,6 +6,7 @@ import os
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -338,16 +339,26 @@ class InferenceEngine:
         self,
         prompt_ids: torch.Tensor,
         backend: str = "cutile",
+        tenant_id: str = "default",
+        model_revision: str = "default",
     ) -> torch.Tensor:
-        """Run prefill for `(1, S)` prompt with RadixPrefixCache reuse."""
+        """Run prefill for `(1, S)` prompt with isolated RadixPrefixCache reuse."""
         if prompt_ids.ndim == 1:
             prompt_ids = prompt_ids.unsqueeze(0)
         prompt_ids = prompt_ids.to(self.model.device)
         self.kv_cache.reset()
 
         tok_list: list[int] = [int(t) for t in prompt_ids[0].tolist()]
+        cache_kw: dict[str, Any] = {
+            "tenant_id": tenant_id,
+            "model_revision": model_revision,
+            "kv_dtype": self.kv_cache.kv_dtype,
+            "sliding_window": self.config.sliding_window,
+        }
         if self.enable_radix_cache and len(tok_list) > 0:
-            matched_len, cached_kv, cached_logits = self.radix_cache.match_prefix(tok_list)
+            matched_len, cached_kv, cached_logits = self.radix_cache.match_prefix(
+                tok_list, **cache_kw
+            )
             if matched_len > 0 and cached_kv is not None:
                 for l_idx, (k_c, v_c) in cached_kv.items():
                     self.kv_cache.update(
@@ -368,7 +379,7 @@ class InferenceEngine:
                     l_idx: self.kv_cache.get_kv(l_idx)
                     for l_idx in range(self.config.num_hidden_layers)
                 }
-                self.radix_cache.insert(tok_list, kv_snap, logits)
+                self.radix_cache.insert(tok_list, kv_snap, logits, **cache_kw)
                 return logits
 
         logits = self.model.forward(
@@ -382,7 +393,7 @@ class InferenceEngine:
             kv_snap = {
                 l_idx: self.kv_cache.get_kv(l_idx) for l_idx in range(self.config.num_hidden_layers)
             }
-            self.radix_cache.insert(tok_list, kv_snap, logits)
+            self.radix_cache.insert(tok_list, kv_snap, logits, **cache_kw)
         return logits
 
     @torch.inference_mode()

@@ -417,7 +417,7 @@ class Mistral7B:
             model_gb=max(4.16, est_model_gb),
             gpu_vram_gb=self.gpu_config.vram_gb,
         )
-        max_pos = min(self.config.max_position_embeddings, 32768)
+        max_pos = self.config.max_position_embeddings
         self.cos, self.sin = precompute_rope_freqs(
             max_pos, self.config.head_dim, theta=self.config.rope_theta, device=self.device
         )

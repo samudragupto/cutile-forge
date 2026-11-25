@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -9,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from cutile_forge.cuda_tile_init import ct
+from cutile_forge.engine.radix_cache import RadixPrefixCache
 from cutile_forge.kernels.attention_gqa import (
     fused_attention_gqa,
     fused_attention_gqa_decode_pos,
@@ -23,7 +26,12 @@ from cutile_forge.kernels.gemm_dequant_silu import fused_swiglu_fp16
 from cutile_forge.kernels.layernorm_residual import fused_rmsnorm_residual
 from cutile_forge.kernels.rmsnorm import cutile_rmsnorm
 from cutile_forge.kernels.rope import apply_rope, apply_rope_qk_kv_write_pos
-from cutile_forge.runtime.native_engine import DEFAULT_CONTEXT_BUCKETS, GraphStrategy, _next_pow2
+from cutile_forge.runtime.native_engine import (
+    DEFAULT_CONTEXT_BUCKETS,
+    GraphStrategy,
+    _next_pow2,
+    extend_context_buckets,
+)
 from cutile_forge.runtime.native_kv_cache import NativePagedKVCache
 from cutile_forge.runtime.native_stream import NativeStreamManager
 
@@ -75,13 +83,16 @@ class NativeFP16DecoderRuntime:
         self,
         graph: UnifiedModelGraph,
         weights: dict[str, Any],
-        max_seq_len: int = 2048,
+        max_seq_len: int | None = None,
         block_size: int = 16,
         kv_dtype: str = "fp16",
         use_cuda_graph: bool = True,
         graph_strategy: GraphStrategy = "bucketed",
         context_buckets: tuple[int, ...] = DEFAULT_CONTEXT_BUCKETS,
         max_batch_size: int = 1,
+        enable_prefix_cache: bool = False,
+        model_revision: str = "default",
+        adapter_id: str = "",
     ) -> None:
         from cutile_forge.models.model_graph import (
             DenseTransformerBlock,
@@ -95,6 +106,22 @@ class NativeFP16DecoderRuntime:
         if b0.norm_type != "rmsnorm" or b0.activation != "silu":
             raise ValueError(f"Unsupported norm/activation: {b0.norm_type}/{b0.activation}")
 
+        hf_cfg = graph.metadata.get("hf_config") or {}
+        if "max_position_embeddings" in hf_cfg and hf_cfg["max_position_embeddings"] is not None:
+            model_max_pos = int(hf_cfg["max_position_embeddings"])
+        else:
+            model_max_pos = max(131072, int(max_seq_len or 2048))
+        self.max_position_embeddings: int = model_max_pos
+        if max_seq_len is None:
+            resolved_max_seq = min(2048, model_max_pos)
+        else:
+            resolved_max_seq = int(max_seq_len)
+            if resolved_max_seq > model_max_pos:
+                raise ValueError(
+                    f"max_seq_len={resolved_max_seq} exceeds model "
+                    f"max_position_embeddings={model_max_pos}"
+                )
+
         self.graph = graph
         self.num_layers = len(graph.blocks)
         self.num_attention_heads = b0.num_attention_heads
@@ -103,7 +130,7 @@ class NativeFP16DecoderRuntime:
         self.hidden_size = self.num_attention_heads * self.head_dim
         self.rms_norm_eps = b0.rms_norm_eps
         self.sliding_window = int(b0.sliding_window or 0)
-        self.max_seq_len = max_seq_len
+        self.max_seq_len = resolved_max_seq
         self.block_size = block_size
         self.max_batch_size = max(1, max_batch_size)
         self.graph_strategy: GraphStrategy = graph_strategy
@@ -114,10 +141,9 @@ class NativeFP16DecoderRuntime:
         self.use_cuda = self.device.type == "cuda" and torch.cuda.is_available()
         self.use_cuda_graph = use_cuda_graph and self.use_cuda
 
-        valid_buckets = tuple(sorted({min(b, max_seq_len) for b in context_buckets if b > 0}))
-        if not valid_buckets or valid_buckets[-1] < max_seq_len:
-            valid_buckets = (*valid_buckets, max_seq_len)
-        self.context_buckets: tuple[int, ...] = valid_buckets
+        self.context_buckets: tuple[int, ...] = extend_context_buckets(
+            context_buckets, self.max_seq_len
+        )
 
         self._norm_w = weights["norm_w"].contiguous()
         self._lm_head_rows = weights["lm_head"].t().contiguous()
@@ -147,7 +173,7 @@ class NativeFP16DecoderRuntime:
         self.intermediate_size = int(self._packed_layers[0].w_gate.shape[1])
 
         self._cos, self._sin = compute_scaled_rope_freqs(
-            max_seq_len,
+            self.max_seq_len,
             self.head_dim,
             theta=b0.rope_theta,
             rope_scaling=b0.rope_scaling,
@@ -161,16 +187,45 @@ class NativeFP16DecoderRuntime:
             num_kv_heads=self.num_key_value_heads,
             head_dim=self.head_dim,
             block_size=block_size,
-            max_seq_len=max_seq_len,
+            max_seq_len=self.max_seq_len,
             max_batch_size=self.max_batch_size,
             kv_dtype=kv_dtype,
             device=self.device,
             stream_manager=self.stream_manager,
         )
         self._workspaces: dict[int, _DecodeFP16Workspace] = {}
+        self.enable_prefix_cache: bool = enable_prefix_cache
+        self.model_revision: str = model_revision
+        self.adapter_id: str = adapter_id
+        self.radix_cache = RadixPrefixCache(max_entries=64)
+        self._rope_config_hash: str = hashlib.sha256(
+            json.dumps(
+                {
+                    "rope_theta": b0.rope_theta,
+                    "rope_scaling": b0.rope_scaling,
+                    "head_dim": self.head_dim,
+                    "sliding_window": self.sliding_window,
+                },
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()[:16]
+        self.last_prefix_matched_tokens: int = 0
 
     def reset(self) -> None:
         self.kv_cache.reset()
+
+    def invalidate_prefix_cache(
+        self,
+        model_revision: str | None = None,
+        adapter_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> int:
+        """Invalidate isolated prefix cache entries on model/adapter/tenant change."""
+        return self.radix_cache.invalidate_model(
+            model_revision=model_revision,
+            adapter_id=adapter_id,
+            tenant_id=tenant_id,
+        )
 
     def _select_bucket(self, pos: int) -> int:
         if self.graph_strategy == "device_masked":
@@ -277,6 +332,8 @@ class NativeFP16DecoderRuntime:
                 n_kv_heads=self.num_key_value_heads,
                 head_dim=self.head_dim,
                 block_size=self.block_size,
+                k_scales=(self.kv_cache.k_scales[idx][:bsz] if self.kv_cache.k_scales else None),
+                v_scales=(self.kv_cache.v_scales[idx][:bsz] if self.kv_cache.v_scales else None),
             )
             fused_attention_gqa_decode_pos(
                 ws.q_rot,
@@ -287,6 +344,14 @@ class NativeFP16DecoderRuntime:
                 out=ws.attn_out,
                 dynamic_loop=dyn_loop,
                 sliding_window=self.sliding_window,
+                k_scales=(self.kv_cache.k_scales[idx][:bsz] if self.kv_cache.k_scales else None),
+                v_scales=(self.kv_cache.v_scales[idx][:bsz] if self.kv_cache.v_scales else None),
+                block_table=(
+                    None
+                    if self.kv_cache._is_linear_mapping
+                    else self.kv_cache.block_tables[idx][:bsz]
+                ),
+                block_size=self.block_size,
             )
             cutile_gemm_fp16(
                 ws.attn_out.view(bsz, self.hidden_size),
@@ -346,6 +411,16 @@ class NativeFP16DecoderRuntime:
         scratch_slot = min(bucket_len - 1, self.max_seq_len - 1)
         saved_k = [kp[: ws.batch_size, :, scratch_slot, :].clone() for kp in self.kv_cache.k_pools]
         saved_v = [vp[: ws.batch_size, :, scratch_slot, :].clone() for vp in self.kv_cache.v_pools]
+        saved_ks = (
+            [ks[: ws.batch_size, scratch_slot].clone() for ks in self.kv_cache.k_scales]
+            if self.kv_cache.k_scales
+            else []
+        )
+        saved_vs = (
+            [vs[: ws.batch_size, scratch_slot].clone() for vs in self.kv_cache.v_scales]
+            if self.kv_cache.v_scales
+            else []
+        )
 
         ws.pos_buf.fill_(scratch_slot)
         ws.step_buf.fill_(0)
@@ -362,6 +437,9 @@ class NativeFP16DecoderRuntime:
         for idx in range(self.num_layers):
             self.kv_cache.k_pools[idx][: ws.batch_size, :, scratch_slot, :].copy_(saved_k[idx])
             self.kv_cache.v_pools[idx][: ws.batch_size, :, scratch_slot, :].copy_(saved_v[idx])
+            if saved_ks:
+                self.kv_cache.k_scales[idx][: ws.batch_size, scratch_slot].copy_(saved_ks[idx])
+                self.kv_cache.v_scales[idx][: ws.batch_size, scratch_slot].copy_(saved_vs[idx])
         ws.token_id.copy_(saved_tok)
         ws.pos_buf.copy_(saved_pos)
         ws.step_buf.copy_(saved_step)
@@ -397,6 +475,9 @@ class NativeFP16DecoderRuntime:
         q = apply_rope(q, self._cos, self._sin, position_offset=pos_offset)
         k = apply_rope(k, self._cos, self._sin, position_offset=pos_offset)
         k_full, v_full = self.kv_cache.append_and_get(idx, k, v, start_pos=pos_offset)
+        if k_full.dtype != q.dtype:
+            k_full = k_full.to(q.dtype)
+            v_full = v_full.to(q.dtype)
         attn_out = fused_attention_gqa(
             q, k_full, v_full, causal=True, sliding_window=self.sliding_window
         )
@@ -412,29 +493,187 @@ class NativeFP16DecoderRuntime:
         act_mul = fused_swiglu_fp16(post_norm, pl.w_gate, pl.w_up)
         return cutile_gemm_fp16(act_mul, pl.w_down, residual=res_mid)
 
+    def _validate_context_end(self, end_pos: int) -> None:
+        limit = min(self.max_seq_len, self.max_position_embeddings)
+        if end_pos > limit:
+            raise ValueError(
+                f"Context length {end_pos} exceeds max_position_embeddings="
+                f"{self.max_position_embeddings} / max_seq_len={self.max_seq_len}"
+            )
+
     @torch.inference_mode()
-    def prefill(self, input_ids: torch.Tensor) -> torch.Tensor:
-        """Prefill `(B, S)` prompt using native CuTile kernels and return greedy `(B, 1)` token."""
-        self.reset()
-        ids = input_ids.to(self.device)
+    def prefill_chunk(
+        self,
+        chunk_ids: torch.Tensor,
+        start_pos: int,
+        emit_next_token: bool = False,
+    ) -> torch.Tensor | None:
+        """Process one chunk `(B, S_chunk)` at `start_pos` for long-context chunked prefill."""
+        if start_pos == 0:
+            self.reset()
+        ids = chunk_ids.to(self.device)
         if ids.ndim == 1:
             ids = ids.unsqueeze(0)
-        bsz, seq_len = int(ids.shape[0]), int(ids.shape[1])
+        bsz, s_chunk = int(ids.shape[0]), int(ids.shape[1])
+        self._validate_context_end(start_pos + s_chunk)
         self.kv_cache.ensure_batch_capacity(bsz)
-        h = cutile_embedding_lookup(ids.reshape(bsz * seq_len), self._embed_w).view(
-            bsz * seq_len, self.hidden_size
+        h = cutile_embedding_lookup(ids.reshape(bsz * s_chunk), self._embed_w).view(
+            bsz * s_chunk, self.hidden_size
         )
         for idx in range(self.num_layers):
-            h = self._forward_prefill_layer(idx, h, pos_offset=0, seq_len=seq_len, batch_size=bsz)
-        h_last = h.view(bsz, seq_len, self.hidden_size)[:, -1, :].contiguous()
+            h = self._forward_prefill_layer(
+                idx, h, pos_offset=start_pos, seq_len=s_chunk, batch_size=bsz
+            )
+        if not emit_next_token:
+            return None
+        h_last = h.view(bsz, s_chunk, self.hidden_size)[:, -1, :].contiguous()
         _, next_tok = cutile_lm_head_fused(
             h_last, self._norm_w, self._lm_head_rows, eps=self.rms_norm_eps, top_k=1
         )
         ws = self._get_or_create_workspace(bsz)
         ws.token_id.copy_(next_tok.view(bsz, 1).to(torch.int32))
-        ws.pos_buf.fill_(seq_len)
+        ws.pos_buf.fill_(start_pos + s_chunk)
         ws.step_buf.fill_(0)
         return next_tok.view(bsz, 1)
+
+    @torch.inference_mode()
+    def prefill(
+        self,
+        input_ids: torch.Tensor,
+        chunk_size: int | None = None,
+        *,
+        tenant_id: str | None = "default",
+        model_revision: str | None = None,
+        adapter_id: str | None = None,
+        multimodal_hash: str = "",
+        use_prefix_cache: bool | None = None,
+    ) -> torch.Tensor:
+        """Prefill `(B, S)` prompt using native CuTile kernels (chunked & prefix-cache aware)."""
+        ids = input_ids.to(self.device)
+        if ids.ndim == 1:
+            ids = ids.unsqueeze(0)
+        bsz, seq_len = int(ids.shape[0]), int(ids.shape[1])
+        self._validate_context_end(seq_len)
+        self.last_prefix_matched_tokens = 0
+
+        use_pc = (self.enable_prefix_cache if use_prefix_cache is None else use_prefix_cache) and (
+            bsz == 1 and seq_len > self.block_size
+        )
+        rev = self.model_revision if model_revision is None else model_revision
+        adp = self.adapter_id if adapter_id is None else adapter_id
+        cache_kw: dict[str, Any] = {
+            "tenant_id": tenant_id,
+            "model_revision": rev,
+            "adapter_id": adp,
+            "kv_dtype": self.kv_cache.kv_dtype,
+            "kv_layout": "paged_bh_sd",
+            "rope_config_hash": self._rope_config_hash,
+            "sliding_window": self.sliding_window,
+            "multimodal_hash": multimodal_hash,
+        }
+        tok_list: list[int] = [int(t) for t in ids[0].tolist()] if use_pc else []
+        matched_len = 0
+        if use_pc:
+            m_len, cached_kv, _ = self.radix_cache.match_prefix(tok_list, **cache_kw)
+            # Ensure block-aligned prefix leaves >= 1 uncached tail token
+            m_len = min(m_len, ((seq_len - 1) // self.block_size) * self.block_size)
+            if m_len > 0 and cached_kv is not None:
+                self.reset()
+                self.kv_cache.ensure_batch_capacity(1)
+                for l_idx, (k_c, v_c) in cached_kv.items():
+                    if self.kv_cache.storage_dtype in (torch.float16, torch.bfloat16):
+                        self.kv_cache.k_pools[l_idx][0:1, :, :m_len, :].copy_(
+                            k_c.to(device=self.device, dtype=self.kv_cache.storage_dtype)
+                        )
+                        self.kv_cache.v_pools[l_idx][0:1, :, :m_len, :].copy_(
+                            v_c.to(device=self.device, dtype=self.kv_cache.storage_dtype)
+                        )
+                    else:
+                        self.kv_cache.append_and_get(
+                            l_idx, k_c.to(self.device), v_c.to(self.device), start_pos=0
+                        )
+                self.kv_cache.seq_lens = [m_len] * self.num_layers
+                self.last_prefix_matched_tokens = m_len
+                matched_len = m_len
+
+        eff_chunk = (
+            chunk_size if chunk_size is not None else (4096 if seq_len - matched_len > 8192 else 0)
+        )
+        if matched_len > 0:
+            rem_start = matched_len
+            if eff_chunk > 0 and (seq_len - rem_start) > eff_chunk:
+                out_tok: torch.Tensor | None = None
+                for start in range(rem_start, seq_len, eff_chunk):
+                    end = min(seq_len, start + eff_chunk)
+                    out_tok = self.prefill_chunk(
+                        ids[:, start:end],
+                        start_pos=start,
+                        emit_next_token=(end == seq_len),
+                    )
+                assert out_tok is not None
+            else:
+                out_tok = self.prefill_chunk(
+                    ids[:, rem_start:seq_len],
+                    start_pos=rem_start,
+                    emit_next_token=True,
+                )
+                assert out_tok is not None
+            next_tok_out = out_tok
+        elif eff_chunk > 0 and seq_len > eff_chunk:
+            self.reset()
+            out_tok = None
+            for start in range(0, seq_len, eff_chunk):
+                end = min(seq_len, start + eff_chunk)
+                out_tok = self.prefill_chunk(
+                    ids[:, start:end],
+                    start_pos=start,
+                    emit_next_token=(end == seq_len),
+                )
+            assert out_tok is not None
+            next_tok_out = out_tok
+        else:
+            self.reset()
+            self.kv_cache.ensure_batch_capacity(bsz)
+            h = cutile_embedding_lookup(ids.reshape(bsz * seq_len), self._embed_w).view(
+                bsz * seq_len, self.hidden_size
+            )
+            for idx in range(self.num_layers):
+                h = self._forward_prefill_layer(
+                    idx, h, pos_offset=0, seq_len=seq_len, batch_size=bsz
+                )
+            h_last = h.view(bsz, seq_len, self.hidden_size)[:, -1, :].contiguous()
+            _, next_tok = cutile_lm_head_fused(
+                h_last, self._norm_w, self._lm_head_rows, eps=self.rms_norm_eps, top_k=1
+            )
+            ws = self._get_or_create_workspace(bsz)
+            ws.token_id.copy_(next_tok.view(bsz, 1).to(torch.int32))
+            ws.pos_buf.fill_(seq_len)
+            ws.step_buf.fill_(0)
+            next_tok_out = next_tok.view(bsz, 1)
+
+        if use_pc:
+            aligned_end = ((seq_len - 1) // self.block_size) * self.block_size
+            if aligned_end > matched_len and aligned_end >= self.block_size:
+                if self.kv_cache.storage_dtype in (torch.float16, torch.bfloat16):
+                    snap = {
+                        l_idx: (
+                            self.kv_cache.k_pools[l_idx][0:1, :, :aligned_end, :].clone(),
+                            self.kv_cache.v_pools[l_idx][0:1, :, :aligned_end, :].clone(),
+                        )
+                        for l_idx in range(self.num_layers)
+                    }
+                else:
+                    snap = {
+                        l_idx: self.kv_cache.get_kv(l_idx, end_pos=aligned_end, batch_size=1)
+                        for l_idx in range(self.num_layers)
+                    }
+                self.radix_cache.insert(
+                    tok_list[:aligned_end],
+                    snap,
+                    next_tok_out.float(),
+                    **cache_kw,
+                )
+        return next_tok_out
 
     @torch.inference_mode()
     def decode_step(
@@ -448,9 +687,11 @@ class NativeFP16DecoderRuntime:
         use_g = self.use_cuda_graph if use_graph is None else (use_graph and self.use_cuda)
         bsz = 1 if token_id is None else max(1, int(token_id.shape[0]) if token_id.ndim >= 2 else 1)
 
+        cur_pos = self.kv_cache.seq_lens[0] if pos is None else pos
+        self._validate_context_end(cur_pos + 1)
+
         if use_g and self.use_cuda:
             ws = self._get_or_create_workspace(bsz)
-            cur_pos = self.kv_cache.seq_lens[0] if pos is None else pos
             bucket_len = self._select_bucket(cur_pos)
             try:
                 graph = self._capture_full_step_graph(ws, bucket_len)
@@ -485,6 +726,12 @@ class NativeFP16DecoderRuntime:
         max_new_tokens: int = 32,
         eos_token_id: int | None = None,
         sync_interval: int = 32,
+        *,
+        tenant_id: str | None = "default",
+        model_revision: str | None = None,
+        adapter_id: str | None = None,
+        use_prefix_cache: bool | None = None,
+        chunk_size: int | None = None,
     ) -> tuple[list[int], dict[str, Any]]:
         """Generate `max_new_tokens` greedily using native FP16 CUDA Graphs."""
         ids = (
@@ -493,7 +740,14 @@ class NativeFP16DecoderRuntime:
             else prompt_ids.to(self.device).view(1, -1)
         )
         t0 = time.perf_counter()
-        next_tok = self.prefill(ids)
+        next_tok = self.prefill(
+            ids,
+            chunk_size=chunk_size,
+            tenant_id=tenant_id,
+            model_revision=model_revision,
+            adapter_id=adapter_id,
+            use_prefix_cache=use_prefix_cache,
+        )
         if self.use_cuda:
             torch.cuda.synchronize()
         t_prefill = (time.perf_counter() - t0) * 1000.0
@@ -560,4 +814,5 @@ class NativeFP16DecoderRuntime:
             "decode_ms": round(t_decode, 2),
             "decode_tok_s": round((gen_n / max(1e-6, t_decode)) * 1000.0, 2),
             "ms_per_token": round(t_decode / gen_n, 2),
+            "prefix_matched_tokens": self.last_prefix_matched_tokens,
         }
