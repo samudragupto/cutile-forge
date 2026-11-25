@@ -1,0 +1,70 @@
+{
+  "phase": "Phase 25 — KV Cache Engineering (v4.1.0 Candidate)",
+  "frozen_before_code_commit": "ed53d3b7264cca6c4ffc617ec5617c978cd1b75d",
+  "calibration_seeds_25a": [42, 101, 202, 303],
+  "held_out_eval_seeds": [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016],
+  "numerical_error_budgets": {
+    "storage_and_addressing_same_format": {
+      "fp16_bitwise_equal": true,
+      "bf16_bitwise_equal": true,
+      "fp8_vs_per_token_e4m3_oracle_max_abs_diff": 0.0,
+      "nonlinear_block_table_decode_pos_max_abs_diff_vs_fp64": 0.002,
+      "ensure_batch_capacity_preserves_live_bitwise": true
+    },
+    "attention_arithmetic_vs_fp64_contiguous_oracle": {
+      "fp16": {
+        "max_abs_diff_max": 0.002,
+        "cos_sim_min": 0.99999
+      },
+      "bf16": {
+        "max_abs_diff_max": 0.015,
+        "cos_sim_min": 0.9999
+      },
+      "fp8_e4m3fn_pure_kernel_vs_fp64_same_dequant_kv": {
+        "max_abs_diff_max": 0.002,
+        "cos_sim_min": 0.99999
+      },
+      "fp8_e4m3fn_total_quant_plus_kernel_vs_fp64_orig_kv_with_600x_outlier": {
+        "max_abs_diff_max": 1.0,
+        "cos_sim_min": 0.999
+      }
+    }
+  },
+  "memory_and_ownership_budgets": {
+    "fp8_bytes_per_token_max_hkv8_d128_page16": 2056.0,
+    "fp8_bytes_per_page_max_hkv8_d128_page16": 32896,
+    "paged_kv_fp8_eviction_scale_cuda_tensors_max": 0,
+    "paged_kv_gpu_used_bytes_drift_max": 0,
+    "dynamic_block_pool_invariants": {
+      "conservation": "owned + shared + reclaimable + retiring + free == total_blocks",
+      "leaked_blocks_after_cancel_or_reset": 0,
+      "stream_safe_retirement_enforced": true,
+      "live_causal_history_overwrites_on_evict": 0,
+      "clean_capacity_rejection_on_oom": true,
+      "fifo_anti_starvation_max_bypasses": 4
+    }
+  },
+  "prefix_caching_budgets": {
+    "cross_tenant_hits_max": 0,
+    "cross_model_revision_hits_max": 0,
+    "cross_dtype_or_config_hits_max": 0,
+    "fail_closed_when_identity_missing": true,
+    "cold_vs_warm_greedy_token_match_pct": 100.0,
+    "warm_ttft_ratio_max_on_ge512_prefix": 0.65
+  },
+  "long_context_targets": {
+    "full_attention_128k_checkpoint": "unsloth/Llama-3.2-1B-Instruct (max_position_embeddings=131072)",
+    "sliding_window_32k_checkpoint": "Mistral-7B-v0.1-GPTQ (max_position_embeddings=32768, sliding_window=4096)",
+    "full_attention_32k_checkpoint": "Qwen/Qwen2.5-0.5B (max_position_embeddings=32768)",
+    "explicit_rejection_above_max_position_embeddings": true
+  },
+  "v4_0_0_nonregression_gates": {
+    "frozen_targets_pass_required": "15/15",
+    "mistral_vram_mb_max": 8800.0,
+    "kv_32l_32k_fp8_ms_per_step_max": 3.86,
+    "http_nonstream_c64_tok_s_min": 2610.0,
+    "http_nonstream_c64_pct_min": 88.0,
+    "regress_full_tier_min": "3 PASS / 5 FAIL (zero model regression vs v4.0.0)",
+    "forbidden_aten_compute_ops_max": 0
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "generated_utc": "2026-11-25T10:33:38.250794+00:00",
+  "campaign_phase": "Phase 25A \u2014 Baseline Verification & Diagnostics",
+  "baseline": {
+    "verified_tag": "v4.0.0",
+    "v4_0_0_commit_sha": "ed53d3b7264cca6c4ffc617ec5617c978cd1b75d",
+    "working_branch": "phase25-v4.1.0",
+    "worktree_path": "/var/tmp/arrhat_models/cutile_forge_p25",
+    "head_sha": "ed53d3b7264cca6c4ffc617ec5617c978cd1b75d",
+    "matches_v4_0_0": true,
+    "prior_rc2_runtime_sha": "406660fd46ac97ecb08d81a2fcb7a491ffc1a861",
+    "v3_9_0_reference_worktree": "/var/tmp/arrhat_models/cutile_forge_v390",
+    "v3_9_0_commit_sha": "6fca8719a42bf43d02cfffdb16fda00258984713",
+    "original_worktree_untouched": {
+      "path": "/home/arrhat/cutile-forge",
+      "git_status": "M cutile_forge/engine/kv_cache.py"
+    }
+  },
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5090",
+    "compute_capability": [
+      12,
+      0
+    ],
+    "vram_total_mb": 32102.5,
+    "platform": "Linux-7.0.0-43-generic-x86_64-with-glibc2.39"
+  },
+  "software": {
+    "python": "3.12.3",
+    "torch": "2.15.0+cu132",
+    "cuda": "13.2",
+    "cuda_tile": "1.8.1",
+    "transformers": "5.23.0",
+    "diffusers": "0.43.0"
+  },
+  "checkpoints": {
+    "Mistral-7B-v0.1-GPTQ": {
+      "path": "/home/arrhat/models/mistral_7b_4bit",
+      "exists": true,
+      "model_safetensors_bytes": 4158662096
+    },
+    "Mixtral-8x7B-Instruct-v0.1-GPTQ": {
+      "path": "/var/tmp/arrhat_models/mixtral_8x7b_4bit",
+      "exists": true,
+      "model_safetensors_bytes": 23811549344
+    },
+    "Llama-2-70B-Chat-GPTQ": {
+      "path": "/var/tmp/arrhat_models/llama_70b_4bit",
+      "exists": true
+    },
+    "Qwen/Qwen2.5-0.5B": {
+      "repo_id": "Qwen/Qwen2.5-0.5B",
+      "hf_snapshot_rev": "060db6499f32faf8b98477b0a26969ef7d8b9987"
+    },
+    "llava-hf/llava-1.5-7b-hf": {
+      "repo_id": "llava-hf/llava-1.5-7b-hf",
+      "hf_snapshot_rev": "b234b804b114d9e37bb655e11cbbb5f5e971b7a9"
+    },
+    "google/siglip-base-patch16-224": {
+      "repo_id": "google/siglip-base-patch16-224",
+      "hf_snapshot_rev": "7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed"
+    },
+    "openai/whisper-tiny": {
+      "repo_id": "openai/whisper-tiny",
+      "hf_snapshot_rev": "169d4a4341b33bc18d8881c4b69c2e104e1cc0af"
+    },
+    "facebook/DiT-XL-2-256": {
+      "repo_id": "facebook/DiT-XL-2-256",
+      "hf_snapshot_rev": "eab87f77abd5aef071a632f08807fbaab0b704d0"
+    }
+  },
+  "inherited_v4_0_0_separated_gates": {
+    "frozen_performance_targets": "15/15 PASS",
+    "dispatch_audit": "0 forbidden ATen compute ops across 11 audited paths",
+    "regress_full_tier": "3 PASS / 5 FAIL"
+  }
+}

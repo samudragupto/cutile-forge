@@ -1,0 +1,212 @@
+{
+  "generated_utc": "2026-11-25T10:33:38.256881+00:00",
+  "commit": "ed53d3b7264cca6c4ffc617ec5617c978cd1b75d",
+  "cache_backends": [
+    {
+      "name": "PagedKVCache",
+      "module": "cutile_forge/engine/kv_cache.py",
+      "layout": "Ordered pages dict[(layer_idx, page_idx)] -> KVPage of (1, H_kv, page_size, D)",
+      "supported_dtypes": [
+        "fp16",
+        "fp8_e4m3fn"
+      ],
+      "scale_metadata": "Per-slot float32 k_scales/v_scales (1, 1, page_size, 1) (+2*page_size*4 B = 128 B/page for page_size=16) plus scalar page max k_scale/v_scale",
+      "bytes_per_token_formula": "fp16: 4 * H_kv * D; fp8_e4m3fn (page=16, H_kv=8, D=128): 2*H_kv*D + 8 = 2056 B/tok",
+      "eviction_and_offload": "LRU GPU->CPU offload to pinned CPU pool under gpu_budget_bytes; sliding_window page pruning in prune_outside_window()",
+      "block_table_indirection": "Python dict key (layer_idx, page_idx); linearize via torch.cat(k_chunks, dim=2) on every get_kv()",
+      "identified_gaps_25a": [
+        "get_kv() concatenates all live pages into a fresh contiguous buffer on every decode step (O(S_kv) host+device copy).",
+        "Single-sequence only (B=1 enforced); no multi-request block pool, refcounting, or stream-safe free-list reuse.",
+        "In _evict_if_needed(), page.k/page.v move to CPU while page.k_scales/v_scales stay on GPU, yet gpu_used_bytes -= page.nbytes subtracts scale bytes too.",
+        "No BF16 kv_dtype option."
+      ]
+    },
+    {
+      "name": "NativePagedKVCache",
+      "module": "cutile_forge/runtime/native_kv_cache.py",
+      "layout": "Preallocated head-major pools k_pools[layer], v_pools[layer] of shape (max_batch_size, H_kv, total_slots, D)",
+      "supported_dtypes": [
+        "fp16",
+        "fp8_e4m3fn (unscaled direct cast)"
+      ],
+      "scale_metadata": "None (0 scale tensors; raw ct.astype / .to(float8_e4m3fn) without per-token/per-page scales)",
+      "bytes_per_token_formula": "fp16: 4 * H_kv * D; fp8_e4m3fn: 2 * H_kv * D (plus block_tables int32 (max_batch, blocks_per_layer) per layer)",
+      "eviction_and_offload": "None (static upfront allocation of max_batch_size * max_seq_len per layer; ensure_batch_capacity reallocates zeroed pools)",
+      "block_table_indirection": "block_tables[layer] of shape (max_batch_size, blocks_per_layer) used ONLY by apply_rope_qk_kv_write_pos and cutile_kv_cache_gather_hm_kernel; ignored by attention_gqa_decode_pos_kernel and prefill_into_slots!",
+      "identified_gaps_25a": [
+        "CRITICAL: NativePagedKVCache(kv_dtype='fp8_e4m3fn') stores unscaled float8_e4m3fn without scale factors.",
+        "CRITICAL: attention_gqa_decode_pos_kernel reads k_ptr[bh_kv, kv_tile] linearly and ignores block_tables, breaking non-linear/shared physical block mappings.",
+        "NativePagedKVCache.append_and_get uses _linear_slots[cur:end_pos] instead of block_tables, and prefill_into_slots writes linear [slot_t, :, :seq_len, :].",
+        "ensure_batch_capacity() discards live pools with fresh torch.zeros().",
+        "No dynamic on-demand block allocator, GPU memory budget limit, eviction, or stream-safe block retirement."
+      ]
+    },
+    {
+      "name": "RadixPrefixCache",
+      "module": "cutile_forge/engine/radix_cache.py",
+      "layout": "Token trie storing PrefixCacheEntry(token_ids, dict[layer -> cloned (K, V)], last_logits)",
+      "supported_dtypes": [
+        "inherits PagedKVCache (cloned tensor)"
+      ],
+      "scale_metadata": "N/A (clones FP16 tensor, not paged blocks)",
+      "bytes_per_token_formula": "Cloned (1, H_kv, S_prefix, D) * 4 B * num_layers per entry (outside PagedKVCache gpu_budget_bytes)",
+      "eviction_and_offload": "Entry-count LRU (max_entries=64); no byte budget; no block sharing",
+      "block_table_indirection": "None (copies whole cloned tensors; not wired into NativeModelRuntime, NativeFP16DecoderRuntime, or ContinuousBatchScheduler)",
+      "identified_gaps_25a": [
+        "Not connected to NativeModelRuntime, NativeFP16DecoderRuntime, or ContinuousBatchScheduler.",
+        "Keyed strictly by raw tuple(token_ids) with NO tenant, model_id/revision, quant, adapter, RoPE/sliding_window, or kv_dtype isolation.",
+        "Clones full per-layer K/V tensors instead of sharing immutable completed physical KV blocks with private/CoW tails."
+      ]
+    },
+    {
+      "name": "BatchedKVCache",
+      "module": "cutile_forge/engine/inference.py",
+      "layout": "Per-layer list of contiguous (B, H_kv, S_kv, D) tensors grown via torch.cat",
+      "supported_dtypes": [
+        "inherits model dtype (fp16)"
+      ],
+      "scale_metadata": "None",
+      "bytes_per_token_formula": "4 * H_kv * D (+ repeated O(S_kv) reallocs)",
+      "eviction_and_offload": "None; prune_outside_window is a no-op",
+      "block_table_indirection": "None",
+      "identified_gaps_25a": [
+        "Deprecated O(S_kv^2) torch.cat path used only as fallback in InferenceEngine.generate_batch."
+      ]
+    },
+    {
+      "name": "DistributedPagedKVCache",
+      "module": "cutile_forge/distributed/runtime.py",
+      "layout": "2D grid [pp_stage][tp_rank] of NativePagedKVCache",
+      "supported_dtypes": [
+        "fp16",
+        "fp8_e4m3fn"
+      ],
+      "scale_metadata": "Inherits NativePagedKVCache",
+      "bytes_per_token_formula": "Inherits NativePagedKVCache",
+      "eviction_and_offload": "None",
+      "block_table_indirection": "Inherits NativePagedKVCache",
+      "identified_gaps_25a": [
+        "Deferred to Phase 27 (out of single-GPU Phase 25/26/28 campaign scope)."
+      ]
+    }
+  ],
+  "regression_cache_map": [
+    {
+      "suite": "regress --tier full",
+      "model": "Mistral-7B",
+      "runtime": "NativeModelRuntime",
+      "cache_backend": "NativePagedKVCache (max_seq_len=2048, block_size=16, kv_dtype='fp16')",
+      "execution_mode": "CUDA Graph replay (sync_interval=32, _capture_full_step_graph)",
+      "kv_write_kernel": "prefill: direct slice copy; decode: apply_rope_qk_kv_write_pos (rope_qk_kv_write_pos_kernel)",
+      "attention_kernel": "prefill: fused_attention_gqa (attention_gqa_kernel bq=64/16); decode: fused_attention_gqa_decode_pos (attention_gqa_decode_pos_kernel, dynamic_loop=True, sw=4096)",
+      "note": "Reference comparison runs uncached Mistral7B(backend='pytorch', kv_cache=None)."
+    },
+    {
+      "suite": "regress --tier full",
+      "model": "Qwen2.5-0.5B",
+      "runtime": "UnifiedModelExecutor",
+      "cache_backend": "None (uncached greedy decode in _eval_qwen25 despite cached support in UnifiedModelExecutor)",
+      "execution_mode": "Eager",
+      "kv_write_kernel": "N/A in _eval_qwen25 (PagedKVCache tested separately in test_phase23_native_completion.py)",
+      "attention_kernel": "fused_attention_gqa (attention_gqa_kernel, full sequence recompute each step)",
+      "note": "CRITICAL FINDING: Neither regress --tier full's Qwen row nor NativeFP16DecoderRuntime is cross-validated here; NativeFP16DecoderRuntime uses NativePagedKVCache + CUDA Graph."
+    },
+    {
+      "suite": "regress --tier full",
+      "model": "Mixtral-8x7B",
+      "runtime": "Mistral7B(backend='cutile', 32L HBM)",
+      "cache_backend": "PagedKVCache (page_size=16, gpu_budget_bytes=2GB, kv_dtype='fp16', sliding_window=None)",
+      "execution_mode": "Eager",
+      "kv_write_kernel": "PagedKVCache.update() -> torch.Tensor slice copy; read via PagedKVCache.get_kv() torch.cat",
+      "attention_kernel": "prefill: attention_gqa_kernel (bq=64 when s_q>16, bq=16 when s_q<=16); decode: attention_gqa_kernel (bq=16, s_q=1)",
+      "note": "Reference runs Mistral7B(kv_cache=None, backend='pytorch')."
+    },
+    {
+      "suite": "regress --tier full",
+      "model": "Llama-2-70B",
+      "runtime": "Mistral7B(backend='cutile', Stage -1 55 HBM + 25 DDR5)",
+      "cache_backend": "PagedKVCache (page_size=16, gpu_budget_bytes=2GB, kv_dtype='fp16')",
+      "execution_mode": "Eager",
+      "kv_write_kernel": "PagedKVCache.update() + PagedKVCache.get_kv() torch.cat",
+      "attention_kernel": "prefill & decode: attention_gqa_kernel (flash_decoding_split_kv if s_kv>=2048)",
+      "note": "Same PagedKVCache path as Mixtral."
+    },
+    {
+      "suite": "regress --tier full",
+      "model": "SigLIP ViT-B/16",
+      "runtime": "UnifiedModelExecutor",
+      "cache_backend": "None (bidirectional encoder)",
+      "execution_mode": "Eager",
+      "kv_write_kernel": "None",
+      "attention_kernel": "fused_attention_gqa(causal=False)",
+      "note": "Encoder only, no KV cache."
+    },
+    {
+      "suite": "regress --tier full",
+      "model": "Whisper-Tiny",
+      "runtime": "UnifiedModelExecutor",
+      "cache_backend": "None (encoder only in v4.0.0)",
+      "execution_mode": "Eager",
+      "kv_write_kernel": "None",
+      "attention_kernel": "fused_attention_gqa(causal=False)",
+      "note": "Decoder + cross-attention KV cache deferred to Phase 26."
+    },
+    {
+      "suite": "regress --tier full",
+      "model": "LLaVA-1.5",
+      "runtime": "UnifiedModelExecutor",
+      "cache_backend": "PagedKVCache (page_size=16, device='cuda', kv_dtype='fp16')",
+      "execution_mode": "Eager",
+      "kv_write_kernel": "PagedKVCache.update() + PagedKVCache.get_kv() torch.cat",
+      "attention_kernel": "ViT: attention_gqa_kernel(causal=False); Text prefill+decode: attention_gqa_kernel(causal=True)",
+      "note": "16-token single-prompt continuation."
+    },
+    {
+      "suite": "regress --tier full",
+      "model": "DiT-XL/2",
+      "runtime": "UnifiedModelExecutor",
+      "cache_backend": "None (bidirectional diffusion denoiser)",
+      "execution_mode": "Eager",
+      "kv_write_kernel": "None",
+      "attention_kernel": "fused_attention_gqa(causal=False, d_head=72)",
+      "note": "No KV cache."
+    }
+  ],
+  "frozen_workload_cache_map": [
+    {
+      "workload": "Mistral-7B S=512 prefill & C=1/4/16 decode (v4.0.0)",
+      "runtime": "NativeModelRuntime",
+      "cache_backend": "NativePagedKVCache(max_seq_len=2048, block_size=16, kv_dtype='fp16')",
+      "execution_mode": "prefill: eager NativeModelRuntime.prefill; decode: CUDA Graph replay",
+      "kernels": "fused_attention_gqa (prefill) / apply_rope_qk_kv_write_pos + attention_gqa_decode_pos_kernel (decode)"
+    },
+    {
+      "workload": "Qwen2.5-0.5B S=512 prefill & C=1 decode (v4.0.0)",
+      "runtime": "NativeFP16DecoderRuntime",
+      "cache_backend": "NativePagedKVCache(max_seq_len=2048, block_size=16, kv_dtype='fp16')",
+      "execution_mode": "prefill: eager; decode: CUDA Graph replay (bucket=[512], sync_interval=32)",
+      "kernels": "fused_attention_gqa / apply_rope_qk_kv_write_pos + attention_gqa_decode_pos_kernel"
+    },
+    {
+      "workload": "HTTP Serving C=1/4/16/64 (cutile-forge serve --native-runtime)",
+      "runtime": "ContinuousBatchScheduler -> NativeModelRuntime",
+      "cache_backend": "NativePagedKVCache(max_batch_size=64, max_seq_len=auto<=2304, kv_dtype='fp16')",
+      "execution_mode": "prefill_into_slots: eager; decode_slots_step / decode_slots_steps: CUDA Graph replay",
+      "kernels": "fused_attention_gqa / apply_rope_qk_kv_write_pos + attention_gqa_decode_pos_kernel"
+    },
+    {
+      "workload": "32L 32K FP8 KV Attention (synthetic)",
+      "runtime": "Direct NativePagedKVCache + flash_decoding_split_kv",
+      "cache_backend": "NativePagedKVCache(kv_dtype='fp8_e4m3fn') with zeros",
+      "execution_mode": "Eager",
+      "kernels": "flash_decoding_split_kv_kernel(allow_native_dtype=True) + flash_decoding_reduce_kernel"
+    },
+    {
+      "workload": "PagedKVCache FP8 Bytes/Token",
+      "runtime": "Direct PagedKVCache",
+      "cache_backend": "PagedKVCache(kv_dtype='fp8_e4m3fn', page_size=16, H_kv=8, D=128)",
+      "execution_mode": "Eager",
+      "kernels": "KVPage.nbytes = 32,896 B (2,056.0 B/tok including k_scales/v_scales)"
+    }
+  ]
+}
