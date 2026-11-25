@@ -1,0 +1,53 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /var/tmp/arrhat_models/cutile_forge_p25
+configfile: pyproject.toml
+plugins: anyio-4.16.0, platformdirs-4.14.7
+collected 6 items
+
+tests/test_phase25_repros.py FFFFFF                                      [100%]
+
+=================================== FAILURES ===================================
+_________________ test_repro_decode_pos_nonlinear_block_table __________________
+tests/test_phase25_repros.py:67: in test_repro_decode_pos_nonlinear_block_table
+    fused_attention_gqa_decode_pos(
+E   TypeError: fused_attention_gqa_decode_pos() got an unexpected keyword argument 'block_table'
+__________ test_repro_native_kv_ensure_batch_capacity_preserves_live ___________
+tests/test_phase25_repros.py:94: in test_repro_native_kv_ensure_batch_capacity_preserves_live
+    assert torch.equal(k_after, k0)
+E   AssertionError: assert False
+E    +  where False = <built-in method equal of type object at 0x7a5aed6cc2e0>(tensor([[[[0., 0., 0.,  ..., 0., 0., 0.],\n          [0., 0., 0.,  ..., 0., 0., 0.],\n          [0., 0., 0.,  ..., 0., 0...., 0., 0.,  ..., 0., 0., 0.],\n          [0., 0., 0.,  ..., 0., 0., 0.]]]], device='cuda:0',\n       dtype=torch.float16), tensor([[[[-0.5630, -2.8965,  0.1437,  ..., -1.3252,  0.7915,  0.8350],\n          [-0.4182,  0.8042, -0.5239,  ..., -1...          [ 0.5156,  1.8945,  1.6191,  ..., -0.3706, -0.3953,  0.3032]]]],\n       device='cuda:0', dtype=torch.float16))
+E    +    where <built-in method equal of type object at 0x7a5aed6cc2e0> = torch.equal
+______________ test_repro_native_kv_fp8_per_token_scale_outliers _______________
+tests/test_phase25_repros.py:120: in test_repro_native_kv_fp8_per_token_scale_outliers
+    assert torch.equal(kg, ideal_k)
+E   AssertionError: assert False
+E    +  where False = <built-in method equal of type object at 0x7a5aed6cc2e0>(tensor([[[[ 1.0000e+00,  3.7500e-01,  4.0625e-01,  ..., -9.3750e-01,\n           -1.7188e-01,  6.2500e-01],\n          [...000e-01,  8.7500e-01,  ...,  1.0000e+00,\n           -1.5625e-01, -3.7500e-01]]]], device='cuda:0', dtype=torch.float16), tensor([[[[ 1.0947e+00,  3.8330e-01,  3.8330e-01,  ..., -9.8584e-01,\n           -1.7798e-01,  6.0254e-01],\n          [...390e-01,  8.6426e-01,  ...,  9.8779e-01,\n           -1.6980e-01, -4.0137e-01]]]], device='cuda:0', dtype=torch.float16))
+E    +    where <built-in method equal of type object at 0x7a5aed6cc2e0> = torch.equal
+________ test_repro_paged_kv_fp8_eviction_moves_scales_and_tracks_bytes ________
+tests/test_phase25_repros.py:139: in test_repro_paged_kv_fp8_eviction_moves_scales_and_tracks_bytes
+    assert page.k_scales is not None and page.k_scales.device.type == "cpu"
+E   AssertionError: assert (tensor([[[[0.0073],\n          [0.0084],\n          [0.0077],\n          [0.0075],\n          [0.0089],\n          [0.0072]...          [0.0090],\n          [0.0075],\n          [0.0074],\n          [0.0076],\n          [0.0085]]]], device='cuda:0') is not None and 'cuda' == 'cpu'
+E    +  where tensor([[[[0.0073],\n          [0.0084],\n          [0.0077],\n          [0.0075],\n          [0.0089],\n          [0.0072]...          [0.0090],\n          [0.0075],\n          [0.0074],\n          [0.0076],\n          [0.0085]]]], device='cuda:0') = KVPage(layer_idx=0, page_idx=0, k=tensor([[[[-1.2800e+02,  1.6000e+01, -1.2000e+02,  ...,  1.5000e+01,\n           -1.1...         [0.0071],\n          [0.0067],\n          [0.0092],\n          [0.0079],\n          [0.0079]]]], device='cuda:0')).k_scales
+E     
+E     - cpu
+E     + cuda)
+_____________________ test_repro_bf16_kv_storage_roundtrip _____________________
+tests/test_phase25_repros.py:155: in test_repro_bf16_kv_storage_roundtrip
+    pkv = PagedKVCache(1, 4, 64, page_size=16, kv_dtype="bf16", device=dev, dtype=torch.bfloat16)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+cutile_forge/engine/kv_cache.py:56: in __init__
+    raise ValueError(f"Unsupported kv_dtype: {kv_dtype}")
+E   ValueError: Unsupported kv_dtype: bf16
+____________ test_repro_radix_prefix_isolation_by_tenant_and_config ____________
+tests/test_phase25_repros.py:176: in test_repro_radix_prefix_isolation_by_tenant_and_config
+    rc.insert(
+E   TypeError: RadixPrefixCache.insert() got an unexpected keyword argument 'tenant_id'
+=========================== short test summary info ============================
+FAILED tests/test_phase25_repros.py::test_repro_decode_pos_nonlinear_block_table
+FAILED tests/test_phase25_repros.py::test_repro_native_kv_ensure_batch_capacity_preserves_live
+FAILED tests/test_phase25_repros.py::test_repro_native_kv_fp8_per_token_scale_outliers
+FAILED tests/test_phase25_repros.py::test_repro_paged_kv_fp8_eviction_moves_scales_and_tracks_bytes
+FAILED tests/test_phase25_repros.py::test_repro_bf16_kv_storage_roundtrip - V...
+FAILED tests/test_phase25_repros.py::test_repro_radix_prefix_isolation_by_tenant_and_config
+============================== 6 failed in 1.22s ===============================
