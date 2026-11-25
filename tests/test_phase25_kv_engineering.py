@@ -124,7 +124,7 @@ def test_dynamic_block_pool_offload_and_restore_fp8_bf16() -> None:
 def test_sliding_window_reclamation_mid_page_boundaries() -> None:
     """Reclaim leading private blocks strictly outside sliding_window without corrupting history."""
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    dt = torch.float16 if dev == "cuda" else torch.float32
+    dt = torch.float16
     pool = DynamicBlockPool(
         1, 2, 64, block_size=16, gpu_budget_bytes=1024 * 1024, kv_dtype="fp16", device=dev
     )

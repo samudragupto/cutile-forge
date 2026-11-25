@@ -1,0 +1,59 @@
+{
+  "commit": "33883957b45741d1a8835375e0a171f8575f3baf",
+  "models": {
+    "qwen2.5-0.5b": {
+      "unified_executor_prefill_forbidden": {},
+      "unified_executor_decode_forbidden": {},
+      "native_fp16_prefill_forbidden": {},
+      "native_fp16_decode_eager_forbidden": {},
+      "graph_vs_eager_matches": "96/96",
+      "graph_fallback_count": 0,
+      "prompt_checks": [
+        {
+          "prompt_len": 19,
+          "matches": "32/32"
+        },
+        {
+          "prompt_len": 48,
+          "matches": "32/32"
+        },
+        {
+          "prompt_len": 64,
+          "matches": "32/32"
+        }
+      ]
+    },
+    "llama-3.2-1b-instruct": {
+      "unified_executor_prefill_forbidden": {},
+      "unified_executor_decode_forbidden": {},
+      "native_fp16_prefill_forbidden": {},
+      "native_fp16_decode_eager_forbidden": {},
+      "graph_vs_eager_matches": "96/96",
+      "graph_fallback_count": 0,
+      "prompt_checks": [
+        {
+          "prompt_len": 19,
+          "matches": "32/32"
+        },
+        {
+          "prompt_len": 48,
+          "matches": "32/32"
+        },
+        {
+          "prompt_len": 64,
+          "matches": "32/32"
+        }
+      ]
+    },
+    "mistral-7b-v0.1-gptq": {
+      "native_prefill_forbidden": {},
+      "native_decode_eager_forbidden": {},
+      "graph_vs_eager_matches": "32/32",
+      "graph_fallback_count": 0
+    },
+    "mixtral-8x7b-gptq": {
+      "cached_decode_forbidden": {},
+      "forbidden_total": 0
+    }
+  }
+}

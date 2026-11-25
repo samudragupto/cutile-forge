@@ -321,11 +321,17 @@ class PagedKVCache:
                 if page.k_scales is not None and page.v_scales is not None:
                     page.k_scales[:, :, slot:end_slot, :].copy_(req_k_sc)
                     page.v_scales[:, :, slot:end_slot, :].copy_(req_v_sc)
-                page.k[:, :, slot:end_slot, :] = (
-                    (k_slice.float() * inv_k_sc).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                if page.k.device.type == "cuda":
+                    k_q_f32 = k_slice.float() * inv_k_sc
+                    v_q_f32 = v_slice.float() * inv_v_sc
+                else:
+                    k_q_f32 = k_slice.float() / req_k_sc
+                    v_q_f32 = v_slice.float() / req_v_sc
+                page.k[:, :, slot:end_slot, :] = k_q_f32.clamp(-448.0, 448.0).to(
+                    torch.float8_e4m3fn
                 )
-                page.v[:, :, slot:end_slot, :] = (
-                    (v_slice.float() * inv_v_sc).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                page.v[:, :, slot:end_slot, :] = v_q_f32.clamp(-448.0, 448.0).to(
+                    torch.float8_e4m3fn
                 )
             else:
                 page.k[:, :, slot:end_slot, :] = k_slice.to(self.storage_dtype)

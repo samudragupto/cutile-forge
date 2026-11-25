@@ -1,0 +1,81 @@
+{
+  "commit": "33883957b45741d1a8835375e0a171f8575f3baf",
+  "models": {
+    "llama-3.2-1b-instruct": {
+      "max_position_embeddings": 131072,
+      "runs": [
+        {
+          "target_context": 32768,
+          "prompt_tokens": 32760,
+          "generated_tokens": 8,
+          "total_tokens": 32768,
+          "prefill_ms": 1161.13,
+          "decode_tok_s": 81.28,
+          "peak_allocated_mb": 7903.38,
+          "peak_reserved_mb": 7924.0,
+          "finite": true,
+          "graph_fallback_count": 0
+        },
+        {
+          "target_context": 65536,
+          "prompt_tokens": 65528,
+          "generated_tokens": 8,
+          "total_tokens": 65536,
+          "prefill_ms": 2516.82,
+          "decode_tok_s": 48.89,
+          "peak_allocated_mb": 7904.43,
+          "peak_reserved_mb": 8326.0,
+          "finite": true,
+          "graph_fallback_count": 0
+        },
+        {
+          "target_context": 131072,
+          "prompt_tokens": 131064,
+          "generated_tokens": 8,
+          "total_tokens": 131072,
+          "prefill_ms": 8554.81,
+          "decode_tok_s": 25.59,
+          "peak_allocated_mb": 8016.93,
+          "peak_reserved_mb": 11464.0,
+          "finite": true,
+          "graph_fallback_count": 0
+        }
+      ],
+      "rejects_131088_init": true,
+      "rejects_131073_prefill": true
+    },
+    "mistral-7b-v0.1-gptq": {
+      "max_position_embeddings": 32768,
+      "sliding_window": 4096,
+      "run_32k": {
+        "prompt_tokens": 32760,
+        "generated_tokens": 8,
+        "prefill_ms": 4175.63,
+        "decode_tok_s": 130.5,
+        "peak_allocated_mb": 9022.13
+      },
+      "rejects_65536": true,
+      "rejects_131072": true
+    },
+    "qwen2.5-0.5b": {
+      "max_position_embeddings": 32768,
+      "run_32k": {
+        "prompt_tokens": 32760,
+        "generated_tokens": 8,
+        "prefill_ms": 607.47,
+        "decode_tok_s": 60.12,
+        "peak_allocated_mb": 2017.63
+      },
+      "rejects_65536": true,
+      "rejects_131072": true
+    },
+    "mixtral-8x7b-gptq": {
+      "max_position_embeddings": 32768,
+      "weights_allocated_mb": 24039.51,
+      "free_vram_after_load_mb": 6357.62,
+      "single_gpu_estimated_ceiling_tokens": 32768,
+      "smoke_8tok_len": 8,
+      "note": "Mixtral 32L GPTQ occupies ~23.8 GB weights; 32K FP16 KV requires ~4.0 GB + activation workspace on top of 32 GB RTX 5090."
+    }
+  }
+}

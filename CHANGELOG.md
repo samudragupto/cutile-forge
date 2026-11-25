@@ -1,5 +1,29 @@
 # Changelog
 
+## [4.1.0-candidate] (2026-11-25) — Phase 25: KV-Cache Numerical Correctness, Dynamic Paging, Prefix Caching & Long Context
+
+**Authors:** Arrhat Nag (`@samudragupto`) and Rupesh Nasre
+
+Verified on `/var/tmp/arrhat_models/cutile_forge_p25` (branch `phase25-v4.1.0` from `v4.0.0` `ed53d3b`, single NVIDIA GeForce RTX 5090 `sm_120`, candidate awaiting release approval — package version remains `4.0.0` until promoted). Phase 27 distributed runtime remains out of scope.
+
+- **Stage 25A — Baseline, Replay & Deterministic Oracle (`benchmarks/validation_artifacts/v4.1.0/phase25a/`):**
+  - Reproduced `Mixtral-8x7B` `P2 @ step 185` on `v3.9.0` (`6fca871`: `255/256` own rollout, earliest canonical diff `step 51 pos 63 L14`, `cu_kv=28723` vs `28725`); not reproduced on `v4.0.0` (`ed53d3b`: `256/256` own rollout, `0` canonical token mismatches).
+  - Confirmed 4 structural/numerical defects cleanly separated from Tier 3 attention math (`<= 7.4e-5`): `attention_gqa_decode_pos_kernel` ignoring non-linear `block_tables`, `NativePagedKVCache.ensure_batch_capacity()` zeroing live pools, unscaled FP8 storage in `NativePagedKVCache`, and `PagedKVCache` FP8 scale eviction/CPU accounting + missing BF16 support.
+- **Stage 25B — Numerical & Paging Kernel Fixes (`cutile_forge/kernels/{attention_gqa,rope}.py`, `cutile_forge/{engine/kv_cache,runtime/native_kv_cache}.py`):**
+  - Added `block_table`, `block_size`, `k_scales`/`v_scales`, and `shared_pool` support to `attention_gqa_decode_pos_kernel` and `rope_qk_kv_write_pos_kernel`, BF16 dtype support to `attention_gqa_kernel`/`flash_decoding_split_kv_kernel`/`rope_kernel`, and `rope_qk_kv_write_pos_fp8_kernel`.
+  - Fixed `NativePagedKVCache.ensure_batch_capacity()` live-slot copy, added per-token FP8 quantization (`cutile_kv_cache_write_fp8_hm_kernel`, FP64-reciprocal IEEE rounding matching `_ideal_per_token_fp8` bitwise), added BF16 KV storage, and updated `PagedKVCache` to offload `k_scales`/`v_scales` off CUDA on eviction with accurate `scale_bytes` tracking. Pre-fix `tests/test_phase25_repros.py` (`6 failed`) now passes **`6/6`**.
+- **Stage 25C — `DynamicBlockPool`, Scheduler Anti-Starvation & HTTP Capacity Handling (`cutile_forge/{runtime/native_kv_cache,server/scheduler,server/app}.py`):**
+  - Added `KVCapacityError`, `BlockState` (`FREE`/`OWNED`/`SHARED`/`RECLAIMABLE`/`RETIRING`), and `DynamicBlockPool` enforcing strict `gpu_budget_bytes`, conservation invariants, stream-safe `torch.cuda.Event` block retirement, private block zeroing, sliding-window reclamation across mid-page boundaries (`W=32, page=16`), and pinned-host offload/restore.
+  - Integrated capacity-aware admission & `max_bypass_count=4` FIFO anti-starvation into `ContinuousBatchScheduler`, leak-free cancel/close cleanup (`leaked_blocks == 0`), and `HTTP 503`/`400` + `tenant_id` passthrough in FastAPI `app.py`.
+- **Stage 25D — Isolated Prefix Caching & 32K–128K Long Context (`cutile_forge/{engine/radix_cache,engine/inference,runtime/native_engine,runtime/native_fp16_engine}.py`):**
+  - Partitioned `RadixPrefixCache` by `PrefixNamespace(tenant_id, model_revision, adapter_id, kv_dtype, kv_layout, rope_config_hash, sliding_window, multimodal_hash)` with fail-closed empty identity (`0` cross-namespace hits) and added `BlockRadixPrefixCache` completed-block sharing with private suffix tails, LRU eviction, and invalidation.
+  - Added auto-extended power-of-two context buckets (`<= 131,072`), auto-chunked prefill (`chunk_size=4096`), explicit `ValueError` enforcement above `max_position_embeddings`, and optional `enable_prefix_cache` to `NativeModelRuntime` & `NativeFP16DecoderRuntime`.
+- **STOP 25 Qualification (`benchmarks/validation_artifacts/v4.1.0/`):**
+  - **Held-out oracle (seeds `1001..1016`):** All checks pass (`0.0` FP16/BF16/FP8 storage diff, `0.000060` non-linear/shared decode, `0.030125` / cos `0.999629` FP8 E2E with `600×` outlier).
+  - **Real-checkpoint FP8/BF16 & prefix reuse (`Qwen2.5-0.5B`, `Mistral-7B-GPTQ`):** `32/32` greedy token match across FP16/BF16/FP8; cold-to-warm TTFT speedups **`0.464×`** (Qwen `1024`-tok) & **`0.122×`** (Mistral `528`-tok) with `100.0%` greedy parity and `0` cross-tenant hits.
+  - **32K–128K single-GPU context:** `Llama-3.2-1B-Instruct` passes **32K/64K/128K** (`8,016.9 MB` peak VRAM at 128K, rejects `>131,072`); `Mistral-7B` & `Qwen2.5-0.5B` pass **32K** and reject **64K/128K**.
+  - **Non-regression & suites:** **`15/15`** frozen `v4.0.0` targets pass (`8,616.6 MB` Mistral VRAM, `3.8226 ms/step` 32L 32K FP8, `2,936.92 tok/s` = `89.1%` 3-boot `http_nonstream C=64`); `regress --tier full` stays **`3 PASS / 5 FAIL`**; `0` forbidden ATen compute ops across audited checkpoints (`96/96` Qwen & Llama, `32/32` Mistral); pytest **`235 passed` (GPU)** & **`216 passed, 19 skipped` (CPU)**; `black`/`ruff`/`mypy` clean.
+
 ## [4.0.0] (2026-11-25) — Phase 24: Performance Engineering, Zero-Sync MoE & Native FP16 CUDA Graphs
 
 **Authors:** Arrhat Nag (`@samudragupto`) and Rupesh Nasre

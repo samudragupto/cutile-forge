@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from cutile_forge.cuda_tile_init import ct
-from cutile_forge.engine.radix_cache import RadixPrefixCache
 from cutile_forge.kernels.attention_gqa import (
     fused_attention_gqa,
     fused_attention_gqa_decode_pos,
@@ -197,6 +196,8 @@ class NativeFP16DecoderRuntime:
         self.enable_prefix_cache: bool = enable_prefix_cache
         self.model_revision: str = model_revision
         self.adapter_id: str = adapter_id
+        from cutile_forge.engine.radix_cache import RadixPrefixCache
+
         self.radix_cache = RadixPrefixCache(max_entries=64)
         self._rope_config_hash: str = hashlib.sha256(
             json.dumps(

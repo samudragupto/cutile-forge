@@ -328,7 +328,7 @@ class NativePagedKVCache:
         self.stream_manager = stream_manager or NativeStreamManager(self.device)
         self.host_pool = host_pool or PinnedHostPool()
 
-        if kv_dtype == "fp8_e4m3fn" and hasattr(torch, "float8_e4m3fn"):
+        if kv_dtype == "fp8_e4m3fn" and hasattr(torch, "float8_e4m3fn") and self.use_cuda:
             self.storage_dtype = torch.float8_e4m3fn
             self.output_dtype = torch.float16
         elif kv_dtype == "bf16":
@@ -639,7 +639,7 @@ class DynamicBlockPool:
         self.stream_manager = stream_manager or NativeStreamManager(self.device)
         self.host_pool = host_pool or PinnedHostPool()
 
-        if kv_dtype == "fp8_e4m3fn" and hasattr(torch, "float8_e4m3fn"):
+        if kv_dtype == "fp8_e4m3fn" and hasattr(torch, "float8_e4m3fn") and self.use_cuda:
             self.storage_dtype = torch.float8_e4m3fn
             self.output_dtype = torch.float16
             elem_bytes = 1
