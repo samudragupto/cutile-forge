@@ -1,0 +1,12 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /var/tmp/arrhat_models/cutile_forge_p25
+configfile: pyproject.toml
+plugins: anyio-4.16.0, platformdirs-4.14.7
+collected 15 items / 1 deselected / 14 selected
+
+tests/test_phase25_repros.py .....                                       [ 35%]
+tests/test_kv_cache.py ......                                            [ 78%]
+tests/test_phase22_paged_kv_correctness.py ...                           [100%]
+
+======================= 14 passed, 1 deselected in 2.81s =======================

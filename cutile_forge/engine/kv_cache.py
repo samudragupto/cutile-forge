@@ -52,7 +52,7 @@ class PagedKVCache:
     ) -> None:
         if page_size <= 0:
             raise ValueError(f"page_size must be positive, got {page_size}")
-        if kv_dtype not in ("fp16", "fp8_e4m3fn"):
+        if kv_dtype not in ("fp16", "bf16", "fp8_e4m3fn"):
             raise ValueError(f"Unsupported kv_dtype: {kv_dtype}")
         self.num_layers = num_layers
         self.num_kv_heads = num_kv_heads
@@ -66,8 +66,15 @@ class PagedKVCache:
             device if (str(device) != "cuda" or torch.cuda.is_available()) else "cpu"
         )
         self.kv_dtype = kv_dtype
-        self.storage_dtype = torch.float8_e4m3fn if kv_dtype == "fp8_e4m3fn" else dtype
-        self.dtype = dtype
+        if kv_dtype == "fp8_e4m3fn":
+            self.storage_dtype = torch.float8_e4m3fn
+            self.dtype = dtype
+        elif kv_dtype == "bf16":
+            self.storage_dtype = torch.bfloat16
+            self.dtype = torch.bfloat16 if dtype == torch.float16 else dtype
+        else:
+            self.storage_dtype = dtype
+            self.dtype = dtype
 
         self.pages: dict[tuple[int, int], KVPage] = {}
         self.gpu_lru: OrderedDict[tuple[int, int], int] = OrderedDict()
@@ -125,13 +132,25 @@ class PagedKVCache:
                 if self.swap_stream is not None:
                     page.k.record_stream(self.swap_stream)
                     page.v.record_stream(self.swap_stream)
+                    if page.k_scales is not None:
+                        page.k_scales.record_stream(self.swap_stream)
+                    if page.v_scales is not None:
+                        page.v_scales.record_stream(self.swap_stream)
                     with torch.cuda.stream(self.swap_stream):
                         k_cpu.copy_(page.k, non_blocking=True)
                         v_cpu.copy_(page.v, non_blocking=True)
+                        if page.k_scales is not None and page.v_scales is not None:
+                            k_sc_cpu = page.k_scales.to("cpu", non_blocking=True)
+                            v_sc_cpu = page.v_scales.to("cpu", non_blocking=True)
+                            page.k_scales = k_sc_cpu
+                            page.v_scales = v_sc_cpu
                     page.swap_event = self.swap_stream.record_event()
                 else:
                     k_cpu.copy_(page.k)
                     v_cpu.copy_(page.v)
+                    if page.k_scales is not None and page.v_scales is not None:
+                        page.k_scales = page.k_scales.to("cpu")
+                        page.v_scales = page.v_scales.to("cpu")
                     page.swap_event = None
                 self.gpu_used_bytes -= page.nbytes
                 page.k = k_cpu
@@ -161,6 +180,10 @@ class PagedKVCache:
             if key in self._prefetched:
                 k_gpu, v_gpu, ev = self._prefetched.pop(key)
                 torch.cuda.current_stream().wait_event(ev)
+                if page.k_scales is not None and page.k_scales.device != self.device:
+                    page.k_scales = page.k_scales.to(self.device, non_blocking=True)
+                if page.v_scales is not None and page.v_scales.device != self.device:
+                    page.v_scales = page.v_scales.to(self.device, non_blocking=True)
             else:
                 if page.swap_event is not None:
                     torch.cuda.current_stream().wait_event(page.swap_event)
@@ -168,11 +191,19 @@ class PagedKVCache:
                     with torch.cuda.stream(self.swap_stream):
                         k_gpu = old_k.to(self.device, non_blocking=True)
                         v_gpu = old_v.to(self.device, non_blocking=True)
+                        if page.k_scales is not None and page.k_scales.device != self.device:
+                            page.k_scales = page.k_scales.to(self.device, non_blocking=True)
+                        if page.v_scales is not None and page.v_scales.device != self.device:
+                            page.v_scales = page.v_scales.to(self.device, non_blocking=True)
                     ev = self.swap_stream.record_event()
                     torch.cuda.current_stream().wait_event(ev)
                 else:
                     k_gpu = old_k.to(self.device, non_blocking=True)
                     v_gpu = old_v.to(self.device, non_blocking=True)
+                    if page.k_scales is not None and page.k_scales.device != self.device:
+                        page.k_scales = page.k_scales.to(self.device, non_blocking=True)
+                    if page.v_scales is not None and page.v_scales.device != self.device:
+                        page.v_scales = page.v_scales.to(self.device, non_blocking=True)
             self._release_cpu_pair(old_k, old_v)
             page.k = k_gpu
             page.v = v_gpu
@@ -202,10 +233,13 @@ class PagedKVCache:
         s_new = k_new.shape[2]
         start_pos = self._layer_seq_len(layer_idx)
 
-        for offset in range(s_new):
+        offset = 0
+        while offset < s_new:
             pos = start_pos + offset
             page_idx = pos // self.page_size
             slot = pos % self.page_size
+            step = min(s_new - offset, self.page_size - slot)
+            end_slot = slot + step
             key = (layer_idx, page_idx)
 
             if key not in self.pages:
@@ -253,32 +287,41 @@ class PagedKVCache:
                     self.gpu_lru[key] = page.nbytes
 
             page = self._ensure_on_gpu(key)
-            k_slice = k_new[:, :, offset : offset + 1, :].to(page.k.device)
-            v_slice = v_new[:, :, offset : offset + 1, :].to(page.v.device)
+            k_slice = k_new[:, :, offset : offset + step, :].to(page.k.device)
+            v_slice = v_new[:, :, offset : offset + step, :].to(page.v.device)
             if self.kv_dtype == "fp8_e4m3fn":
-                k_max = float(k_slice.abs().max().item())
-                v_max = float(v_slice.abs().max().item())
-                req_k_scale = max(k_max / 448.0, 1e-6)
-                req_v_scale = max(v_max / 448.0, 1e-6)
-                if page.valid_tokens == 0:
-                    page.k_scale = req_k_scale
-                    page.v_scale = req_v_scale
-                else:
-                    page.k_scale = max(page.k_scale, req_k_scale)
-                    page.v_scale = max(page.v_scale, req_v_scale)
-                if page.k_scales is not None and page.v_scales is not None:
-                    page.k_scales[:, :, slot : slot + 1, :].fill_(req_k_scale)
-                    page.v_scales[:, :, slot : slot + 1, :].fill_(req_v_scale)
-                page.k[:, :, slot : slot + 1, :] = (
-                    (k_slice.float() / req_k_scale).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                req_k_sc64 = (k_slice.abs().amax(dim=(1, 3), keepdim=True).double() / 448.0).clamp(
+                    min=1e-6
                 )
-                page.v[:, :, slot : slot + 1, :] = (
-                    (v_slice.float() / req_v_scale).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                req_v_sc64 = (v_slice.abs().amax(dim=(1, 3), keepdim=True).double() / 448.0).clamp(
+                    min=1e-6
+                )
+                req_k_sc = req_k_sc64.float()
+                req_v_sc = req_v_sc64.float()
+                inv_k_sc = (1.0 / req_k_sc64).float()
+                inv_v_sc = (1.0 / req_v_sc64).float()
+                max_k_sc = float(req_k_sc.max().item())
+                max_v_sc = float(req_v_sc.max().item())
+                if page.valid_tokens == 0:
+                    page.k_scale = max_k_sc
+                    page.v_scale = max_v_sc
+                else:
+                    page.k_scale = max(page.k_scale, max_k_sc)
+                    page.v_scale = max(page.v_scale, max_v_sc)
+                if page.k_scales is not None and page.v_scales is not None:
+                    page.k_scales[:, :, slot:end_slot, :].copy_(req_k_sc)
+                    page.v_scales[:, :, slot:end_slot, :].copy_(req_v_sc)
+                page.k[:, :, slot:end_slot, :] = (
+                    (k_slice.float() * inv_k_sc).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                )
+                page.v[:, :, slot:end_slot, :] = (
+                    (v_slice.float() * inv_v_sc).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
                 )
             else:
-                page.k[:, :, slot : slot + 1, :] = k_slice
-                page.v[:, :, slot : slot + 1, :] = v_slice
-            page.valid_tokens = max(page.valid_tokens, slot + 1)
+                page.k[:, :, slot:end_slot, :] = k_slice.to(self.storage_dtype)
+                page.v[:, :, slot:end_slot, :] = v_slice.to(self.storage_dtype)
+            page.valid_tokens = max(page.valid_tokens, end_slot)
+            offset += step
 
         new_len = start_pos + s_new
         self._layer_lens[layer_idx] = new_len

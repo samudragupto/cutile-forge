@@ -79,8 +79,8 @@ def attention_gqa_kernel(
         if is_causal and sliding_window > 0:
             if kv_tile * bk < min_k:
                 valid_col = ct.reshape(k_pos >= min_k, (bk, 1))
-                k_tile = ct.where(valid_col, k_tile, ct.astype(0.0, ct.float16))
-                v_tile = ct.where(valid_col, v_tile, ct.astype(0.0, ct.float16))
+                k_tile = ct.where(valid_col, k_tile, ct.astype(0.0, q_ptr.dtype))
+                v_tile = ct.where(valid_col, v_tile, ct.astype(0.0, q_ptr.dtype))
 
         qk = ct.mma(q, ct.transpose(k_tile), ct.zeros((bq, bk), dtype=ct.float32))
         scores = qk * sm_scale
@@ -99,7 +99,7 @@ def attention_gqa_kernel(
         l_new = l_i * alpha + ct.sum(p, axis=1, keepdims=True)
 
         acc = acc * alpha
-        acc = ct.mma(ct.astype(p, ct.float16), v_tile, acc)
+        acc = ct.mma(ct.astype(p, q_ptr.dtype), v_tile, acc)
         m_i = m_new
         l_i = l_new
 
@@ -107,7 +107,7 @@ def attention_gqa_kernel(
     ct.store(
         o_ptr,
         index=(bh_q, q_tile_idx, 0),
-        tile=ct.reshape(ct.astype(out, ct.float16), (1, bq, d_head)),
+        tile=ct.reshape(ct.astype(out, o_ptr.dtype), (1, bq, d_head)),
     )
 
 
@@ -116,6 +116,8 @@ def flash_decoding_split_kv_kernel(
     q_ptr,  # (B * H_q, S_q, D)
     k_ptr,  # (B * H_kv, S_kv, D)
     v_ptr,  # (B * H_kv, S_kv, D)
+    k_scales_ptr,  # (B, S_kv) float32 or dummy (1, 1)
+    v_scales_ptr,  # (B, S_kv) float32 or dummy (1, 1)
     o_part_ptr,  # (B * H_q, num_splits, bq, D) fp32
     lse_part_ptr,  # (B * H_q, num_splits, bq, 1) fp32
     scale: float,
@@ -125,16 +127,19 @@ def flash_decoding_split_kv_kernel(
     base_tile: int,
     sliding_window: int,
     tiles_per_split: int,
+    h_q: ct.Constant[int],
     gqa_ratio: ct.Constant[int],
     bq: ct.Constant[int],
     bk: ct.Constant[int],
     d_head: ct.Constant[int],
     is_causal: ct.Constant[int],
     has_sw_edge: ct.Constant[int],
+    has_kv_scales: ct.Constant[int],
 ) -> None:
     """FlashDecoding Split-KV kernel: parallelizes long-context decode across 170 SMs."""
     split_idx = ct.bid(0)
     bh_q = ct.bid(1)
+    b_idx = bh_q // h_q
     bh_kv = bh_q // gqa_ratio
 
     q_tile = ct.reshape(
@@ -161,38 +166,56 @@ def flash_decoding_split_kv_kernel(
     )
 
     for kv_tile in range(start_tile, end_tile):
-        k_tile = ct.astype(
-            ct.reshape(
-                ct.load(
-                    k_ptr,
-                    index=(bh_kv, kv_tile, 0),
-                    shape=(1, bk, d_head),
-                    padding_mode=ct.PaddingMode.ZERO,
-                    latency=3,
-                ),
-                (bk, d_head),
+        k_raw = ct.reshape(
+            ct.load(
+                k_ptr,
+                index=(bh_kv, kv_tile, 0),
+                shape=(1, bk, d_head),
+                padding_mode=ct.PaddingMode.ZERO,
+                latency=3,
             ),
-            ct.float16,
+            (bk, d_head),
         )
-        v_tile = ct.astype(
-            ct.reshape(
-                ct.load(
-                    v_ptr,
-                    index=(bh_kv, kv_tile, 0),
-                    shape=(1, bk, d_head),
-                    padding_mode=ct.PaddingMode.ZERO,
-                    latency=3,
-                ),
-                (bk, d_head),
+        v_raw = ct.reshape(
+            ct.load(
+                v_ptr,
+                index=(bh_kv, kv_tile, 0),
+                shape=(1, bk, d_head),
+                padding_mode=ct.PaddingMode.ZERO,
+                latency=3,
             ),
-            ct.float16,
+            (bk, d_head),
         )
+        if has_kv_scales:
+            k_sc = ct.reshape(
+                ct.load(
+                    k_scales_ptr,
+                    index=(b_idx, kv_tile),
+                    shape=(1, bk),
+                    padding_mode=ct.PaddingMode.ZERO,
+                ),
+                (bk, 1),
+            )
+            v_sc = ct.reshape(
+                ct.load(
+                    v_scales_ptr,
+                    index=(b_idx, kv_tile),
+                    shape=(1, bk),
+                    padding_mode=ct.PaddingMode.ZERO,
+                ),
+                (bk, 1),
+            )
+            k_tile = ct.astype(ct.astype(k_raw, ct.float32) * k_sc, q_ptr.dtype)
+            v_tile = ct.astype(ct.astype(v_raw, ct.float32) * v_sc, q_ptr.dtype)
+        else:
+            k_tile = ct.astype(k_raw, q_ptr.dtype)
+            v_tile = ct.astype(v_raw, q_ptr.dtype)
         k_pos = ct.reshape(kv_tile * bk + k_base, (1, bk))
         if has_sw_edge:
             if kv_tile * bk < min_k:
                 valid_col = ct.reshape(k_pos >= min_k, (bk, 1))
-                k_tile = ct.where(valid_col, k_tile, ct.astype(0.0, ct.float16))
-                v_tile = ct.where(valid_col, v_tile, ct.astype(0.0, ct.float16))
+                k_tile = ct.where(valid_col, k_tile, ct.astype(0.0, q_ptr.dtype))
+                v_tile = ct.where(valid_col, v_tile, ct.astype(0.0, q_ptr.dtype))
 
         scores = ct.mma(q_tile, ct.transpose(k_tile), ct.zeros((bq, bk), dtype=ct.float32))
         scores = scores * scale
@@ -211,7 +234,7 @@ def flash_decoding_split_kv_kernel(
         l_new = l_i * alpha + ct.sum(p, axis=1, keepdims=True)
 
         acc = acc * alpha
-        acc = ct.mma(ct.astype(p, ct.float16), v_tile, acc)
+        acc = ct.mma(ct.astype(p, q_ptr.dtype), v_tile, acc)
         m_i = m_new
         l_i = l_new
 
@@ -283,6 +306,8 @@ def flash_decoding_split_kv(
     lse_part_buf: torch.Tensor | None = None,
     out: torch.Tensor | None = None,
     sliding_window: int = 0,
+    k_scales: torch.Tensor | None = None,
+    v_scales: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """FlashDecoding Split-KV attention partitioning `seq_kv` across `num_splits` parallel CTAs."""
     bsz, h_q, s_q, d_head = q.shape
@@ -316,6 +341,22 @@ def flash_decoding_split_kv(
         if v_cache.is_contiguous()
         else v_cache.contiguous().view(bsz * h_kv, s_kv, d_head)
     )
+    has_kv_scales = 1 if (k_scales is not None and v_scales is not None) else 0
+    if has_kv_scales:
+        assert k_scales is not None and v_scales is not None
+        k_sc_2d = (
+            k_scales.view(bsz, -1)
+            if k_scales.is_contiguous()
+            else k_scales.contiguous().view(bsz, -1)
+        )
+        v_sc_2d = (
+            v_scales.view(bsz, -1)
+            if v_scales.is_contiguous()
+            else v_scales.contiguous().view(bsz, -1)
+        )
+    else:
+        k_sc_2d = torch.ones((1, 1), device=q.device, dtype=torch.float32)
+        v_sc_2d = k_sc_2d
 
     o_part = (
         o_part_buf[: bsz * h_q, :eff_splits]
@@ -337,6 +378,8 @@ def flash_decoding_split_kv(
             q_flat,
             k_flat,
             v_flat,
+            k_sc_2d,
+            v_sc_2d,
             o_part,
             lse_part,
             float(scale),
@@ -346,12 +389,14 @@ def flash_decoding_split_kv(
             int(base_tile),
             int(sliding_window),
             int(tiles_per_split),
+            h_q,
             gqa_ratio,
             bq,
             bk,
             d_head,
             1 if causal else 0,
             has_sw_edge,
+            has_kv_scales,
         ),
     )
 
@@ -382,25 +427,36 @@ def flash_decoding_split_kv(
 
 @ct.kernel(occupancy=2)
 def attention_gqa_decode_pos_kernel(
-    q_ptr,  # (B * H_q, 1, D) float16
-    k_ptr,  # (B * H_kv, S_pool, D) float16 / fp8
-    v_ptr,  # (B * H_kv, S_pool, D) float16 / fp8
+    q_ptr,  # (B * H_q, 1, D) float16 / bfloat16
+    k_ptr,  # (pool_rows * H_kv, S_pool, D) float16 / bfloat16 / fp8
+    v_ptr,  # (pool_rows * H_kv, S_pool, D) float16 / bfloat16 / fp8
     pos_ptr,  # (B,) int32
-    o_ptr,  # (B * H_q, 1, D) float16
+    block_table_ptr,  # (B, max_blocks) int32 or dummy (1, 1)
+    k_scales_ptr,  # (pool_rows, S_pool) float32 or dummy (1, 1)
+    v_scales_ptr,  # (pool_rows, S_pool) float32 or dummy (1, 1)
+    o_ptr,  # (B * H_q, 1, D) float16 / bfloat16
     sm_scale: float,
     max_kv_tiles: int,
     sliding_window: int,
     h_q: ct.Constant[int],
+    h_kv: ct.Constant[int],
     gqa_ratio: ct.Constant[int],
     bq: ct.Constant[int],
     bk: ct.Constant[int],
     d_head: ct.Constant[int],
+    block_sz: ct.Constant[int],
     dynamic_loop: ct.Constant[int],
+    is_paged: ct.Constant[int],
+    has_kv_scales: ct.Constant[int],
+    is_shared_pool: ct.Constant[int],
 ) -> None:
-    """Single-token GQA decode reading `s_kv = pos_ptr[b] + 1` on GPU (CUDA Graph capturable)."""
+    """Single-token GQA decode reading `s_kv = pos_ptr[b] + 1` on GPU (supports block_tables & FP8 scales)."""
     bh_q = ct.bid(1)
     b_idx = bh_q // h_q
     bh_kv = bh_q // gqa_ratio
+    kv_h = bh_kv % h_kv
+    pool_bh = kv_h if is_shared_pool == 1 else bh_kv
+    scale_row_idx = 0 if is_shared_pool == 1 else b_idx
 
     cur_pos = ct.sum(
         ct.astype(
@@ -417,7 +473,7 @@ def attention_gqa_decode_pos_kernel(
         padding_mode=ct.PaddingMode.ZERO,
         latency=3,
     )
-    q = ct.reshape(ct.astype(q_3d, ct.float16), (bq, d_head))
+    q = ct.reshape(q_3d, (bq, d_head))
 
     m_i = ct.full((bq, 1), -1.0e9, dtype=ct.float32)
     l_i = ct.zeros((bq, 1), dtype=ct.float32)
@@ -428,31 +484,92 @@ def attention_gqa_decode_pos_kernel(
     start_tile = (min_k // bk) if (sliding_window > 0 and dynamic_loop == 1) else 0
     loop_tiles = min(max_kv_tiles, (s_kv + bk - 1) // bk) if dynamic_loop == 1 else max_kv_tiles
 
-    for kv_tile in range(start_tile, loop_tiles):
-        k_3d = ct.load(
-            k_ptr,
-            index=(bh_kv, kv_tile, 0),
-            shape=(1, bk, d_head),
-            padding_mode=ct.PaddingMode.ZERO,
-            latency=3,
-        )
-        v_3d = ct.load(
-            v_ptr,
-            index=(bh_kv, kv_tile, 0),
-            shape=(1, bk, d_head),
-            padding_mode=ct.PaddingMode.ZERO,
-            latency=3,
-        )
-        k_tile = ct.reshape(ct.astype(k_3d, ct.float16), (bk, d_head))
-        v_tile = ct.reshape(ct.astype(v_3d, ct.float16), (bk, d_head))
+    bh_3d = ct.reshape(ct.full((1,), pool_bh, dtype=ct.int32), (1, 1, 1))
+    d_3d = ct.reshape(ct.arange(d_head, dtype=ct.int32), (1, 1, d_head))
+    b_row = ct.reshape(ct.full((1,), b_idx, dtype=ct.int32), (1, 1))
+    sc_row = ct.reshape(ct.full((1,), scale_row_idx, dtype=ct.int32), (1, 1))
 
-        k_pos = ct.reshape(kv_tile * bk + k_base, (1, bk))
+    for kv_tile in range(start_tile, loop_tiles):
+        s_ids = kv_tile * bk + k_base
+        k_pos = ct.reshape(s_ids, (1, bk))
+        if is_paged == 1:
+            blk_idx = ct.reshape(s_ids // block_sz, (1, bk))
+            blk_off = ct.reshape(s_ids % block_sz, (1, bk))
+            phys_blk = ct.astype(
+                ct.gather(block_table_ptr, (b_row, blk_idx), padding_value=0), ct.int32
+            )
+            slots_1d = ct.reshape(phys_blk * block_sz + blk_off, (bk,))
+            slot_3d = ct.reshape(slots_1d, (1, bk, 1))
+            k_raw = ct.reshape(
+                ct.gather(k_ptr, (bh_3d, slot_3d, d_3d), padding_value=0, latency=3),
+                (bk, d_head),
+            )
+            v_raw = ct.reshape(
+                ct.gather(v_ptr, (bh_3d, slot_3d, d_3d), padding_value=0, latency=3),
+                (bk, d_head),
+            )
+            if has_kv_scales == 1:
+                slot_2d = ct.reshape(slots_1d, (1, bk))
+                k_sc = ct.reshape(
+                    ct.gather(k_scales_ptr, (sc_row, slot_2d), padding_value=1.0), (bk, 1)
+                )
+                v_sc = ct.reshape(
+                    ct.gather(v_scales_ptr, (sc_row, slot_2d), padding_value=1.0), (bk, 1)
+                )
+        else:
+            k_raw = ct.reshape(
+                ct.load(
+                    k_ptr,
+                    index=(pool_bh, kv_tile, 0),
+                    shape=(1, bk, d_head),
+                    padding_mode=ct.PaddingMode.ZERO,
+                    latency=3,
+                ),
+                (bk, d_head),
+            )
+            v_raw = ct.reshape(
+                ct.load(
+                    v_ptr,
+                    index=(pool_bh, kv_tile, 0),
+                    shape=(1, bk, d_head),
+                    padding_mode=ct.PaddingMode.ZERO,
+                    latency=3,
+                ),
+                (bk, d_head),
+            )
+            if has_kv_scales == 1:
+                k_sc = ct.reshape(
+                    ct.load(
+                        k_scales_ptr,
+                        index=(scale_row_idx, kv_tile),
+                        shape=(1, bk),
+                        padding_mode=ct.PaddingMode.ZERO,
+                    ),
+                    (bk, 1),
+                )
+                v_sc = ct.reshape(
+                    ct.load(
+                        v_scales_ptr,
+                        index=(scale_row_idx, kv_tile),
+                        shape=(1, bk),
+                        padding_mode=ct.PaddingMode.ZERO,
+                    ),
+                    (bk, 1),
+                )
+
+        if has_kv_scales == 1:
+            k_tile = ct.astype(ct.astype(k_raw, ct.float32) * k_sc, q_ptr.dtype)
+            v_tile = ct.astype(ct.astype(v_raw, ct.float32) * v_sc, q_ptr.dtype)
+        else:
+            k_tile = ct.astype(k_raw, q_ptr.dtype)
+            v_tile = ct.astype(v_raw, q_ptr.dtype)
+
         valid = k_pos < s_kv
         if sliding_window > 0:
             valid = valid & (k_pos >= min_k)
         valid_col = ct.reshape(valid, (bk, 1))
-        k_tile = ct.where(valid_col, k_tile, ct.astype(0.0, ct.float16))
-        v_tile = ct.where(valid_col, v_tile, ct.astype(0.0, ct.float16))
+        k_tile = ct.where(valid_col, k_tile, ct.astype(0.0, q_ptr.dtype))
+        v_tile = ct.where(valid_col, v_tile, ct.astype(0.0, q_ptr.dtype))
 
         qk = ct.mma(q, ct.transpose(k_tile), ct.zeros((bq, bk), dtype=ct.float32))
         scores = qk * sm_scale
@@ -465,7 +582,7 @@ def attention_gqa_decode_pos_kernel(
         l_new = l_i * alpha + ct.sum(p, axis=1, keepdims=True)
 
         acc = acc * alpha
-        acc = ct.mma(ct.astype(p, ct.float16), v_tile, acc)
+        acc = ct.mma(ct.astype(p, q_ptr.dtype), v_tile, acc)
         m_i = m_new
         l_i = l_new
 
@@ -473,7 +590,7 @@ def attention_gqa_decode_pos_kernel(
     ct.store(
         o_ptr,
         index=(bh_q, 0, 0),
-        tile=ct.reshape(ct.astype(out, ct.float16), (1, bq, d_head)),
+        tile=ct.reshape(ct.astype(out, o_ptr.dtype), (1, bq, d_head)),
     )
 
 
@@ -487,10 +604,16 @@ def fused_attention_gqa_decode_pos(
     sm_scale: float | None = None,
     dynamic_loop: bool = True,
     sliding_window: int = 0,
+    block_table: torch.Tensor | None = None,
+    block_size: int = 16,
+    k_scales: torch.Tensor | None = None,
+    v_scales: torch.Tensor | None = None,
+    shared_pool: bool = False,
 ) -> torch.Tensor:
     """Launch CUDA-Graph-capturable GQA decode attention reading `pos_ptr` on GPU."""
     bsz, h_q, _, d_head = q.shape
     h_kv = k_pool.shape[1]
+    pool_rows = k_pool.shape[0]
     total_slots = k_pool.shape[2]
     gqa_ratio = h_q // h_kv
     scale = sm_scale if sm_scale is not None else 1.0 / math.sqrt(d_head)
@@ -499,9 +622,24 @@ def fused_attention_gqa_decode_pos(
     max_kv_tiles = (max_kv_len + bk - 1) // bk
 
     q_flat = q.view(bsz * h_q, 1, d_head)
-    k_flat = k_pool.view(bsz * h_kv, total_slots, d_head)
-    v_flat = v_pool.view(bsz * h_kv, total_slots, d_head)
+    k_flat = k_pool.view(pool_rows * h_kv, total_slots, d_head)
+    v_flat = v_pool.view(pool_rows * h_kv, total_slots, d_head)
     o_flat = out.view(bsz * h_q, 1, d_head)
+
+    is_paged = 1 if (block_table is not None or shared_pool) else 0
+    bt_2d = (
+        block_table.view(bsz, -1)
+        if block_table is not None
+        else torch.zeros((bsz, 1), device=q.device, dtype=torch.int32)
+    )
+    has_kv_scales = 1 if (k_scales is not None and v_scales is not None) else 0
+    if has_kv_scales:
+        assert k_scales is not None and v_scales is not None
+        k_sc_2d = k_scales.view(pool_rows, total_slots)
+        v_sc_2d = v_scales.view(pool_rows, total_slots)
+    else:
+        k_sc_2d = torch.ones((1, 1), device=q.device, dtype=torch.float32)
+        v_sc_2d = k_sc_2d
 
     ct.launch(
         torch.cuda.current_stream(),
@@ -512,16 +650,24 @@ def fused_attention_gqa_decode_pos(
             k_flat,
             v_flat,
             pos_ptr.view(bsz),
+            bt_2d,
+            k_sc_2d,
+            v_sc_2d,
             o_flat,
             float(scale),
             int(max_kv_tiles),
             int(sliding_window),
             h_q,
+            h_kv,
             gqa_ratio,
             bq,
             bk,
             d_head,
+            int(block_size),
             1 if dynamic_loop else 0,
+            is_paged,
+            has_kv_scales,
+            1 if shared_pool else 0,
         ),
     )
     return out

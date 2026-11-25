@@ -102,6 +102,7 @@ def rope_qk_kv_write_pos_kernel(
     n_kv_heads: ct.Constant[int],
     block_size: ct.Constant[int],
     half_d: ct.Constant[int],
+    is_shared_pool: ct.Constant[int],
 ) -> None:
     """Fused Q/K RoPE + Paged KV-cache in-place write reading position from device `pos_ptr`."""
     head_idx = ct.bid(0)
@@ -149,9 +150,8 @@ def rope_qk_kv_write_pos_kernel(
 
         if head_idx < n_q_heads + n_kv_heads:
             kv_h = head_idx - n_q_heads
-            bh_kv = ct.reshape(
-                ct.full((1,), b_idx * n_kv_heads + kv_h, dtype=ct.int32), (1, 1, 1, 1)
-            )
+            pool_bh = kv_h if is_shared_pool == 1 else b_idx * n_kv_heads + kv_h
+            bh_kv = ct.reshape(ct.full((1,), pool_bh, dtype=ct.int32), (1, 1, 1, 1))
             xf = ct.astype(x_pair, ct.float32)
             x0 = ct.reshape(
                 ct.extract(xf, index=(0, 0, 0, 0), shape=(1, 1, 1, half_d)), (1, half_d)
@@ -173,9 +173,8 @@ def rope_qk_kv_write_pos_kernel(
             )
         else:
             kv_h = head_idx - n_q_heads - n_kv_heads
-            bh_kv = ct.reshape(
-                ct.full((1,), b_idx * n_kv_heads + kv_h, dtype=ct.int32), (1, 1, 1, 1)
-            )
+            pool_bh = kv_h if is_shared_pool == 1 else b_idx * n_kv_heads + kv_h
+            bh_kv = ct.reshape(ct.full((1,), pool_bh, dtype=ct.int32), (1, 1, 1, 1))
             ct.scatter(
                 v_pool_ptr,
                 (bh_kv, phys_slot, p_idx, d_4d),
@@ -196,6 +195,7 @@ def apply_rope_qk_kv_write_pos(
     n_kv_heads: int,
     head_dim: int,
     block_size: int = 16,
+    shared_pool: bool = False,
 ) -> torch.Tensor:
     """Fuse Q/K RoPE + Paged KV write for `S_q=1` reading device `pos_ptr` (zero alloc/host sync)."""
     bsz = qkv_2d.shape[0]
@@ -203,9 +203,10 @@ def apply_rope_qk_kv_write_pos(
     half_d = head_dim // 2
     qkv_4d = qkv_2d.view(bsz, h_total, 2, half_d)
     q_out_3d = q_out.view(bsz * n_q_heads, 2, half_d)
+    pool_rows = k_pool.shape[0]
     total_slots = k_pool.shape[-2]
-    k_pool_4d = k_pool.view(bsz * n_kv_heads, total_slots, 2, half_d)
-    v_pool_4d = v_pool.view(bsz * n_kv_heads, total_slots, 2, half_d)
+    k_pool_4d = k_pool.view(pool_rows * n_kv_heads, total_slots, 2, half_d)
+    v_pool_4d = v_pool.view(pool_rows * n_kv_heads, total_slots, 2, half_d)
     bt_2d = block_table.view(bsz, -1)
 
     ct.launch(
@@ -225,6 +226,7 @@ def apply_rope_qk_kv_write_pos(
             n_kv_heads,
             block_size,
             half_d,
+            1 if shared_pool else 0,
         ),
     )
     return q_out.view(bsz, n_q_heads, 1, head_dim)
