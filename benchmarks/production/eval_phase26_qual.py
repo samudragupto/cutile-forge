@@ -131,7 +131,7 @@ def _verify_fp16_runtime_graph_vs_eager(
     global_max_diff = 0.0
     replay_forbidden = 0
 
-    with torch.no_grad():
+    with torch.inference_mode():
         for pname, plen, seed in prefix_specs:
             gen = torch.Generator(device="cpu").manual_seed(seed)
             p_ids = torch.randint(
@@ -277,7 +277,7 @@ def _verify_mistral_gptq_graph_vs_eager(checkpoint: str, model: Any) -> dict[str
     max_diff_layer = 0.0
     replay_forbidden = 0
 
-    with torch.no_grad():
+    with torch.inference_mode():
         for pname, plen, seed in prefix_specs:
             gen = torch.Generator(device="cpu").manual_seed(seed)
             p_ids = torch.randint(
@@ -527,10 +527,10 @@ def _qualify_hf_causal_lm(
         finally:
             torch.cuda.set_sync_debug_mode("default")
 
-        # CUDA Graph runtime verification when claimed (3 prefixes x 32 steps = 96 steps)
-        graph_info: dict[str, Any] = {"claimed": test_cuda_graph}
-        if test_cuda_graph:
-            graph_info = _verify_fp16_runtime_graph_vs_eager(model_id, repo_or_path, graph, weights)
+    # CUDA Graph runtime verification when claimed (3 prefixes x 32 steps = 96 steps)
+    graph_info: dict[str, Any] = {"claimed": test_cuda_graph}
+    if test_cuda_graph:
+        graph_info = _verify_fp16_runtime_graph_vs_eager(model_id, repo_or_path, graph, weights)
 
     cos_b0 = _cos(inter["block_0"][0, -1].cpu(), ref_b0)
     cos_bmid = _cos(inter["block_mid"][0, -1].cpu(), ref_bmid)
@@ -725,9 +725,9 @@ def _qualify_mistral_and_mixtral(which: str, budgets: dict[str, Any]) -> dict[st
         finally:
             torch.cuda.set_sync_debug_mode("default")
 
-        graph_info: dict[str, Any] = {"claimed": not is_mix}
-        if not is_mix:
-            graph_info = _verify_mistral_gptq_graph_vs_eager(path, model)
+    graph_info: dict[str, Any] = {"claimed": not is_mix}
+    if not is_mix:
+        graph_info = _verify_mistral_gptq_graph_vs_eager(path, model)
 
     cos_p = _cos(cu_pref[0, -1], pt_pref[0, -1])
     cos_d = _cos(cu_dec[0, -1], pt_dec[0, -1])
