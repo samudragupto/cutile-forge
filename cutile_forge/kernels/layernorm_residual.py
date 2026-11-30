@@ -67,6 +67,7 @@ def rmsnorm_residual_kernel(
     inv_d: float,
     d_model: int,
     d_pad: ct.Constant[int],
+    unit_offset: ct.Constant[int] = 0,
 ) -> None:
     """Fused residual_sum = x + res; norm_out = RMSNorm(residual_sum)."""
     row = ct.bid(0)
@@ -82,6 +83,8 @@ def rmsnorm_residual_kernel(
         ct.load(w_ptr, index=(0,), shape=(d_pad,), padding_mode=ct.PaddingMode.ZERO),
         ct.float32,
     )
+    if unit_offset == 1:
+        w = 1.0 + w
 
     combined = x + res
     ct.store(res_out_ptr, index=(row, 0), tile=ct.astype(combined, ct.float16))
@@ -105,6 +108,7 @@ def rmsnorm_residual_permute_kernel(
     inv_d: float,
     d_model: int,
     d_pad: ct.Constant[int],
+    unit_offset: ct.Constant[int] = 0,
 ) -> None:
     """Fused residual_sum = x + res; norm_out = RMSNorm(residual_sum)[:, perm]."""
     row = ct.bid(0)
@@ -135,6 +139,8 @@ def rmsnorm_residual_permute_kernel(
     xp = ct.astype(ct.gather(x_ptr, (row_2d, p), padding_value=0), ct.float32)
     rp = ct.astype(ct.gather(res_ptr, (row_2d, p), padding_value=0), ct.float32)
     wp = ct.astype(ct.gather(w_ptr, (ct.reshape(p, (d_pad,)),), padding_value=0), ct.float32)
+    if unit_offset == 1:
+        wp = 1.0 + wp
     out = ((xp + rp) * inv_rms) * ct.reshape(wp, (1, d_pad))
     ct.store(norm_out_ptr, index=(row, 0), tile=ct.astype(out, ct.float16))
 
@@ -197,6 +203,7 @@ def fused_rmsnorm_residual(
     out_norm: torch.Tensor | None = None,
     out_res: torch.Tensor | None = None,
     perm: torch.Tensor | None = None,
+    unit_offset: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Compute (RMSNorm(x + residual), x + residual) in a single CuTile kernel."""
     orig_shape = x.shape
@@ -213,6 +220,7 @@ def fused_rmsnorm_residual(
     norm_out = out_norm.view(rows, d_model) if out_norm is not None else torch.empty_like(x_2d)
     res_out = out_res.view(rows, d_model) if out_res is not None else torch.empty_like(x_2d)
     w_c = weight if weight.is_contiguous() else weight.contiguous()
+    u_flag = 1 if unit_offset else 0
 
     if perm is not None:
         p_c = (
@@ -235,6 +243,7 @@ def fused_rmsnorm_residual(
                 1.0 / d_model,
                 d_model,
                 d_pad,
+                u_flag,
             ),
         )
     else:
@@ -252,6 +261,7 @@ def fused_rmsnorm_residual(
                 1.0 / d_model,
                 d_model,
                 d_pad,
+                u_flag,
             ),
         )
     return norm_out.view(orig_shape), res_out.view(orig_shape)

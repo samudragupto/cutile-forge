@@ -619,3 +619,23 @@ def fused_swiglu_fp16(
         (a_c, wg_c, wu_c, c, tm, tn, tk),
     )
     return c
+
+
+def fused_geglu_fp16(
+    a: torch.Tensor,
+    w_gate: torch.Tensor,
+    w_up: torch.Tensor,
+    out: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Compute `GELU_tanh(a @ w_gate) * (a @ w_up)` natively via CuTile kernels."""
+    from cutile_forge.kernels.activations import cutile_gelu
+    from cutile_forge.kernels.embedding_lmhead import cutile_ew_mul
+    from cutile_forge.kernels.gemm_dequant import cutile_gemm_fp16
+
+    g = cutile_gelu(cutile_gemm_fp16(a, w_gate))
+    u = cutile_gemm_fp16(a, w_up)
+    res = cutile_ew_mul(g, u)
+    if out is not None:
+        out.copy_(res)
+        return out
+    return res

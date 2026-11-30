@@ -143,6 +143,106 @@ def gelu_erf_forward_kernel(
     ct.store(y_ptr, index=(pid,), tile=ct.astype(out, y_ptr.dtype))
 
 
+@ct.kernel(occupancy=8)
+def sigmoid_forward_kernel(
+    x_ptr,
+    y_ptr,
+    tile_n: ct.Constant[int],
+) -> None:
+    """Elementwise sigmoid forward: 1 / (1 + exp(-x)) in FP32."""
+    pid = ct.bid(0)
+    x = ct.astype(
+        ct.load(
+            x_ptr,
+            index=(pid,),
+            shape=(tile_n,),
+            padding_mode=ct.PaddingMode.ZERO,
+            latency=4,
+        ),
+        ct.float32,
+    )
+    out = 1.0 / (1.0 + ct.exp(-x))
+    ct.store(y_ptr, index=(pid,), tile=ct.astype(out, y_ptr.dtype))
+
+
+@ct.kernel(occupancy=8)
+def relu_forward_kernel(
+    x_ptr,
+    y_ptr,
+    tile_n: ct.Constant[int],
+) -> None:
+    """Elementwise ReLU forward in CuTile."""
+    pid = ct.bid(0)
+    x = ct.load(
+        x_ptr,
+        index=(pid,),
+        shape=(tile_n,),
+        padding_mode=ct.PaddingMode.ZERO,
+        latency=4,
+    )
+    out = ct.maximum(x, ct.astype(0.0, x.dtype))
+    ct.store(y_ptr, index=(pid,), tile=ct.astype(out, y_ptr.dtype))
+
+
+@ct.kernel(occupancy=8)
+def scalar_mul_forward_kernel(
+    x_ptr,
+    y_ptr,
+    scale: float,
+    tile_n: ct.Constant[int],
+) -> None:
+    """Elementwise scalar multiply `y = x * scale` in CuTile."""
+    pid = ct.bid(0)
+    x = ct.astype(
+        ct.load(
+            x_ptr,
+            index=(pid,),
+            shape=(tile_n,),
+            padding_mode=ct.PaddingMode.ZERO,
+            latency=4,
+        ),
+        ct.float32,
+    )
+    ct.store(y_ptr, index=(pid,), tile=ct.astype(x * scale, y_ptr.dtype))
+
+
+@ct.kernel(occupancy=4)
+def timestep_embed_kernel(
+    ts_ptr,  # (B,) float32
+    freqs_ptr,  # (half,) float32
+    out_ptr,  # (B, 2 * half) float16/fp32
+    half_d: int,
+    half_pad: ct.Constant[int],
+    flip_sin_to_cos: ct.Constant[int],
+) -> None:
+    """Compute sinusoidal timestep embedding `[cos, sin]` or `[sin, cos]` in CuTile."""
+    b_idx = ct.bid(0)
+    t_val = ct.reshape(
+        ct.astype(
+            ct.load(ts_ptr, index=(b_idx,), shape=(1,), padding_mode=ct.PaddingMode.ZERO),
+            ct.float32,
+        ),
+        (1, 1),
+    )
+    freqs = ct.reshape(
+        ct.astype(
+            ct.load(freqs_ptr, index=(0,), shape=(half_pad,), padding_mode=ct.PaddingMode.ZERO),
+            ct.float32,
+        ),
+        (1, half_pad),
+    )
+    args = t_val * freqs
+    c_val = ct.cos(args)
+    s_val = ct.sin(args)
+    first = c_val if flip_sin_to_cos == 1 else s_val
+    second = s_val if flip_sin_to_cos == 1 else c_val
+    cols = ct.reshape(ct.arange(half_pad, dtype=ct.int32), (1, half_pad))
+    b_2d = ct.reshape(ct.full((1,), b_idx, dtype=ct.int32), (1, 1))
+    mask = cols < half_d
+    ct.scatter(out_ptr, (b_2d, cols), ct.astype(first, out_ptr.dtype), mask=mask)
+    ct.scatter(out_ptr, (b_2d, cols + half_d), ct.astype(second, out_ptr.dtype), mask=mask)
+
+
 @ct.kernel(occupancy=4)
 def gelu_backward_kernel(
     dy_ptr,
@@ -330,6 +430,94 @@ def cutile_gelu_erf(x: torch.Tensor) -> torch.Tensor:
     grid = (ct.cdiv(x_1d.numel(), tile_n), 1, 1)
     ct.launch(torch.cuda.current_stream(), grid, gelu_erf_forward_kernel, (x_1d, y_1d, tile_n))
     return y_1d.view(x.shape)
+
+
+def cutile_sigmoid(x: torch.Tensor) -> torch.Tensor:
+    """Compute Sigmoid activation via CuTile (FP16, BF16, FP32)."""
+    if not x.is_cuda or x.dtype not in (torch.float16, torch.bfloat16, torch.float32):
+        return torch.sigmoid(x.float()).to(x.dtype)
+    x_1d = x.view(-1) if x.is_contiguous() else x.contiguous().view(-1)
+    y_1d = torch.empty_like(x_1d)
+    tile_n = _pick_tile_1d(x_1d.numel())
+    grid = (ct.cdiv(x_1d.numel(), tile_n), 1, 1)
+    ct.launch(torch.cuda.current_stream(), grid, sigmoid_forward_kernel, (x_1d, y_1d, tile_n))
+    return y_1d.view(x.shape)
+
+
+def cutile_relu(x: torch.Tensor) -> torch.Tensor:
+    """Compute ReLU activation via CuTile (FP16, BF16, FP32)."""
+    if not x.is_cuda or x.dtype not in (torch.float16, torch.bfloat16, torch.float32):
+        return F.relu(x)
+    x_1d = x.view(-1) if x.is_contiguous() else x.contiguous().view(-1)
+    y_1d = torch.empty_like(x_1d)
+    tile_n = _pick_tile_1d(x_1d.numel())
+    grid = (ct.cdiv(x_1d.numel(), tile_n), 1, 1)
+    ct.launch(torch.cuda.current_stream(), grid, relu_forward_kernel, (x_1d, y_1d, tile_n))
+    return y_1d.view(x.shape)
+
+
+def cutile_glu(x: torch.Tensor, dim: int = -1) -> torch.Tensor:
+    """Compute Gated Linear Unit `a * sigmoid(b)` along `dim` natively via CuTile."""
+    a, b = x.chunk(2, dim=dim)
+    if not x.is_cuda or x.dtype not in (torch.float16, torch.bfloat16, torch.float32):
+        return (a.float() * torch.sigmoid(b.float())).to(x.dtype)
+    from cutile_forge.kernels.embedding_lmhead import cutile_ew_mul
+
+    return cutile_ew_mul(a.contiguous(), cutile_sigmoid(b.contiguous())).view_as(a)
+
+
+def cutile_scale(x: torch.Tensor, scale: float) -> torch.Tensor:
+    """Multiply tensor by scalar `scale` natively via CuTile."""
+    if not x.is_cuda or x.dtype not in (torch.float16, torch.bfloat16, torch.float32):
+        return (x.float() * float(scale)).to(x.dtype)
+    x_1d = x.view(-1) if x.is_contiguous() else x.contiguous().view(-1)
+    y_1d = torch.empty_like(x_1d)
+    tile_n = _pick_tile_1d(x_1d.numel())
+    grid = (ct.cdiv(x_1d.numel(), tile_n), 1, 1)
+    ct.launch(
+        torch.cuda.current_stream(),
+        grid,
+        scalar_mul_forward_kernel,
+        (x_1d, y_1d, float(scale), tile_n),
+    )
+    return y_1d.view(x.shape)
+
+
+def cutile_timestep_embedding(
+    timesteps: torch.Tensor,
+    freqs: torch.Tensor,
+    *,
+    dtype: torch.dtype = torch.float16,
+    flip_sin_to_cos: bool = True,
+) -> torch.Tensor:
+    """Compute sinusoidal timestep embedding `(B, 2 * len(freqs))` natively via CuTile."""
+    bsz = int(timesteps.shape[0])
+    half_d = int(freqs.shape[0])
+    if not timesteps.is_cuda:
+        args = timesteps.float().view(-1, 1) * freqs.float().view(1, -1)
+        pair = (
+            [torch.cos(args), torch.sin(args)]
+            if flip_sin_to_cos
+            else [torch.sin(args), torch.cos(args)]
+        )
+        return torch.cat(pair, dim=-1).to(dtype)
+
+    out = torch.empty((bsz, 2 * half_d), device=timesteps.device, dtype=dtype)
+    half_pad = _next_pow2(half_d)
+    ct.launch(
+        torch.cuda.current_stream(),
+        (bsz, 1, 1),
+        timestep_embed_kernel,
+        (
+            timesteps.to(torch.float32).contiguous(),
+            freqs.to(device=timesteps.device, dtype=torch.float32).contiguous(),
+            out,
+            half_d,
+            half_pad,
+            1 if flip_sin_to_cos else 0,
+        ),
+    )
+    return out
 
 
 def cutile_rmsnorm_backward(

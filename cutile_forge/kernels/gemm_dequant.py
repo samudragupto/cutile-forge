@@ -633,6 +633,34 @@ def cutile_gemm_fp16(
     if k != k_b:
         raise ValueError(f"Shape mismatch: {a.shape} vs {b.shape}")
 
+    # Zero-pad K or N up to >= 16 when small projections (e.g. N=1 MoE shared-expert gate) use CuTile MMA.
+    pad_k = ((k + 15) // 16) * 16 if k < 16 else k
+    pad_n = max(16, ((n + 15) // 16) * 16) if n < 16 else n
+    if pad_k != k or pad_n != n:
+        a_p = torch.zeros((m, pad_k), device=a.device, dtype=a.dtype)
+        a_p[:, :k].copy_(a)
+        b_p = torch.zeros((pad_k, pad_n), device=b.device, dtype=b.dtype)
+        b_p[:k, :n].copy_(b)
+        res_p = cutile_gemm_fp16(
+            a_p,
+            b_p,
+            tile_shape=tile_shape,
+            bias=None,
+            residual=None,
+        )[:, :n].contiguous()
+        if bias is not None:
+            from cutile_forge.kernels.embedding_lmhead import cutile_ew_add
+
+            res_p = cutile_ew_add(res_p, bias.view(1, n).expand(m, n).contiguous())
+        elif residual is not None:
+            from cutile_forge.kernels.embedding_lmhead import cutile_ew_add
+
+            res_p = cutile_ew_add(res_p, residual)
+        if out is not None:
+            out.copy_(res_p)
+            return out
+        return res_p
+
     a_c = a if a.is_contiguous() else a.contiguous()
     b_c = b if b.is_contiguous() else b.contiguous()
     c = out if out is not None else torch.empty((m, n), device=a.device, dtype=torch.float16)

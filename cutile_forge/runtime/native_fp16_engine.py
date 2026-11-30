@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from cutile_forge.cuda_tile_init import ct
+from cutile_forge.kernels.activations import cutile_scale
 from cutile_forge.kernels.attention_gqa import (
     fused_attention_gqa,
     fused_attention_gqa_decode_pos,
@@ -21,7 +22,7 @@ from cutile_forge.kernels.embedding_lmhead import (
     cutile_record_and_advance_step,
 )
 from cutile_forge.kernels.gemm_dequant import cutile_gemm_fp16
-from cutile_forge.kernels.gemm_dequant_silu import fused_swiglu_fp16
+from cutile_forge.kernels.gemm_dequant_silu import fused_geglu_fp16, fused_swiglu_fp16
 from cutile_forge.kernels.layernorm_residual import fused_rmsnorm_residual
 from cutile_forge.kernels.rmsnorm import cutile_rmsnorm
 from cutile_forge.kernels.rope import apply_rope, apply_rope_qk_kv_write_pos
@@ -102,8 +103,19 @@ class NativeFP16DecoderRuntime:
             raise TypeError("NativeFP16DecoderRuntime supports DenseTransformerBlock graphs only")
         b0 = graph.blocks[0]
         assert isinstance(b0, DenseTransformerBlock)
-        if b0.norm_type != "rmsnorm" or b0.activation != "silu":
+        if b0.norm_type not in ("rmsnorm", "gemma_rmsnorm") or b0.activation not in (
+            "silu",
+            "gelu",
+            "gelu_pytorch_tanh",
+        ):
             raise ValueError(f"Unsupported norm/activation: {b0.norm_type}/{b0.activation}")
+        if b0.parallel_residual or b0.mlp_type != "gated" or b0.rotary_dim is not None:
+            raise ValueError(
+                "NativeFP16DecoderRuntime does not support parallel_residual, standard MLP, or partial RoPE"
+            )
+        self.norm_unit_offset: bool = b0.norm_type == "gemma_rmsnorm"
+        self.activation: str = b0.activation
+        self.embed_scale: float = float(getattr(graph.input_stage, "embed_scale", 1.0))
 
         hf_cfg = graph.metadata.get("hf_config") or {}
         if "max_position_embeddings" in hf_cfg and hf_cfg["max_position_embeddings"] is not None:
@@ -137,6 +149,9 @@ class NativeFP16DecoderRuntime:
 
         self._embed_w = weights["embed_tokens"].contiguous()
         self.device = self._embed_w.device
+        if abs(self.embed_scale - 1.0) > 1e-6:
+            sc_f = float(torch.tensor(self.embed_scale, dtype=self._embed_w.dtype).item())
+            self._embed_w = cutile_scale(self._embed_w, sc_f)
         self.use_cuda = self.device.type == "cuda" and torch.cuda.is_available()
         self.use_cuda_graph = use_cuda_graph and self.use_cuda
 
@@ -318,7 +333,13 @@ class NativeFP16DecoderRuntime:
         cutile_embedding_lookup(ws.token_id.view(bsz), self._embed_w, out=ws.hidden)
 
         for idx, pl in enumerate(self._packed_layers):
-            cutile_rmsnorm(ws.hidden, pl.in_norm_w, eps=self.rms_norm_eps, out=ws.norm)
+            cutile_rmsnorm(
+                ws.hidden,
+                pl.in_norm_w,
+                eps=self.rms_norm_eps,
+                out=ws.norm,
+                unit_offset=self.norm_unit_offset,
+            )
             cutile_gemm_fp16(ws.norm, pl.w_qkv, out=ws.qkv, part_buf=ws.splitk_part, bias=pl.b_qkv)
             apply_rope_qk_kv_write_pos(
                 ws.qkv,
@@ -367,15 +388,19 @@ class NativeFP16DecoderRuntime:
                 eps=self.rms_norm_eps,
                 out_norm=ws.norm,
                 out_res=ws.res_mid,
+                unit_offset=self.norm_unit_offset,
             )
-            fused_swiglu_fp16(
-                ws.norm,
-                pl.w_gate,
-                pl.w_up,
-                out=ws.swiglu_out,
-                part_g_buf=ws.splitk_part,
-                part_u_buf=ws.splitk_part2,
-            )
+            if self.activation == "silu":
+                fused_swiglu_fp16(
+                    ws.norm,
+                    pl.w_gate,
+                    pl.w_up,
+                    out=ws.swiglu_out,
+                    part_g_buf=ws.splitk_part,
+                    part_u_buf=ws.splitk_part2,
+                )
+            else:
+                fused_geglu_fp16(ws.norm, pl.w_gate, pl.w_up, out=ws.swiglu_out)
             cutile_gemm_fp16(
                 ws.swiglu_out,
                 pl.w_down,
@@ -391,6 +416,7 @@ class NativeFP16DecoderRuntime:
             eps=self.rms_norm_eps,
             top_k=1,
             scratch=ws.lm_scratch,
+            unit_offset=self.norm_unit_offset,
         )
         cutile_record_and_advance_step(
             ws.token_id,
@@ -455,7 +481,9 @@ class NativeFP16DecoderRuntime:
         q_dim = self.num_attention_heads * self.head_dim
         kv_dim = self.num_key_value_heads * self.head_dim
 
-        x_n = cutile_rmsnorm(x_2d, pl.in_norm_w, eps=self.rms_norm_eps)
+        x_n = cutile_rmsnorm(
+            x_2d, pl.in_norm_w, eps=self.rms_norm_eps, unit_offset=self.norm_unit_offset
+        )
         qkv = cutile_gemm_fp16(x_n, pl.w_qkv, bias=pl.b_qkv)
         q = (
             qkv[:, :q_dim]
@@ -489,9 +517,17 @@ class NativeFP16DecoderRuntime:
         )
         o_proj = cutile_gemm_fp16(attn_2d, pl.w_o)
         post_norm, res_mid = fused_rmsnorm_residual(
-            o_proj, x_2d, pl.post_norm_w, eps=self.rms_norm_eps
+            o_proj,
+            x_2d,
+            pl.post_norm_w,
+            eps=self.rms_norm_eps,
+            unit_offset=self.norm_unit_offset,
         )
-        act_mul = fused_swiglu_fp16(post_norm, pl.w_gate, pl.w_up)
+        act_mul = (
+            fused_swiglu_fp16(post_norm, pl.w_gate, pl.w_up)
+            if self.activation == "silu"
+            else fused_geglu_fp16(post_norm, pl.w_gate, pl.w_up)
+        )
         return cutile_gemm_fp16(act_mul, pl.w_down, residual=res_mid)
 
     def _validate_context_end(self, end_pos: int) -> None:
@@ -529,7 +565,12 @@ class NativeFP16DecoderRuntime:
             return None
         h_last = h.view(bsz, s_chunk, self.hidden_size)[:, -1, :].contiguous()
         _, next_tok = cutile_lm_head_fused(
-            h_last, self._norm_w, self._lm_head_rows, eps=self.rms_norm_eps, top_k=1
+            h_last,
+            self._norm_w,
+            self._lm_head_rows,
+            eps=self.rms_norm_eps,
+            top_k=1,
+            unit_offset=self.norm_unit_offset,
         )
         ws = self._get_or_create_workspace(bsz)
         ws.token_id.copy_(next_tok.view(bsz, 1).to(torch.int32))
@@ -644,7 +685,12 @@ class NativeFP16DecoderRuntime:
                 )
             h_last = h.view(bsz, seq_len, self.hidden_size)[:, -1, :].contiguous()
             _, next_tok = cutile_lm_head_fused(
-                h_last, self._norm_w, self._lm_head_rows, eps=self.rms_norm_eps, top_k=1
+                h_last,
+                self._norm_w,
+                self._lm_head_rows,
+                eps=self.rms_norm_eps,
+                top_k=1,
+                unit_offset=self.norm_unit_offset,
             )
             ws = self._get_or_create_workspace(bsz)
             ws.token_id.copy_(next_tok.view(bsz, 1).to(torch.int32))
@@ -716,7 +762,12 @@ class NativeFP16DecoderRuntime:
         for idx in range(self.num_layers):
             h = self._forward_prefill_layer(idx, h, pos_offset=cur_pos, seq_len=1, batch_size=bsz)
         _, next_tok = cutile_lm_head_fused(
-            h, self._norm_w, self._lm_head_rows, eps=self.rms_norm_eps, top_k=1
+            h,
+            self._norm_w,
+            self._lm_head_rows,
+            eps=self.rms_norm_eps,
+            top_k=1,
+            unit_offset=self.norm_unit_offset,
         )
         return next_tok.view(bsz, 1)
 

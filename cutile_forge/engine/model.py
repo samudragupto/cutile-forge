@@ -36,10 +36,10 @@ from cutile_forge.kernels.gemm_dequant import (
 from cutile_forge.kernels.gemm_dequant_silu import fused_gemm_dequant_silu
 from cutile_forge.kernels.layernorm_residual import fused_rmsnorm_residual
 from cutile_forge.kernels.moe_fused import (
-    cutile_moe_indexed_ffn,
     cutile_moe_router_topk,
     cutile_moe_weighted_add,
     fused_moe_int4_gemm,
+    fused_moe_int4_swiglu_routed_native,
     fused_topk_gating,
 )
 from cutile_forge.kernels.rmsnorm import cutile_rmsnorm
@@ -218,8 +218,7 @@ class MistralLayer:
                 out_dtype=torch.float32,
             )
             if (
-                post_norm.shape[0] == 1
-                and post_norm.is_cuda
+                post_norm.is_cuda
                 and weights.moe_w1_qw is not None
                 and weights.moe_w1_sc is not None
                 and weights.moe_w1_zr is not None
@@ -229,9 +228,15 @@ class MistralLayer:
                 and weights.moe_w3_qw is not None
                 and weights.moe_w3_sc is not None
                 and weights.moe_w3_zr is not None
+                and (
+                    post_norm.shape[0] == 1
+                    or (weights.moe_w1 is not None and all(w.perm is None for w in weights.moe_w1))
+                )
             ):
-                out_h = cutile_moe_indexed_ffn(
+                out_h = fused_moe_int4_swiglu_routed_native(
                     post_norm,
+                    probs,
+                    indices,
                     weights.moe_w1_qw,
                     weights.moe_w1_sc,
                     weights.moe_w1_zr,
@@ -241,8 +246,6 @@ class MistralLayer:
                     weights.moe_w2_qw,
                     weights.moe_w2_sc,
                     weights.moe_w2_zr,
-                    probs,
-                    indices,
                     residual=residual_mid,
                     group_size=self.config.group_size,
                 )

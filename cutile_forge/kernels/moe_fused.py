@@ -239,13 +239,15 @@ def cutile_moe_router_topk_kernel(
     idx_out_ptr,
     k_dim: int,
     num_experts: int,
+    routed_scaling_factor: float,
     e_pad: ct.Constant[int],
     top_k: ct.Constant[int],
     top_k_pad: ct.Constant[int],
     tm: ct.Constant[int],
     tk: ct.Constant[int],
+    norm_topk: ct.Constant[int] = 1,
 ) -> None:
-    """Fused MoE router projection + softmax + top-k normalization in CuTile (no torch.topk)."""
+    """Fused MoE router projection + softmax + top-k selection in CuTile (no torch.topk)."""
     pid_m = ct.bid(0)
     num_kt = (k_dim + tk - 1) // tk
     acc = ct.zeros((tm, e_pad), dtype=ct.float32)
@@ -283,8 +285,10 @@ def cutile_moe_router_topk_kernel(
         sel_vals = ct.where(k_mask, ct.broadcast_to(best_val, (tm, top_k_pad)), sel_vals)
         sel_idx = ct.where(k_mask, ct.broadcast_to(best_i, (tm, top_k_pad)), sel_idx)
 
-    w_sum = ct.maximum(ct.sum(sel_vals, axis=1, keepdims=True), 1.0e-6)
-    sel_vals = sel_vals / w_sum
+    if norm_topk == 1:
+        w_sum = ct.maximum(ct.sum(sel_vals, axis=1, keepdims=True), 1.0e-6)
+        sel_vals = sel_vals / w_sum
+    sel_vals = sel_vals * routed_scaling_factor
 
     ct.store(probs_out_ptr, index=(pid_m, 0), tile=ct.astype(sel_vals, probs_out_ptr.dtype))
     ct.store(idx_out_ptr, index=(pid_m, 0), tile=sel_idx)
@@ -317,8 +321,9 @@ def cutile_moe_bucket_kernel(
     num_kt = (k_dim + tile_k - 1) // tile_k
     for kt in range(num_kt):
         cols = ct.reshape(kt * tile_k + ct.arange(tile_k, dtype=ct.int32), (1, tile_k))
+        c_mask = cols < k_dim
         xv = ct.gather(x_ptr, (row_x, cols), padding_value=0, latency=3)
-        ct.scatter(x_grouped_ptr, (e_idx, p_idx, cols), xv)
+        ct.scatter(x_grouped_ptr, (e_idx, p_idx, cols), xv, mask=c_mask)
 
 
 @ct.kernel(occupancy=4)
@@ -390,13 +395,15 @@ def moe_router_reduce_topk_kernel(
     probs_out_ptr,  # (M, top_k_pad)
     idx_out_ptr,  # (M, top_k_pad) int32
     num_experts: int,
+    routed_scaling_factor: float,
     split_k: ct.Constant[int],
     e_pad: ct.Constant[int],
     top_k: ct.Constant[int],
     top_k_pad: ct.Constant[int],
     tm: ct.Constant[int],
+    norm_topk: ct.Constant[int] = 1,
 ) -> None:
-    """Split-K Stage 2 reduction + softmax + top-k normalization for MoE router."""
+    """Split-K Stage 2 reduction + softmax + top-k gating for MoE router."""
     pid_m = ct.bid(0)
     acc = ct.zeros((tm, e_pad), dtype=ct.float32)
     for sk in range(split_k):
@@ -428,7 +435,9 @@ def moe_router_reduce_topk_kernel(
         k_mask = k_ar == ki
         sel_vals = ct.where(k_mask, ct.broadcast_to(best_val, (tm, top_k_pad)), sel_vals)
         sel_idx = ct.where(k_mask, ct.broadcast_to(best_i, (tm, top_k_pad)), sel_idx)
-    sel_vals = sel_vals / ct.maximum(ct.sum(sel_vals, axis=1, keepdims=True), 1.0e-6)
+    if norm_topk == 1:
+        sel_vals = sel_vals / ct.maximum(ct.sum(sel_vals, axis=1, keepdims=True), 1.0e-6)
+    sel_vals = sel_vals * routed_scaling_factor
     ct.store(probs_out_ptr, index=(pid_m, 0), tile=ct.astype(sel_vals, probs_out_ptr.dtype))
     ct.store(idx_out_ptr, index=(pid_m, 0), tile=sel_idx)
 
@@ -438,8 +447,10 @@ def cutile_moe_router_topk(
     router_weight: torch.Tensor,
     top_k: int = 2,
     out_dtype: torch.dtype | None = None,
+    norm_topk_prob: bool = True,
+    routed_scaling_factor: float = 1.0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Compute MoE router logits, softmax, and normalized top-k gating in one CuTile kernel."""
+    """Compute MoE router logits, softmax, and top-k gating weights/indices in CuTile."""
     m, k_dim = x.shape
     num_experts = router_weight.shape[0]
     if top_k <= 0 or top_k > num_experts:
@@ -450,7 +461,9 @@ def cutile_moe_router_topk(
         logits = torch.matmul(x.float(), router_weight.float().t())
         probs = torch.softmax(logits, dim=-1)
         vals, idx = torch.topk(probs, k=top_k, dim=-1)
-        vals = vals / vals.sum(dim=-1, keepdim=True).clamp(min=1e-6)
+        if norm_topk_prob:
+            vals = vals / vals.sum(dim=-1, keepdim=True).clamp(min=1e-6)
+        vals = vals * float(routed_scaling_factor)
         return vals.to(target_dtype), idx.to(torch.int32)
 
     e_pad = max(16, _next_pow2_moe(num_experts))
@@ -460,6 +473,7 @@ def cutile_moe_router_topk(
     rw_c = router_weight if router_weight.is_contiguous() else router_weight.contiguous()
     probs_out = torch.empty((m, top_k_pad), device=x.device, dtype=target_dtype)
     idx_out = torch.empty((m, top_k_pad), device=x.device, dtype=torch.int32)
+    norm_flag = 1 if norm_topk_prob else 0
 
     if m <= 16 and k_dim >= 1024 and k_dim % tk == 0:
         split_k = 16 if k_dim >= 2048 else 8
@@ -478,7 +492,19 @@ def cutile_moe_router_topk(
             torch.cuda.current_stream(),
             (ct.cdiv(m, tm), 1, 1),
             moe_router_reduce_topk_kernel,
-            (r_sc["part"], probs_out, idx_out, num_experts, split_k, e_pad, top_k, top_k_pad, tm),
+            (
+                r_sc["part"],
+                probs_out,
+                idx_out,
+                num_experts,
+                float(routed_scaling_factor),
+                split_k,
+                e_pad,
+                top_k,
+                top_k_pad,
+                tm,
+                norm_flag,
+            ),
         )
         return probs_out[:, :top_k], idx_out[:, :top_k]
 
@@ -493,11 +519,13 @@ def cutile_moe_router_topk(
             idx_out,
             k_dim,
             num_experts,
+            float(routed_scaling_factor),
             e_pad,
             top_k,
             top_k_pad,
             tm,
             tk,
+            norm_flag,
         ),
     )
     return probs_out[:, :top_k], idx_out[:, :top_k]
@@ -1064,3 +1092,334 @@ def cutile_moe_indexed_ffn(
         (sc["part_dn"], probs_c, res_c, out, top_k, sk_dn, tm, tn_dn, has_res),
     )
     return out
+
+
+@ct.kernel(occupancy=2)
+def moe_grouped_gemm_fp16_kernel(
+    x_ptr,  # (E, M_pad, K) fp16
+    w_ptr,  # (E, K, N) fp16
+    y_ptr,  # (E, M_pad, N) fp16
+    tm: ct.Constant[int],
+    tn: ct.Constant[int],
+    tk: ct.Constant[int],
+) -> None:
+    """Persistent 3D-grid FP16 grouped expert GEMM across all experts in one CuTile launch."""
+    e_id = ct.bid(2)
+    pid_m = ct.bid(1)
+    pid_n = ct.bid(0)
+    num_k = ct.num_tiles(x_ptr, axis=2, shape=(1, tm, tk))
+    acc = ct.zeros((tm, tn), dtype=ct.float32)
+
+    for k in range(num_k):
+        ta = ct.reshape(
+            ct.load(
+                x_ptr,
+                index=(e_id, pid_m, k),
+                shape=(1, tm, tk),
+                padding_mode=ct.PaddingMode.ZERO,
+                latency=3,
+            ),
+            (tm, tk),
+        )
+        tw = ct.reshape(
+            ct.load(
+                w_ptr,
+                index=(e_id, k, pid_n),
+                shape=(1, tk, tn),
+                padding_mode=ct.PaddingMode.ZERO,
+                latency=3,
+            ),
+            (tk, tn),
+        )
+        acc = ct.mma(ta, tw, acc)
+
+    ct.store(
+        y_ptr,
+        index=(e_id, pid_m, pid_n),
+        tile=ct.reshape(ct.astype(acc, y_ptr.dtype), (1, tm, tn)),
+    )
+
+
+def fused_moe_fp16_swiglu_native(
+    x: torch.Tensor,
+    router_weight: torch.Tensor,
+    w_gate: torch.Tensor,  # (E, D, I)
+    w_up: torch.Tensor,  # (E, D, I)
+    w_down: torch.Tensor,  # (E, I, D)
+    top_k: int = 2,
+    norm_topk_prob: bool = True,
+    routed_scaling_factor: float = 1.0,
+) -> torch.Tensor:
+    """Zero-host-sync, zero-ATen-compute native CuTile FP16 MoE SwiGLU block."""
+    from cutile_forge.kernels.activations import cutile_silu
+    from cutile_forge.kernels.embedding_lmhead import cutile_ew_mul
+
+    m, k = x.shape
+    num_experts, _, inter_sz = w_gate.shape
+    probs, topk_idx = cutile_moe_router_topk(
+        x,
+        router_weight,
+        top_k=top_k,
+        norm_topk_prob=norm_topk_prob,
+        routed_scaling_factor=routed_scaling_factor,
+    )
+
+    if not x.is_cuda or x.dtype != torch.float16:
+        out = torch.zeros((m, k), device=x.device, dtype=x.dtype)
+        for e in range(num_experts):
+            mask = topk_idx == e
+            if not bool(mask.any()):
+                continue
+            tok_i, slot_i = torch.where(mask)
+            h_e = x.index_select(0, tok_i).float()
+            g_e = torch.nn.functional.silu(torch.matmul(h_e, w_gate[e].float()))
+            u_e = torch.matmul(h_e, w_up[e].float())
+            y_e = torch.matmul(g_e * u_e, w_down[e].float())
+            out.index_add_(0, tok_i, (y_e * probs[tok_i, slot_i].float().unsqueeze(1)).to(x.dtype))
+        return out
+
+    tm = 16 if m <= 16 else (32 if m <= 32 else 64)
+    m_pad_cap = ((m + tm - 1) // tm) * tm
+    counts = torch.zeros((num_experts,), device=x.device, dtype=torch.int32)
+    x_grouped = torch.zeros((num_experts, m_pad_cap, k), device=x.device, dtype=torch.float16)
+    slot_map = torch.empty((m, top_k), device=x.device, dtype=torch.int32)
+    probs_c = probs if probs.is_contiguous() else probs.contiguous()
+    idx_c = topk_idx if topk_idx.is_contiguous() else topk_idx.contiguous()
+
+    ct.launch(
+        torch.cuda.current_stream(),
+        (m, top_k, 1),
+        cutile_moe_bucket_kernel,
+        (x.contiguous(), idx_c, counts, x_grouped, slot_map, m_pad_cap, k, 256),
+    )
+
+    tn_gu = 128 if inter_sz % 128 == 0 else (64 if inter_sz % 64 == 0 else 32)
+    tk = 64
+    g_grouped = torch.empty(
+        (num_experts, m_pad_cap, inter_sz), device=x.device, dtype=torch.float16
+    )
+    u_grouped = torch.empty(
+        (num_experts, m_pad_cap, inter_sz), device=x.device, dtype=torch.float16
+    )
+    ct.launch(
+        torch.cuda.current_stream(),
+        (ct.cdiv(inter_sz, tn_gu), ct.cdiv(m_pad_cap, tm), num_experts),
+        moe_grouped_gemm_fp16_kernel,
+        (x_grouped, w_gate.contiguous(), g_grouped, tm, tn_gu, tk),
+    )
+    ct.launch(
+        torch.cuda.current_stream(),
+        (ct.cdiv(inter_sz, tn_gu), ct.cdiv(m_pad_cap, tm), num_experts),
+        moe_grouped_gemm_fp16_kernel,
+        (x_grouped, w_up.contiguous(), u_grouped, tm, tn_gu, tk),
+    )
+    inter_grouped = cutile_ew_mul(cutile_silu(g_grouped), u_grouped)
+
+    tn_dn = 128 if k % 128 == 0 else (64 if k % 64 == 0 else 32)
+    y_grouped = torch.empty((num_experts, m_pad_cap, k), device=x.device, dtype=torch.float16)
+    ct.launch(
+        torch.cuda.current_stream(),
+        (ct.cdiv(k, tn_dn), ct.cdiv(m_pad_cap, tm), num_experts),
+        moe_grouped_gemm_fp16_kernel,
+        (inter_grouped.contiguous(), w_down.contiguous(), y_grouped, tm, tn_dn, tk),
+    )
+
+    out = torch.empty((m, k), device=x.device, dtype=torch.float16)
+    tile_n = 256 if k % 256 == 0 else (128 if k % 128 == 0 else 64)
+    ct.launch(
+        torch.cuda.current_stream(),
+        (m, ct.cdiv(k, tile_n), 1),
+        cutile_moe_scatter_combine_kernel,
+        (y_grouped, idx_c, slot_map, probs_c, out, top_k, tile_n),
+    )
+    return out
+
+
+def fused_moe_int4_swiglu_routed_native(
+    x: torch.Tensor,
+    probs: torch.Tensor,
+    topk_idx: torch.Tensor,
+    qw_gate: torch.Tensor,
+    sc_gate: torch.Tensor,
+    zr_gate: torch.Tensor,
+    qw_up: torch.Tensor,
+    sc_up: torch.Tensor,
+    zr_up: torch.Tensor,
+    qw_down: torch.Tensor,
+    sc_down: torch.Tensor,
+    zr_down: torch.Tensor,
+    residual: torch.Tensor | None = None,
+    group_size: int = 128,
+) -> torch.Tensor:
+    """Execute zero-host-sync, zero-ATen-compute native INT4 SwiGLU MoE given `(probs, topk_idx)`."""
+    from cutile_forge.kernels.activations import cutile_silu
+    from cutile_forge.kernels.embedding_lmhead import cutile_ew_add, cutile_ew_mul
+
+    m, k = x.shape
+    num_experts, _, inter_sz = qw_gate.shape
+    top_k = int(topk_idx.shape[1])
+
+    if not x.is_cuda or x.dtype != torch.float16:
+        from cutile_forge.kernels.gemm_dequant import unpack_int4_weights_torch
+
+        out = torch.zeros((m, k), device=x.device, dtype=x.dtype)
+        for e in range(num_experts):
+            mask = topk_idx == e
+            if not bool(mask.any()):
+                continue
+            tok_i, slot_i = torch.where(mask)
+            h_e = x.index_select(0, tok_i).float()
+            wg = unpack_int4_weights_torch(qw_gate[e], sc_gate[e], zr_gate[e], group_size).float()
+            wu = unpack_int4_weights_torch(qw_up[e], sc_up[e], zr_up[e], group_size).float()
+            wd = unpack_int4_weights_torch(qw_down[e], sc_down[e], zr_down[e], group_size).float()
+            y_e = torch.matmul(
+                torch.nn.functional.silu(torch.matmul(h_e, wg)) * torch.matmul(h_e, wu), wd
+            )
+            out.index_add_(0, tok_i, (y_e * probs[tok_i, slot_i].float().unsqueeze(1)).to(x.dtype))
+        return out if residual is None else (out + residual.to(out.dtype))
+
+    if m == 1:
+        return cutile_moe_indexed_ffn(
+            x,
+            qw_gate,
+            sc_gate,
+            zr_gate,
+            qw_up,
+            sc_up,
+            zr_up,
+            qw_down,
+            sc_down,
+            zr_down,
+            probs,
+            topk_idx,
+            residual=residual,
+            group_size=group_size,
+        )
+
+    tm = 16 if m <= 16 else (32 if m <= 32 else 64)
+    m_pad_cap = ((m + tm - 1) // tm) * tm
+    counts = torch.zeros((num_experts,), device=x.device, dtype=torch.int32)
+    x_grouped = torch.zeros((num_experts, m_pad_cap, k), device=x.device, dtype=torch.float16)
+    slot_map = torch.empty((m, top_k), device=x.device, dtype=torch.int32)
+    probs_c = probs if probs.is_contiguous() else probs.contiguous()
+    idx_c = topk_idx if topk_idx.is_contiguous() else topk_idx.contiguous()
+
+    ct.launch(
+        torch.cuda.current_stream(),
+        (m, top_k, 1),
+        cutile_moe_bucket_kernel,
+        (x.contiguous(), idx_c, counts, x_grouped, slot_map, m_pad_cap, k, 256),
+    )
+
+    tn_gu = 128 if inter_sz % 128 == 0 else (64 if inter_sz % 64 == 0 else 32)
+    tk = 64 if group_size >= 64 else 32
+    g_grouped = torch.empty(
+        (num_experts, m_pad_cap, inter_sz), device=x.device, dtype=torch.float16
+    )
+    u_grouped = torch.empty(
+        (num_experts, m_pad_cap, inter_sz), device=x.device, dtype=torch.float16
+    )
+    ct.launch(
+        torch.cuda.current_stream(),
+        (ct.cdiv(inter_sz, tn_gu), ct.cdiv(m_pad_cap, tm), num_experts),
+        moe_grouped_gemm_int4_kernel,
+        (
+            x_grouped,
+            qw_gate.contiguous(),
+            sc_gate.contiguous(),
+            zr_gate.contiguous(),
+            g_grouped,
+            tm,
+            tn_gu,
+            tk,
+            group_size,
+        ),
+    )
+    ct.launch(
+        torch.cuda.current_stream(),
+        (ct.cdiv(inter_sz, tn_gu), ct.cdiv(m_pad_cap, tm), num_experts),
+        moe_grouped_gemm_int4_kernel,
+        (
+            x_grouped,
+            qw_up.contiguous(),
+            sc_up.contiguous(),
+            zr_up.contiguous(),
+            u_grouped,
+            tm,
+            tn_gu,
+            tk,
+            group_size,
+        ),
+    )
+    inter_grouped = cutile_ew_mul(cutile_silu(g_grouped), u_grouped)
+
+    tn_dn = 128 if k % 128 == 0 else (64 if k % 64 == 0 else 32)
+    y_grouped = torch.empty((num_experts, m_pad_cap, k), device=x.device, dtype=torch.float16)
+    ct.launch(
+        torch.cuda.current_stream(),
+        (ct.cdiv(k, tn_dn), ct.cdiv(m_pad_cap, tm), num_experts),
+        moe_grouped_gemm_int4_kernel,
+        (
+            inter_grouped.contiguous(),
+            qw_down.contiguous(),
+            sc_down.contiguous(),
+            zr_down.contiguous(),
+            y_grouped,
+            tm,
+            tn_dn,
+            tk,
+            group_size,
+        ),
+    )
+
+    out = torch.empty((m, k), device=x.device, dtype=torch.float16)
+    tile_n = 256 if k % 256 == 0 else (128 if k % 128 == 0 else 64)
+    ct.launch(
+        torch.cuda.current_stream(),
+        (m, ct.cdiv(k, tile_n), 1),
+        cutile_moe_scatter_combine_kernel,
+        (y_grouped, idx_c, slot_map, probs_c, out, top_k, tile_n),
+    )
+    return out if residual is None else cutile_ew_add(residual, out)
+
+
+def fused_moe_int4_swiglu_native(
+    x: torch.Tensor,
+    router_weight: torch.Tensor,
+    qw_gate: torch.Tensor,
+    sc_gate: torch.Tensor,
+    zr_gate: torch.Tensor,
+    qw_up: torch.Tensor,
+    sc_up: torch.Tensor,
+    zr_up: torch.Tensor,
+    qw_down: torch.Tensor,
+    sc_down: torch.Tensor,
+    zr_down: torch.Tensor,
+    top_k: int = 2,
+    group_size: int = 128,
+    norm_topk_prob: bool = True,
+    routed_scaling_factor: float = 1.0,
+) -> torch.Tensor:
+    """Zero-host-sync, zero-ATen-compute native CuTile INT4 GPTQ MoE SwiGLU block."""
+    probs, topk_idx = cutile_moe_router_topk(
+        x,
+        router_weight,
+        top_k=top_k,
+        norm_topk_prob=norm_topk_prob,
+        routed_scaling_factor=routed_scaling_factor,
+    )
+    return fused_moe_int4_swiglu_routed_native(
+        x,
+        probs,
+        topk_idx,
+        qw_gate,
+        sc_gate,
+        zr_gate,
+        qw_up,
+        sc_up,
+        zr_up,
+        qw_down,
+        sc_down,
+        zr_down,
+        group_size=group_size,
+    )

@@ -620,6 +620,9 @@ def fused_attention_gqa_decode_pos(
     bq = 16
     bk = 64
     max_kv_tiles = (max_kv_len + bk - 1) // bk
+    d_pad = 1
+    while d_pad < d_head:
+        d_pad *= 2
 
     q_flat = q.view(bsz * h_q, 1, d_head)
     k_flat = k_pool.view(pool_rows * h_kv, total_slots, d_head)
@@ -662,7 +665,7 @@ def fused_attention_gqa_decode_pos(
             gqa_ratio,
             bq,
             bk,
-            d_head,
+            d_pad,
             int(block_size),
             1 if dynamic_loop else 0,
             is_paged,
@@ -699,7 +702,7 @@ def fused_attention_gqa(
     if h_q % h_kv != 0:
         raise ValueError(f"H_q ({h_q}) must be divisible by H_kv ({h_kv})")
 
-    if q.is_cuda and s_q <= 4 and s_kv >= 2048:
+    if q.is_cuda and causal and s_q == 1 and s_kv >= 2048:
         return flash_decoding_split_kv(
             q,
             k,

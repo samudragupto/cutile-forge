@@ -317,6 +317,7 @@ def cutile_lm_head_fused(
     eps: float = 1e-5,
     top_k: int = 1,
     scratch: dict[str, torch.Tensor] | None = None,
+    unit_offset: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Fuse final RMSNorm -> LM head matmul -> in-register argmax / top-k (no aten.mm/topk)."""
     orig_prefix = hidden_states.shape[:-1]
@@ -326,13 +327,20 @@ def cutile_lm_head_fused(
 
     if not hidden_states.is_cuda or hidden_states.dtype != torch.float16:
         xf = hidden_states.float().view(m, d_model)
-        normed = (xf * torch.rsqrt(xf.pow(2).mean(-1, keepdim=True) + eps)) * norm_weight.float()
+        w_f = (1.0 + norm_weight.float()) if unit_offset else norm_weight.float()
+        normed = (xf * torch.rsqrt(xf.pow(2).mean(-1, keepdim=True) + eps)) * w_f
         logits = torch.matmul(normed, lm_head_weight.float().t())
         vals, idx = torch.topk(logits, k=top_k, dim=-1)
         return vals.to(hidden_states.dtype).view(*orig_prefix, top_k), idx.view(*orig_prefix, top_k)
 
     norm_buf = scratch["norm_out"] if (scratch is not None and "norm_out" in scratch) else None
-    h_norm = cutile_rmsnorm(hidden_states.view(m, d_model), norm_weight, eps=eps, out=norm_buf)
+    h_norm = cutile_rmsnorm(
+        hidden_states.view(m, d_model),
+        norm_weight,
+        eps=eps,
+        out=norm_buf,
+        unit_offset=unit_offset,
+    )
     w_c = lm_head_weight if lm_head_weight.is_contiguous() else lm_head_weight.contiguous()
 
     if top_k == 1:
