@@ -1,0 +1,120 @@
+{
+  "id": "mistral_7b_gptq",
+  "family": "decoder_only",
+  "checkpoint": "/home/arrhat/models/mistral_7b_4bit",
+  "dtype_or_quant": "gptq_int4",
+  "stages_covered": "embed + 32L (SWA dense) + paged_decode + lm_head",
+  "native_dispatch_verdict": "PASS",
+  "numerical_parity_verdict": "PASS",
+  "intermediate_parity": {
+    "prefill_step15_cos": 1.0
+  },
+  "final_output_parity": {
+    "cosine_vs_ref": 1.0,
+    "max_abs_diff_vs_ref": 0.020264
+  },
+  "cross_page_decode": {
+    "page_size": 16,
+    "steps_crossed": [
+      15,
+      16,
+      17
+    ],
+    "cuda_sync_debug_error_clean": true
+  },
+  "cuda_graph": {
+    "claimed": true,
+    "graph_captured": true,
+    "graph_replayed": true,
+    "graph_fallback_count": 0
+  },
+  "audit_prefill": {
+    "architecture": "mistral_7b_gptq_prefill",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "gather_rows_kernel": 1,
+      "rmsnorm_kernel": 33,
+      "gemm_dequant_splitk_kernel": 128,
+      "splitk_reduce_fp16_kernel": 129,
+      "gemm_dequant_kernel": 64,
+      "rope_kernel": 64,
+      "attention_gqa_kernel": 32,
+      "rmsnorm_residual_kernel": 32,
+      "gemm_dequant_silu_kernel": 32,
+      "gemm_fp16_splitk_kernel": 1
+    },
+    "total_cutile_launches": 516,
+    "allowed_metadata_ops": {
+      "aten.index.Tensor": 224
+    },
+    "allowed_layout_ops": {
+      "aten.slice.Tensor": 257,
+      "aten.view.default": 646,
+      "aten.transpose.int": 128,
+      "aten.clone.default": 96,
+      "aten.alias.default": 64,
+      "aten.copy_.default": 64,
+      "aten.cat.default": 64
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 355,
+      "aten.empty_like.default": 193,
+      "aten.zeros.default": 32,
+      "aten.zeros_like.default": 32,
+      "aten.mul.Tensor": 32,
+      "aten.add.Tensor": 32
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  },
+  "audit_decode": {
+    "architecture": "mistral_7b_gptq_decode",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "gather_rows_kernel": 1,
+      "rmsnorm_kernel": 33,
+      "gemm_dequant_splitk_kernel": 128,
+      "splitk_reduce_fp16_kernel": 129,
+      "gemm_dequant_kernel": 64,
+      "rope_kernel": 64,
+      "attention_gqa_kernel": 32,
+      "rmsnorm_residual_kernel": 32,
+      "gemm_dequant_silu_kernel": 32,
+      "gemm_fp16_splitk_kernel": 1
+    },
+    "total_cutile_launches": 516,
+    "allowed_metadata_ops": {
+      "aten.index.Tensor": 224
+    },
+    "allowed_layout_ops": {
+      "aten.slice.Tensor": 257,
+      "aten.view.default": 646,
+      "aten.transpose.int": 96,
+      "aten.alias.default": 128,
+      "aten.copy_.default": 64,
+      "aten.cat.default": 64
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 355,
+      "aten.empty_like.default": 193,
+      "aten.mul.Tensor": 32,
+      "aten.add.Tensor": 32
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  }
+}

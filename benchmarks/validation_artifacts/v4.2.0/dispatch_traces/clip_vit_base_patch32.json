@@ -1,0 +1,57 @@
+{
+  "id": "clip_vit_base_patch32",
+  "family": "vision",
+  "checkpoint": "openai/clip-vit-base-patch32",
+  "dtype_or_quant": "float16",
+  "stages_covered": "patch_embed + pre_LN + 12L QuickGELU + post_LN CLS + 512d visual_projection",
+  "native_dispatch_verdict": "PASS",
+  "numerical_parity_verdict": "PASS",
+  "intermediate_parity": {},
+  "final_output_parity": {
+    "cosine_vs_ref": 0.999999,
+    "max_abs_diff_vs_ref": 0.004395
+  },
+  "audit_forward": {
+    "architecture": "clip_vision",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "gemm_fp16_splitk_kernel": 14,
+      "splitk_reduce_fp16_kernel": 2,
+      "layernorm_kernel": 26,
+      "gemm_fp16_bias_kernel": 36,
+      "attention_gqa_kernel": 12,
+      "quick_gelu_forward_kernel": 12,
+      "splitk_reduce_bias_fp16_kernel": 12
+    },
+    "total_cutile_launches": 114,
+    "allowed_metadata_ops": {},
+    "allowed_layout_ops": {
+      "aten.view.default": 297,
+      "aten.permute.default": 1,
+      "aten.clone.default": 50,
+      "aten._unsafe_view.default": 1,
+      "aten.t.default": 1,
+      "aten.expand.default": 1,
+      "aten.cat.default": 1,
+      "aten.alias.default": 1,
+      "aten.detach.default": 5,
+      "aten.unbind.int": 12,
+      "aten.transpose.int": 48,
+      "aten.select.int": 2
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 64,
+      "aten.add.Tensor": 25,
+      "aten.empty_like.default": 50
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  }
+}

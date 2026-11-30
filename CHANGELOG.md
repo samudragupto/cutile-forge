@@ -1,5 +1,25 @@
 # Changelog
 
+## [4.2.0-candidate] (2026-12-01) — Phase 26: Universal Native Execution Across 6 Real-Checkpoint Architecture Families
+
+**Authors:** Arrhat Nag (`@samudragupto`) and Rupesh Nasre
+
+Verified sequentially on branch `phase26-v4.2.0` from `v4.1.0` (`3479f3d`), locked source revision `76cf7a0` (`cutile_forge/` tree `790a65d`) on single NVIDIA GeForce RTX 5090 (`sm_120`, `CUDA 13.2`, `torch 2.15+cu132`, `cuda-tile 1.8.1`). `pyproject.toml` and `__version__` remain `4.1.0` pending STOP 26 promotion review; Phase 27 distributed runtime remains deferred (`BLOCKED: hardware`).
+
+- **Reusable Execution Contracts (`cutile_forge/models/contracts.py`, `registry.py`):**
+  - Added `ArchitectureConfigContract`, `GraphValidationContract`, `WeightMappingContract`, `DispatchAuditSession` (simultaneously recording `_pyfunc.__name__` CuTile kernel counts and classifying ATen calls into forbidden compute, metadata, layout, and other ops, rejecting any fallback or activation-touching metadata op), `UnsupportedArchitectureFeatureError`, and `NativeDispatchViolationError`.
+  - Explicitly rejects `use_mla=True`, `gemma2`/`gemma3` logit/attention soft-capping and interleaved SWA, `trust_remote_code=True`, and multi-GPU configs (`world_size > 1`).
+- **New & Extended Native CuTile Kernels (`cutile_forge/kernels/`):**
+  - Added `unit_offset: bool = False` (`1.0 + w` in FP32) to `cutile_rmsnorm`, `fused_rmsnorm_residual`, and `cutile_lm_head_fused` for Gemma; added `fused_geglu_fp16` (`gemm_dequant_silu.py`), `cutile_sigmoid`, `cutile_relu`, `cutile_glu`, `cutile_scale`, and `cutile_timestep_embedding` (`activations.py`), plus `< 16` zero-padding support in `cutile_gemm_fp16`.
+  - Extended `rope.py` with non-power-of-2 padding (`d_head=96`), interleaved/half rotary layout, and partial `rotary_dim` (`32/64` for Phi-1.5); added `d_pad`/`h_kv_pad` bounds-masked writes/gathers in `native_kv_cache.py` and guarded `flash_decoding_split_kv` (`attention_gqa.py`) for non-causal cross-attention (`d_head=64/72`).
+  - Added zero-host-sync grouped MoE kernels (`moe_grouped_gemm_fp16_kernel`, `fused_moe_fp16_swiglu_native`, `fused_moe_int4_swiglu_routed_native`, `fused_moe_int4_swiglu_native`, masked `cutile_moe_bucket_kernel`, unnormalized `norm_topk_prob=False` + `routed_scaling_factor` router support) and wired zero-sync INT4 prefill into `Mistral7B._forward_moe` for Mixtral.
+- **Full Encoder-Decoder Audio & Expanded Model Coverage (`cutile_forge/models/{audio_seq2seq,model_graph,checkpoint_loader,registry}.py`, `cutile_forge/runtime/native_fp16_engine.py`):**
+  - Implemented `AudioSeq2SeqGraph` & `AudioSeq2SeqExecutor` (full Conv/ConvSubsampler stem + bidirectional encoder + cached causal self-attn & cross-attn decoder + autoregressive greedy generation for `whisper` and `speech_to_text`).
+  - Added `SiglipMAPHeadStage`, `CLIPVisionProjectionStage`, `PixArtBlock`, stacked FP16/GPTQ MoE execution, `extract_qwen2_moe_gptq_checkpoint`, `extract_deepseek_moe_checkpoint`, `extract_hf_whisper_seq2seq_weights`, `extract_hf_speech2text_weights`, `extract_hf_idefics3_weights`, `extract_hf_llava_weights`, `extract_diffusers_dit_weights`, and `extract_diffusers_pixart_weights`; extended `NativeFP16DecoderRuntime` CUDA Graphs to `Gemma-2B-it` (`unit_offset` + GeGLU + `embed_scale`) and `Phi-3-mini-4k-instruct` (`d_head=96` + SWA).
+- **18/18 Real-Checkpoint Qualification (`benchmarks/validation_artifacts/v4.2.0/`):**
+  - **18/18 Native Dispatch `PASS`** (`0` forbidden ATen compute ops, `0` metadata activation violations) and **18/18 Numerical Parity `PASS`** (`trust_remote_code=False`, `local_files_only=True`): 6 decoders (`Llama-3.2-1B`, `Mistral-7B-GPTQ`, `Qwen2.5-0.5B`, `Gemma-2B-it`, `Phi-3-mini-4k`, `Phi-1.5`; `diff_sp=0.0` across all 5 HF decoders, `6/6` CUDA Graph match on Llama/Qwen2.5/Gemma/Phi-3), 3 MoE (`Mixtral-8x7B-GPTQ`, `DeepSeekMoE-3B`, `Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4`; `0` routing host syncs), 3 Vision (`ViT`, `SigLIP+MAP`, `CLIP+proj`; `cos >= 0.999999`), 2 Audio Seq2Seq (`Whisper-Tiny`, `Speech2Text-Small`; `19/19` greedy tokens), 2 Multimodal (`SmolVLM-256M`, `LLaVA-1.5-7B`; `vision_skipped_on_decode=True`, `cos >= 0.999991`), and 2 Diffusion (`DiT-XL-2-256`, `PixArt-Sigma-XL-2-256`; native denoiser `1-step >= 0.999998`, host DDIM 10-step `0.999529` / `0.998691`, VAE & T5 excluded).
+  - **`13/13` non-serving `v4.0.0` frozen performance gates `PASS`** on `76cf7a0` (`perf_spotcheck.json`), unchanged `cutile-forge regress --tier full` remains **`3 PASS / 5 FAIL`** with `0` regressions, and `black --check` / `ruff check` / `mypy` pass cleanly across all files.
+
 ## [4.1.0] (2026-11-30) — Phase 25: KV-Cache Numerical Correctness, Dynamic Paging, Trusted Tenant Isolation & 128K Context
 
 **Authors:** Arrhat Nag (`@samudragupto`) and Rupesh Nasre

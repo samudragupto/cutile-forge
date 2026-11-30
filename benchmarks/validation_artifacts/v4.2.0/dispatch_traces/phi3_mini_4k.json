@@ -1,0 +1,127 @@
+{
+  "id": "phi3_mini_4k",
+  "family": "decoder_only",
+  "checkpoint": "microsoft/Phi-3-mini-4k-instruct",
+  "dtype_or_quant": "float16",
+  "stages_covered": "embed + 32L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
+  "native_dispatch_verdict": "PASS",
+  "numerical_parity_verdict": "PASS",
+  "intermediate_parity": {
+    "block_0_cos": 1.0,
+    "block_mid_cos": 0.999999,
+    "final_norm_cos": 0.999999
+  },
+  "final_output_parity": {
+    "cosine_vs_ref": 0.999997,
+    "max_abs_diff_vs_ref": 0.03125,
+    "top1_match_ref": true,
+    "hf_top1": 297,
+    "cu_top1": 297
+  },
+  "cross_page_decode": {
+    "page_size": 16,
+    "steps_crossed": [
+      15,
+      16,
+      17
+    ],
+    "cosine_vs_single_page": 0.999997,
+    "max_abs_diff_vs_single_page": 0.0,
+    "cosine_vs_uncached": 0.999997,
+    "max_abs_diff_vs_uncached": 0.03125,
+    "cosine_vs_hf_cached_s15_s16_s17": [
+      0.999985,
+      0.999987,
+      0.999997
+    ],
+    "top1_match_hf_s17": true,
+    "cuda_sync_debug_error_clean": true
+  },
+  "cuda_graph": {
+    "claimed": true,
+    "graph_captured": true,
+    "graph_replayed": true,
+    "graph_fallback_count": 0,
+    "replay_forbidden_aten": 0,
+    "graph_vs_eager_exact_tokens": 6,
+    "graph_vs_eager_total_tokens": 6
+  },
+  "audit_prefill": {
+    "architecture": "phi3",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "gather_rows_kernel": 1,
+      "rmsnorm_kernel": 65,
+      "gemm_fp16_splitk_kernel": 160,
+      "splitk_reduce_fp16_kernel": 160,
+      "rope_kernel": 64,
+      "attention_gqa_kernel": 32,
+      "ew_add_kernel": 64,
+      "gemm_fp16_kernel": 65,
+      "silu_forward_kernel": 32,
+      "ew_mul_kernel": 32
+    },
+    "total_cutile_launches": 675,
+    "allowed_metadata_ops": {},
+    "allowed_layout_ops": {
+      "aten.view.default": 1318,
+      "aten.detach.default": 5,
+      "aten.transpose.int": 128,
+      "aten.slice.Tensor": 128,
+      "aten.clone.default": 128,
+      "aten.expand.default": 96
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 386,
+      "aten.empty_like.default": 289
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  },
+  "audit_decode": {
+    "architecture": "phi3",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "gather_rows_kernel": 1,
+      "rmsnorm_kernel": 65,
+      "gemm_fp16_splitk_kernel": 225,
+      "splitk_reduce_fp16_kernel": 225,
+      "rope_kernel": 64,
+      "attention_gqa_kernel": 32,
+      "ew_add_kernel": 64,
+      "silu_forward_kernel": 32,
+      "ew_mul_kernel": 32
+    },
+    "total_cutile_launches": 740,
+    "allowed_metadata_ops": {},
+    "allowed_layout_ops": {
+      "aten.view.default": 1318,
+      "aten.transpose.int": 128,
+      "aten.slice.Tensor": 256,
+      "aten.alias.default": 128,
+      "aten.copy_.default": 64,
+      "aten.cat.default": 64,
+      "aten.expand.default": 96
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 451,
+      "aten.empty_like.default": 289
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  }
+}

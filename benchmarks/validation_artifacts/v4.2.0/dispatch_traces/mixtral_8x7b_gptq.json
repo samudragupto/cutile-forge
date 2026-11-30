@@ -1,0 +1,119 @@
+{
+  "id": "mixtral_8x7b_gptq",
+  "family": "moe",
+  "checkpoint": "/var/tmp/arrhat_models/mixtral_8x7b_4bit",
+  "dtype_or_quant": "gptq_int4",
+  "stages_covered": "embed + 32L (8-exp top-2 MoE) + paged_decode + lm_head",
+  "native_dispatch_verdict": "PASS",
+  "numerical_parity_verdict": "PASS",
+  "intermediate_parity": {
+    "prefill_step15_cos": 0.999982
+  },
+  "final_output_parity": {
+    "cosine_vs_ref": 0.999974,
+    "max_abs_diff_vs_ref": 0.142578
+  },
+  "cross_page_decode": {
+    "page_size": 16,
+    "steps_crossed": [
+      15,
+      16,
+      17
+    ],
+    "cuda_sync_debug_error_clean": true
+  },
+  "cuda_graph": {
+    "claimed": false
+  },
+  "audit_prefill": {
+    "architecture": "mixtral_8x7b_gptq_prefill",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "gather_rows_kernel": 1,
+      "rmsnorm_kernel": 33,
+      "gemm_dequant_splitk_kernel": 64,
+      "splitk_reduce_fp16_kernel": 65,
+      "rope_kernel": 64,
+      "attention_gqa_kernel": 32,
+      "rmsnorm_residual_kernel": 32,
+      "moe_router_splitk_kernel": 32,
+      "moe_router_reduce_topk_kernel": 32,
+      "cutile_moe_bucket_kernel": 32,
+      "moe_grouped_gemm_int4_kernel": 96,
+      "silu_forward_kernel": 32,
+      "ew_mul_kernel": 32,
+      "cutile_moe_scatter_combine_kernel": 32,
+      "ew_add_kernel": 32,
+      "gemm_fp16_splitk_kernel": 1
+    },
+    "total_cutile_launches": 612,
+    "allowed_metadata_ops": {},
+    "allowed_layout_ops": {
+      "aten.slice.Tensor": 353,
+      "aten.view.default": 902,
+      "aten.transpose.int": 128,
+      "aten.clone.default": 96,
+      "aten.alias.default": 128,
+      "aten.copy_.default": 64,
+      "aten.cat.default": 64
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 355,
+      "aten.empty_like.default": 289,
+      "aten.zeros.default": 96,
+      "aten.zeros_like.default": 32
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  },
+  "audit_decode": {
+    "architecture": "mixtral_8x7b_gptq_decode",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "gather_rows_kernel": 1,
+      "rmsnorm_kernel": 33,
+      "gemm_dequant_splitk_kernel": 64,
+      "splitk_reduce_fp16_kernel": 65,
+      "rope_kernel": 64,
+      "attention_gqa_kernel": 32,
+      "rmsnorm_residual_kernel": 32,
+      "moe_router_splitk_kernel": 32,
+      "moe_router_reduce_topk_kernel": 32,
+      "moe_indexed_swiglu_splitk_kernel": 32,
+      "moe_splitk_reduce_swiglu_kernel": 32,
+      "moe_indexed_down_splitk_kernel": 32,
+      "moe_splitk_reduce_weighted_add_kernel": 32,
+      "gemm_fp16_splitk_kernel": 1
+    },
+    "total_cutile_launches": 484,
+    "allowed_metadata_ops": {},
+    "allowed_layout_ops": {
+      "aten.slice.Tensor": 353,
+      "aten.view.default": 710,
+      "aten.transpose.int": 96,
+      "aten.alias.default": 192,
+      "aten.copy_.default": 64,
+      "aten.cat.default": 64
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 227,
+      "aten.empty_like.default": 193
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  }
+}

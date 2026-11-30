@@ -52,3 +52,30 @@
 | CLIP-ViT-L/14 | vision | `synthetic-only` | `synthetic-weights` | 4 | 1.000000 | 0.874 |
 | LLaVA-1.5-Multimodal | multimodal | `synthetic-only` | `synthetic-weights` | 4 | 0.999999 | 2.188 |
 | DiT-S/2-Diffusion | diffusion | `synthetic-only` | `synthetic-weights` | 6 | 0.999999 | 1.508 |
+
+---
+
+## Phase 26 Universal Native Real-Checkpoint Matrix (`v4.2.0-candidate`, 18 Checkpoints Across 6 Families)
+
+All 18 entries below were measured in [`benchmarks/validation_artifacts/v4.2.0/coverage_matrix.json`](../benchmarks/validation_artifacts/v4.2.0/coverage_matrix.json) on a single RTX 5090 (`sm_120`) with `trust_remote_code=False`, `local_files_only=True`, and `0` forbidden ATen compute ops. Note that in Phase 26, `DeepSeekMoE-3B`, `Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4`, `Gemma-2B-it`, `Phi-3-mini-4k-instruct`, `Phi-1.5`, `SigLIP MAP pooling`, `CLIP visual_projection`, `Whisper`/`Speech2Text` full Seq2Seq generation, `SmolVLM-256M`, `LLaVA-1.5-7B` cached decode, `DiT-XL-2-256`, and `PixArt-Sigma-XL-2-256` are all verified on real checkpoints (superseding prior `v3.0.0`/`v3.6.0` `synthetic-only` labels for those families).
+
+| ID | Family | Checkpoint | Dtype / Quant | Native Dispatch | Numerical Parity | Runtime Mode & Boundary |
+|---|---|---|---|---|---|---|
+| `llama_3_2_1b` | `decoder_only` | `unsloth/Llama-3.2-1B-Instruct` | `float16` | **PASS** | **PASS** (`cos=0.999991`) | Eager + bucketed CUDA Graph (`6/6`) |
+| `mistral_7b_gptq` | `decoder_only` | `/home/arrhat/models/mistral_7b_4bit` | `gptq_int4` | **PASS** | **PASS** (`cos=1.0`) | CUDA Graph (`NativeModelRuntime`) |
+| `qwen2_5_0_5b` | `decoder_only` | `Qwen/Qwen2.5-0.5B` | `float16` | **PASS** | **PASS** (`cos=0.999995`) | Eager + bucketed CUDA Graph (`6/6`) |
+| `gemma_2b_it` | `decoder_only` | `unsloth/gemma-2b-it` | `float16` | **PASS** | **PASS** (`cos=0.999986`) | Eager + bucketed CUDA Graph (`6/6`) |
+| `phi3_mini_4k` | `decoder_only` | `microsoft/Phi-3-mini-4k-instruct` | `float16` | **PASS** | **PASS** (`cos=0.999997`) | Eager + bucketed CUDA Graph (`6/6`, `d_head=96`) |
+| `phi_1_5` | `decoder_only` | `microsoft/phi-1_5` | `float16` | **PASS** | **PASS** (`cos=0.999994`) | Eager native (`parallel_residual`, `rotary_dim=32`) |
+| `mixtral_8x7b_gptq` | `moe` | `/var/tmp/arrhat_models/mixtral_8x7b_4bit` | `gptq_int4` | **PASS** | **PASS** (`cos=0.999974`) | Eager native GPTQ (`0` routing host syncs) |
+| `deepseek_moe_3b` | `moe` | `estrogen/DeepSeekMoE-3B` | `float16` | **PASS** | **PASS** (`cos=0.999885`) | Eager native (`use_mla=False`, `Llama+DeepseekV2Moe` ref) |
+| `qwen1_5_moe_a2_7b_gptq` | `moe` | `Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4` | `gptq_int4` | **PASS** | **PASS** (`cos=0.999367`) | Eager native GPTQ (`Qwen2MoeForCausalLM` ref) |
+| `vit_base_patch16_224` | `vision` | `google/vit-base-patch16-224` | `float16` | **PASS** | **PASS** (`cos=0.999999`) | Eager native encoder + classifier |
+| `siglip_base_patch16_224` | `vision` | `google/siglip-base-patch16-224` | `float16` | **PASS** | **PASS** (`cos=0.999999`) | Eager native encoder + MAP pooling head |
+| `clip_vit_base_patch32` | `vision` | `openai/clip-vit-base-patch32` | `float16` | **PASS** | **PASS** (`cos=0.999999`) | Eager native encoder + `visual_projection` |
+| `whisper_tiny_seq2seq` | `audio_seq2seq` | `openai/whisper-tiny` | `float16` | **PASS** | **PASS** (`19/19` tokens) | Eager native full Seq2Seq (`AudioSeq2SeqExecutor`) |
+| `speech2text_small_seq2seq` | `audio_seq2seq` | `facebook/s2t-small-librispeech-asr` | `float16` | **PASS** | **PASS** (`19/19` tokens) | Eager native Conv1dSubsampler + Seq2Seq |
+| `smolvlm_256m` | `multimodal` | `HuggingFaceTB/SmolVLM-256M-Instruct` | `float16` | **PASS** | **PASS** (`pref=0.999991`, `dec=0.999996`) | Eager native SigLIP + pixel shuffle + Llama3 cached decode |
+| `llava_1_5_7b` | `multimodal` | `llava-hf/llava-1.5-7b-hf` | `float16` | **PASS** | **PASS** (`pref=0.999997`, `dec=0.999997`) | Eager native CLIP + 2L MLP + Llama2 cached decode |
+| `dit_xl_2_256` | `diffusion` | `facebook/DiT-XL-2-256` | `float16` | **PASS** | **PASS** (`10-step=0.999529`) | Native denoiser; host/PyTorch DDIM + CFG; VAE excluded |
+| `pixart_sigma_xl_2_256` | `diffusion` | `PixArt-alpha/PixArt-Sigma-XL-2-256x256` | `float16` | **PASS** | **PASS** (`10-step=0.998691`) | Native denoiser; host/PyTorch DDIM + CFG; T5/VAE excluded |

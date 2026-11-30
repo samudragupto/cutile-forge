@@ -1,0 +1,16 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/arrhat/cutile-forge/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /var/tmp/arrhat_models/cutile_forge_p26
+configfile: pyproject.toml
+plugins: anyio-4.16.0, platformdirs-4.14.7
+collecting ... collected 6 items
+
+tests/test_phase26_repros.py::test_repro_rope_non_pow2_and_partial_rotary PASSED [ 16%]
+tests/test_phase26_repros.py::test_repro_gemma_spec_and_unit_offset_rmsnorm PASSED [ 33%]
+tests/test_phase26_repros.py::test_repro_moe_router_unnormalized_and_qwen_shared_gate PASSED [ 50%]
+tests/test_phase26_repros.py::test_repro_whisper_seq2seq_decoder_and_cross_attention_missing PASSED [ 66%]
+tests/test_phase26_repros.py::test_repro_siglip_map_pooler_clip_proj_smolvlm_pixart_missing PASSED [ 83%]
+tests/test_phase26_repros.py::test_repro_contracts_reject_unsupported_and_expose_fallback PASSED [100%]
+
+============================== 6 passed in 1.21s ===============================

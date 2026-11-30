@@ -1,0 +1,77 @@
+{
+  "id": "speech2text_small_seq2seq",
+  "family": "audio_seq2seq",
+  "checkpoint": "facebook/s2t-small-librispeech-asr",
+  "dtype_or_quant": "float16",
+  "stages_covered": "conv_stem + 12L enc + 6L causal/cross_attn dec + 18-step greedy gen",
+  "native_dispatch_verdict": "PASS",
+  "numerical_parity_verdict": "PASS",
+  "intermediate_parity": {
+    "encoder_hidden_cos": 0.999959,
+    "decoder_prefill_logits_cos": 0.999998
+  },
+  "final_output_parity": {
+    "greedy_token_match": "19/19",
+    "match_ratio": 1.0
+  },
+  "audit_generate": {
+    "architecture": "speech2text_small_seq2seq",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "conv2d_implicit_gemm_kernel": 2,
+      "sigmoid_forward_kernel": 2,
+      "ew_mul_kernel": 2,
+      "scalar_mul_forward_kernel": 19,
+      "ew_add_kernel": 367,
+      "layernorm_kernel": 367,
+      "gemm_fp16_bias_kernel": 804,
+      "attention_gqa_kernel": 228,
+      "relu_forward_kernel": 120,
+      "gemm_fp16_splitk_kernel": 120,
+      "splitk_reduce_bias_fp16_kernel": 120,
+      "gather_rows_kernel": 18,
+      "gemm_fp16_kernel": 18
+    },
+    "total_cutile_launches": 2187,
+    "allowed_metadata_ops": {},
+    "allowed_layout_ops": {
+      "aten.transpose.int": 710,
+      "aten.contiguous.default": 64,
+      "aten.unsqueeze.default": 23,
+      "aten.permute.default": 2,
+      "aten.view.default": 5611,
+      "aten.squeeze.dim": 2,
+      "aten.chunk.default": 2,
+      "aten.slice.Tensor": 439,
+      "aten.reshape.default": 960,
+      "aten.unbind.int": 12,
+      "aten.alias.default": 252,
+      "aten.copy_.default": 216,
+      "aten.cat.default": 216,
+      "aten.select.int": 55
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 1210,
+      "aten.empty_like.default": 1105,
+      "aten.view_as.default": 2,
+      "aten.expand_as.default": 19,
+      "aten.to.dtype_layout": 218,
+      "aten.zeros.default": 12,
+      "aten.zeros_like.default": 12,
+      "aten.to.dtype": 216,
+      "aten.argmax.default": 18,
+      "aten.resolve_conj.default": 1,
+      "aten.resolve_neg.default": 1,
+      "aten.item.default": 18
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  }
+}

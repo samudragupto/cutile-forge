@@ -1,0 +1,65 @@
+{
+  "id": "dit_xl_2_256",
+  "family": "diffusion",
+  "checkpoint": "facebook/DiT-XL-2-256",
+  "dtype_or_quant": "float16",
+  "stages_covered": "native denoiser (patch + t/class AdaLN-Zero + 28L + unpatchify) + 10-step host DDIM CFG loop",
+  "native_scope_note": "Denoiser transformer runs 100% natively in CuTile; CFG blend & DDIMScheduler step run in host/PyTorch; VAE excluded.",
+  "native_dispatch_verdict": "PASS",
+  "numerical_parity_verdict": "PASS",
+  "intermediate_parity": {
+    "single_step_cos": 0.999999,
+    "single_step_max_abs_diff": 0.003906
+  },
+  "final_output_parity": {
+    "ddim_10step_denoised_cos": 0.999529,
+    "ddim_10step_max_abs_diff": 0.211914
+  },
+  "audit_denoiser_step": {
+    "architecture": "dit",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "gemm_fp16_kernel": 1,
+      "ew_add_kernel": 30,
+      "timestep_embed_kernel": 1,
+      "gemm_fp16_bias_kernel": 142,
+      "silu_forward_kernel": 58,
+      "gemm_fp16_splitk_kernel": 58,
+      "splitk_reduce_bias_fp16_kernel": 58,
+      "gather_rows_kernel": 29,
+      "layernorm_noaffine_kernel": 57,
+      "attention_gqa_kernel": 28,
+      "gelu_forward_kernel": 28
+    },
+    "total_cutile_launches": 490,
+    "allowed_metadata_ops": {},
+    "allowed_layout_ops": {
+      "aten.view.default": 1207,
+      "aten.permute.default": 2,
+      "aten.clone.default": 115,
+      "aten._unsafe_view.default": 1,
+      "aten.t.default": 1,
+      "aten.expand.default": 30,
+      "aten.unsqueeze.default": 29,
+      "aten.split.Tensor": 29,
+      "aten.unbind.int": 28,
+      "aten.transpose.int": 112
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 289,
+      "aten.add.Tensor": 171,
+      "aten.empty_like.default": 201,
+      "aten._to_copy.default": 1,
+      "aten.mul.Tensor": 113
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  }
+}

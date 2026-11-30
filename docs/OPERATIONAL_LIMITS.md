@@ -40,7 +40,7 @@ Source: [`benchmarks/validation_artifacts/v3.2.0/phase15_quant_real/manifest.jso
 - **`GGUF Q5_0` tensors (`UNSUPPORTED`):** Loading mixed-quantization GGUF files containing `Q5_0` tensors (such as `Qwen/Qwen2.5-0.5B-Instruct-GGUF (q4_k_m)` on tensor `blk.0.attn_q.weight`) fails with:
   `GGML tensor type 'Q5_0' has no native CuTile kernel`.
   Verified GGUF types: `Q4_0`, `Q8_0`, `Q6_K`, and pure `Q4_K_M` (`TheBloke/Mistral-7B-v0.1-GGUF`).
-- **Large MoE checkpoints (`qwen2_moe`, `deepseek_moe`) (`SYNTHETIC-ONLY`):** No ungated `< 16 GB` FP16 checkpoint fits side-by-side with the PyTorch reference inside 32 GB VRAM for all-layer numerical comparison (`v3.5.0/phase18_coverage/compatibility_matrix.json`).
+- **Real MoE checkpoints (`v4.2.0-candidate`):** Both `estrogen/DeepSeekMoE-3B` (`use_mla=False`, `64` routed + `2` shared experts) and `Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4` (`60` routed experts + `shared_expert_gate`) are now validated end-to-end on real checkpoints (`cos=0.999885` and `cos=0.999367`, `0` host syncs, `0` forbidden ATen compute ops), superseding the historical `v3.5.0` `SYNTHETIC-ONLY` limitation. (`DeepSeekMoE-3B` uses `"use_mla": false, "kv_lora_rank": null` which built-in `transformers` `DeepseekV2Config` rejects on `AutoConfig`, so `extract_deepseek_moe_checkpoint` loads its safetensors directly under `ArchitectureConfigContract`.)
 
 ---
 
@@ -61,3 +61,13 @@ Source: [`docs/EXTERNAL_ENGINE_COMPARISON.md`](EXTERNAL_ENGINE_COMPARISON.md).
 - **Independent Reproduction:** **`PENDING_INDEPENDENT_RUN`** (`benchmarks/repro_kit/expected_ranges.json` has not yet been executed by an operator other than the agent).
 - **Local Container Daemon Check:** **`BLOCKED`** (`no sudo` / user not in `docker` group: `permission denied while trying to connect to the docker API at unix:///var/run/docker.sock`). GHCR image builds run via [`.github/workflows/docker.yml`](../.github/workflows/docker.yml) on GitHub runners instead.
 - **HTTP Serving, Tenant Isolation & Prefix Reuse Boundaries:** Cross-request HTTP prefix caching requires trusted server-side per-tenant identity via `tenant_api_keys` / `--tenant-api-key TENANT=KEY` (`hmac.compare_digest` bearer-token verification); client-supplied `X-Tenant-ID`/`X-User-ID` headers are ignored (`0` cross-tenant spoof hits verified in `v4.1.0/phase25_qual/serving_tenant_and_reclaim_audit.json`). When trusted per-tenant server identity is unavailable (`api_key=None` or single shared `api_key`), cross-request prefix reuse is **disabled by default** on HTTP endpoints. `/v1/chat/completions` returns `Connection: close` for `127.0.0.1` loopback C=64 throughput (`89.35%` in `v4.1.0`; reverse-proxy/TLS behavior not measured here), while `/health` and `/metrics` remain keep-alive. Excessive prompts/context raise `HTTP 400`, schema errors `HTTP 422`, excess concurrency `HTTP 429`, and KV pool exhaustion `HTTP 503`.
+
+---
+
+## 6. Phase 26 Architecture Contracts & Execution Boundaries (`v4.2.0-candidate`)
+
+Source: [`benchmarks/validation_artifacts/v4.2.0/unresolved_paths.md`](../benchmarks/validation_artifacts/v4.2.0/unresolved_paths.md).
+
+- **Explicit Rejections (`UnsupportedArchitectureFeatureError`):** DeepSeek MLA (`use_mla=True`), `gemma2`/`gemma3` logit/attention soft-capping and interleaved SWA, `trust_remote_code=True`, multi-GPU configs (`world_size > 1`), and unknown `model_type` or activation functions fail explicitly rather than falling back to ATen compute ops.
+- **CUDA Graph vs. Eager Native Execution Scope:** Bucketed CUDA Graph capture/replay is scoped to dense pre-RMSNorm gated-MLP FP16 decoders in `NativeFP16DecoderRuntime` (`Llama`, `Qwen2`, `Gemma`, `Phi-3`) and GPTQ `Mistral-7B` in `NativeModelRuntime`. `Phi-1.5` (`parallel_residual=True`, `LayerNorm`, `rotary_dim=32`), MoE (`Mixtral`, `DeepSeekMoE`, `Qwen2Moe`), Vision, Audio Seq2Seq, Multimodal, and Diffusion models execute eagerly through native CuTile kernels via `UnifiedModelExecutor` / `AudioSeq2SeqExecutor`.
+- **Diffusion Pipeline Boundary:** On `DiT-XL-2-256` and `PixArt-Sigma-XL-2-256`, only the denoiser transformer forward runs natively in CuTile; CFG linear blending and `DDIMScheduler` multi-step noise updates run in host/PyTorch, and VAE / PixArt T5 encoders are excluded.

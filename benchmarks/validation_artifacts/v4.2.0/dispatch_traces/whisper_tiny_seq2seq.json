@@ -1,0 +1,72 @@
+{
+  "id": "whisper_tiny_seq2seq",
+  "family": "audio_seq2seq",
+  "checkpoint": "openai/whisper-tiny",
+  "dtype_or_quant": "float16",
+  "stages_covered": "conv_stem + 4L enc + 4L causal/cross_attn dec + 18-step greedy gen",
+  "native_dispatch_verdict": "PASS",
+  "numerical_parity_verdict": "PASS",
+  "intermediate_parity": {
+    "encoder_hidden_cos": 1.000025,
+    "decoder_prefill_logits_cos": 0.999984
+  },
+  "final_output_parity": {
+    "greedy_token_match": "19/19",
+    "match_ratio": 1.0
+  },
+  "audit_generate": {
+    "architecture": "whisper_tiny_seq2seq",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "conv2d_implicit_gemm_kernel": 2,
+      "gelu_erf_forward_kernel": 78,
+      "ew_add_kernel": 243,
+      "layernorm_kernel": 243,
+      "gemm_fp16_bias_kernel": 452,
+      "attention_gqa_kernel": 148,
+      "gemm_fp16_kernel": 94,
+      "gather_rows_kernel": 18,
+      "gemm_fp16_splitk_kernel": 72,
+      "splitk_reduce_bias_fp16_kernel": 72
+    },
+    "total_cutile_launches": 1422,
+    "allowed_metadata_ops": {},
+    "allowed_layout_ops": {
+      "aten.unsqueeze.default": 23,
+      "aten.permute.default": 2,
+      "aten.contiguous.default": 29,
+      "aten.view.default": 3579,
+      "aten.squeeze.dim": 2,
+      "aten.transpose.int": 459,
+      "aten.alias.default": 169,
+      "aten.reshape.default": 636,
+      "aten.unbind.int": 4,
+      "aten.slice.Tensor": 298,
+      "aten.copy_.default": 144,
+      "aten.cat.default": 144,
+      "aten.select.int": 55
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 838,
+      "aten.empty_like.default": 712,
+      "aten.expand_as.default": 19,
+      "aten.to.dtype_layout": 146,
+      "aten.zeros.default": 8,
+      "aten.zeros_like.default": 8,
+      "aten.to.dtype": 144,
+      "aten.argmax.default": 18,
+      "aten.resolve_conj.default": 1,
+      "aten.resolve_neg.default": 1,
+      "aten.item.default": 18
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  }
+}

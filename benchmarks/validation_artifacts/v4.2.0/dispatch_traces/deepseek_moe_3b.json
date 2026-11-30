@@ -1,0 +1,130 @@
+{
+  "id": "deepseek_moe_3b",
+  "family": "moe",
+  "checkpoint": "estrogen/DeepSeekMoE-3B",
+  "dtype_or_quant": "float16 (from bf16 safetensors)",
+  "stages_covered": "embed + 1 dense + 11L MoE (64 experts top-6 + 2 shared) + cross_page_decode + lm_head",
+  "native_scope_note": "Built-in transformers DeepseekV2Config rejects kv_lora_rank=null when use_mla=false; reference constructed from transformers LlamaForCausalLM + DeepseekV2Moe with trust_remote_code=False.",
+  "native_dispatch_verdict": "PASS",
+  "numerical_parity_verdict": "PASS",
+  "intermediate_parity": {
+    "block_0_cos": 1.0,
+    "block_mid_cos": 0.999989,
+    "final_norm_cos": 0.999898
+  },
+  "final_output_parity": {
+    "cosine_vs_ref": 0.999885,
+    "max_abs_diff_vs_ref": 0.160156,
+    "top1_match_ref": true
+  },
+  "cross_page_decode": {
+    "page_size": 16,
+    "steps_crossed": [
+      15,
+      16,
+      17
+    ],
+    "cosine_vs_single_page": 0.999996,
+    "max_abs_diff_vs_single_page": 0.0,
+    "cosine_vs_uncached": 0.999994,
+    "max_abs_diff_vs_uncached": 0.015625,
+    "cosine_vs_hf_cached_s15_s16_s17": [
+      0.999943,
+      0.999978,
+      0.999899
+    ],
+    "cuda_sync_debug_error_clean": true
+  },
+  "cuda_graph": {
+    "claimed": false
+  },
+  "audit_prefill": {
+    "architecture": "deepseek_moe",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "gather_rows_kernel": 1,
+      "rmsnorm_kernel": 25,
+      "gemm_fp16_splitk_kernel": 84,
+      "splitk_reduce_fp16_kernel": 84,
+      "rope_kernel": 24,
+      "attention_gqa_kernel": 12,
+      "ew_add_kernel": 35,
+      "silu_forward_kernel": 23,
+      "ew_mul_kernel": 23,
+      "cutile_moe_router_topk_kernel": 11,
+      "cutile_moe_bucket_kernel": 11,
+      "moe_grouped_gemm_fp16_kernel": 33,
+      "cutile_moe_scatter_combine_kernel": 11,
+      "gemm_fp16_kernel": 1
+    },
+    "total_cutile_launches": 378,
+    "allowed_metadata_ops": {},
+    "allowed_layout_ops": {
+      "aten.view.default": 608,
+      "aten.detach.default": 5,
+      "aten.transpose.int": 48,
+      "aten.slice.Tensor": 70,
+      "aten.clone.default": 70,
+      "aten.expand.default": 47
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 247,
+      "aten.empty_like.default": 142,
+      "aten.zeros.default": 22
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  },
+  "audit_decode": {
+    "architecture": "deepseek_moe",
+    "native_execution": true,
+    "allow_fallback": false,
+    "fallback_ops": [],
+    "cutile_kernel_launches": {
+      "gather_rows_kernel": 1,
+      "rmsnorm_kernel": 25,
+      "gemm_fp16_splitk_kernel": 85,
+      "splitk_reduce_fp16_kernel": 85,
+      "rope_kernel": 24,
+      "attention_gqa_kernel": 12,
+      "ew_add_kernel": 35,
+      "silu_forward_kernel": 23,
+      "ew_mul_kernel": 23,
+      "moe_router_splitk_kernel": 11,
+      "moe_router_reduce_topk_kernel": 11,
+      "cutile_moe_bucket_kernel": 11,
+      "moe_grouped_gemm_fp16_kernel": 33,
+      "cutile_moe_scatter_combine_kernel": 11
+    },
+    "total_cutile_launches": 390,
+    "allowed_metadata_ops": {},
+    "allowed_layout_ops": {
+      "aten.view.default": 608,
+      "aten.transpose.int": 48,
+      "aten.slice.Tensor": 118,
+      "aten.alias.default": 48,
+      "aten.copy_.default": 24,
+      "aten.cat.default": 24,
+      "aten.expand.default": 47
+    },
+    "forbidden_compute_ops": {},
+    "total_forbidden_compute": 0,
+    "metadata_activation_ops": [],
+    "other_aten_ops": {
+      "aten.empty.memory_format": 248,
+      "aten.empty_like.default": 142,
+      "aten.zeros.default": 22
+    },
+    "graph_captured": false,
+    "graph_replayed": false,
+    "graph_replay_count": 0,
+    "notes": []
+  }
+}
