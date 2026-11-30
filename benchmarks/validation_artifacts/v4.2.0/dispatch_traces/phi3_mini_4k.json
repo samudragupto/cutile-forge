@@ -6,13 +6,87 @@
   "stages_covered": "embed + 32L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "final_cosine": {
+      "raw_value": 0.9999999138420864,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "block_0_cosine": {
+      "raw_value": 0.999999947426196,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "block_mid_cosine": {
+      "raw_value": 0.9999988498753973,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "final_norm_cosine": {
+      "raw_value": 0.9999989691245796,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "cross_page_vs_uncached_cosine": {
+      "raw_value": 0.9999999214174112,
+      "comparator": ">=",
+      "threshold": 0.999,
+      "passed": true
+    },
+    "cross_page_vs_single_page_cosine": {
+      "raw_value": 1.0000000000000002,
+      "comparator": ">=",
+      "threshold": 0.999,
+      "passed": true
+    },
+    "cross_page_vs_single_page_max_abs_diff": {
+      "raw_value": 0.0,
+      "comparator": "<=",
+      "threshold": 0.05,
+      "passed": true
+    },
+    "cached_decode_vs_hf_min_cosine": {
+      "raw_value": 0.9999869209449304,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "cuda_sync_debug_error_clean": {
+      "raw_value": true,
+      "comparator": "==",
+      "threshold": true,
+      "passed": true
+    },
+    "cuda_graph_token_matches": {
+      "raw_value": 96,
+      "comparator": "==",
+      "threshold": 96,
+      "passed": true
+    },
+    "cuda_graph_min_logits_cosine": {
+      "raw_value": 0.9999999999999998,
+      "comparator": ">=",
+      "threshold": 0.999,
+      "passed": true
+    },
+    "cuda_graph_fallback_count": {
+      "raw_value": 0,
+      "comparator": "==",
+      "threshold": 0,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
-    "block_0_cos": 1.0,
-    "block_mid_cos": 0.999999,
-    "final_norm_cos": 0.999999
+    "block_0_cos": 0.999999947426196,
+    "block_mid_cos": 0.9999988498753973,
+    "final_norm_cos": 0.9999989691245796
   },
   "final_output_parity": {
-    "cosine_vs_ref": 0.999997,
+    "cosine_vs_ref": 0.9999999138420864,
     "max_abs_diff_vs_ref": 0.03125,
     "top1_match_ref": true,
     "hf_top1": 297,
@@ -25,26 +99,62 @@
       16,
       17
     ],
-    "cosine_vs_single_page": 0.999997,
+    "cosine_vs_single_page": 1.0000000000000002,
     "max_abs_diff_vs_single_page": 0.0,
-    "cosine_vs_uncached": 0.999997,
+    "cosine_vs_uncached": 0.9999999214174112,
     "max_abs_diff_vs_uncached": 0.03125,
     "cosine_vs_hf_cached_s15_s16_s17": [
-      0.999985,
-      0.999987,
-      0.999997
+      0.9999869209449304,
+      0.9999898979850321,
+      0.9999996809138556
     ],
     "top1_match_hf_s17": true,
     "cuda_sync_debug_error_clean": true
   },
   "cuda_graph": {
+    "id": "phi3_mini_4k",
+    "checkpoint": "microsoft/Phi-3-mini-4k-instruct",
+    "runtime_class": "NativeFP16DecoderRuntime",
+    "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
     "claimed": true,
     "graph_captured": true,
     "graph_replayed": true,
+    "captured_graph_buckets": [
+      256
+    ],
     "graph_fallback_count": 0,
     "replay_forbidden_aten": 0,
-    "graph_vs_eager_exact_tokens": 6,
-    "graph_vs_eager_total_tokens": 6
+    "total_token_matches": 96,
+    "total_token_steps": 96,
+    "token_parity": "96/96",
+    "global_min_logits_cosine_fp64": 0.9999999999999998,
+    "global_max_logits_abs_diff": 0.0,
+    "prompts": [
+      {
+        "prompt_name": "page_boundary_prefix_19",
+        "prompt_len": 19,
+        "steps": 32,
+        "exact_token_matches": "32/32",
+        "min_logits_cosine_fp64": 0.9999999999999998,
+        "max_logits_abs_diff": 0.0
+      },
+      {
+        "prompt_name": "multi_page_prefix_48",
+        "prompt_len": 48,
+        "steps": 32,
+        "exact_token_matches": "32/32",
+        "min_logits_cosine_fp64": 0.9999999999999998,
+        "max_logits_abs_diff": 0.0
+      },
+      {
+        "prompt_name": "bench_prefix_64",
+        "prompt_len": 64,
+        "steps": 32,
+        "exact_token_matches": "32/32",
+        "min_logits_cosine_fp64": 0.9999999999999998,
+        "max_logits_abs_diff": 0.0
+      }
+    ]
   },
   "audit_prefill": {
     "architecture": "phi3",
@@ -83,7 +193,12 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
+    "notes": [],
+    "stage_call_counts": {
+      "text_embedding": 1,
+      "decoder_block": 32,
+      "output_stage": 1
+    }
   },
   "audit_decode": {
     "architecture": "phi3",
@@ -122,6 +237,13 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
-  }
+    "notes": [],
+    "stage_call_counts": {
+      "text_embedding": 1,
+      "decoder_block": 32,
+      "output_stage": 1
+    }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }

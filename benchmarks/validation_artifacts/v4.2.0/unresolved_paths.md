@@ -1,6 +1,6 @@
-# Phase 26 Unresolved Paths, Explicit Rejections, and Execution Boundaries (`v4.2.0-candidate`)
+# Phase 26 Unresolved Paths, Explicit Rejections, and Execution Boundaries (`v4.2.0`)
 
-This document records every architectural feature that is explicitly rejected, excluded from the native CuTile boundary, scoped to eager native execution rather than CUDA Graph capture, or blocked on hardware during Phase 26 (`v4.2.0-candidate`).
+This document records every architectural feature that is explicitly rejected, excluded from the native CuTile boundary, scoped to eager native execution rather than CUDA Graph capture, or blocked on hardware in Phase 26 (`v4.2.0`).
 
 ## 1. Explicitly Rejected Architecture Features (`ArchitectureConfigContract`)
 
@@ -22,8 +22,8 @@ This document records every architectural feature that is explicitly rejected, e
 ## 3. Eager Native Execution vs. CUDA Graph Scope
 
 - **CUDA Graph Captured Decode**:
-  - `NativeFP16DecoderRuntime`: Dense pre-RMSNorm gated-MLP FP16 decoders (`Llama`, `Qwen2`, `Gemma`, `Phi-3`). Confirmed zero-fallback bucketed CUDA Graph capture + replay (`graph_vs_eager_exact_tokens == 6/6`).
-  - `NativeModelRuntime`: GPTQ INT4 `Mistral-7B` (`SWA=4096`).
+  - `NativeFP16DecoderRuntime`: Dense pre-RMSNorm gated-MLP FP16 decoders (`Llama`, `Qwen2`, `Gemma`, `Phi-3`). Confirmed zero-fallback bucketed CUDA Graph capture + replay across 3 prefixes × 32 steps (**`96/96`** exact tokens, `min_logits_cosine_fp64 = 1.00000000` in [`cuda_graph_vs_eager_parity.md`](cuda_graph_vs_eager_parity.md)).
+  - `NativeModelRuntime`: GPTQ INT4 `Mistral-7B` (`SWA=4096`), verified **`96/96`** exact tokens against both workspace eager and layer-native eager in [`cuda_graph_vs_eager_parity.md`](cuda_graph_vs_eager_parity.md).
 - **Eager Native CuTile Execution (No CUDA Graph Capture Claimed)**:
   - `Phi-1.5` (`parallel_residual=True`, `LayerNorm`, `standard` GELU MLP, partial `rotary_dim=32`).
   - All `MoE` paths (`Mixtral-8x7B-GPTQ` eager native with zero host syncs on both prefill and decode; `DeepSeekMoE-3B` eager native; `Qwen1.5-MoE-A2.7B-GPTQ` eager native).

@@ -3,15 +3,53 @@
   "family": "decoder_only",
   "checkpoint": "/home/arrhat/models/mistral_7b_4bit",
   "dtype_or_quant": "gptq_int4",
-  "stages_covered": "embed + 32L (SWA dense) + paged_decode + lm_head",
+  "stages_covered": "embed + 32L (SWA dense) + paged_decode + lm_head + bucketed_cuda_graph",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "prefill_step15_cosine": {
+      "raw_value": 0.999999453785564,
+      "comparator": ">=",
+      "threshold": 0.99,
+      "passed": true
+    },
+    "decode_step17_cosine": {
+      "raw_value": 0.999999489523377,
+      "comparator": ">=",
+      "threshold": 0.99,
+      "passed": true
+    },
+    "cuda_sync_debug_error_clean": {
+      "raw_value": true,
+      "comparator": "==",
+      "threshold": true,
+      "passed": true
+    },
+    "cuda_graph_token_matches": {
+      "raw_value": 96,
+      "comparator": "==",
+      "threshold": 96,
+      "passed": true
+    },
+    "cuda_graph_min_logits_cosine": {
+      "raw_value": 0.9999999999999996,
+      "comparator": ">=",
+      "threshold": 0.999,
+      "passed": true
+    },
+    "cuda_graph_fallback_count": {
+      "raw_value": 0,
+      "comparator": "==",
+      "threshold": 0,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
-    "prefill_step15_cos": 1.0
+    "prefill_step15_cos": 0.999999453785564
   },
   "final_output_parity": {
-    "cosine_vs_ref": 1.0,
-    "max_abs_diff_vs_ref": 0.020264
+    "cosine_vs_ref": 0.999999489523377,
+    "max_abs_diff_vs_ref": 0.013671875
   },
   "cross_page_decode": {
     "page_size": 16,
@@ -23,10 +61,61 @@
     "cuda_sync_debug_error_clean": true
   },
   "cuda_graph": {
+    "id": "mistral_7b_gptq",
+    "checkpoint": "/home/arrhat/models/mistral_7b_4bit",
+    "runtime_class": "NativeModelRuntime",
+    "comparison": "bucketed CUDA Graph replay (use_graph=True) vs workspace eager & layer-native eager",
     "claimed": true,
     "graph_captured": true,
     "graph_replayed": true,
-    "graph_fallback_count": 0
+    "captured_graph_buckets": [
+      256
+    ],
+    "graph_fallback_count": 0,
+    "replay_forbidden_aten": 0,
+    "total_token_matches": 96,
+    "total_token_steps": 96,
+    "token_parity": "96/96",
+    "layer_eager_token_parity": "96/96",
+    "global_min_logits_cosine_fp64": 0.9999999999999996,
+    "global_max_logits_abs_diff": 0.0,
+    "global_min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999996,
+    "global_max_logits_abs_diff_vs_layer_eager": 0.0,
+    "prompts": [
+      {
+        "prompt_name": "page_boundary_prefix_19",
+        "prompt_len": 19,
+        "steps": 32,
+        "exact_token_matches_vs_ws_eager": "32/32",
+        "exact_token_matches_vs_layer_eager": "32/32",
+        "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999996,
+        "max_logits_abs_diff_vs_ws_eager": 0.0,
+        "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999996,
+        "max_logits_abs_diff_vs_layer_eager": 0.0
+      },
+      {
+        "prompt_name": "multi_page_prefix_48",
+        "prompt_len": 48,
+        "steps": 32,
+        "exact_token_matches_vs_ws_eager": "32/32",
+        "exact_token_matches_vs_layer_eager": "32/32",
+        "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999997,
+        "max_logits_abs_diff_vs_ws_eager": 0.0,
+        "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999997,
+        "max_logits_abs_diff_vs_layer_eager": 0.0
+      },
+      {
+        "prompt_name": "bench_prefix_64",
+        "prompt_len": 64,
+        "steps": 32,
+        "exact_token_matches_vs_ws_eager": "32/32",
+        "exact_token_matches_vs_layer_eager": "32/32",
+        "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999997,
+        "max_logits_abs_diff_vs_ws_eager": 0.0,
+        "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999997,
+        "max_logits_abs_diff_vs_layer_eager": 0.0
+      }
+    ]
   },
   "audit_prefill": {
     "architecture": "mistral_7b_gptq_prefill",
@@ -116,5 +205,7 @@
     "graph_replayed": false,
     "graph_replay_count": 0,
     "notes": []
-  }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }

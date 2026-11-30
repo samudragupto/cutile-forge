@@ -1,0 +1,72 @@
+{
+  "candidate_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "candidate_runtime_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff",
+  "v4_1_0_baseline_sha": "3479f3d69bd7c09f1681ef0c66ce11980ee93dbc",
+  "descends_from_v4_1_0": true,
+  "all_verified": true,
+  "artifacts": [
+    {
+      "artifact": "18-Checkpoint Architecture Matrix",
+      "path": "benchmarks/validation_artifacts/v4.2.0/coverage_matrix.json",
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "runtime_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff",
+      "matches_candidate_sha": true,
+      "matches_candidate_tree": true,
+      "passed": true
+    },
+    {
+      "artifact": "5-Model CUDA Graph vs Eager Parity (96/96 steps each)",
+      "path": "benchmarks/validation_artifacts/v4.2.0/cuda_graph_vs_eager_parity.json",
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "runtime_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff",
+      "matches_candidate_sha": true,
+      "matches_candidate_tree": true,
+      "passed": true
+    },
+    {
+      "artifact": "13 Non-Serving v4.0.0 Frozen Perf Gates",
+      "path": "benchmarks/validation_artifacts/v4.2.0/perf_spotcheck.json",
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "runtime_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff",
+      "matches_candidate_sha": true,
+      "matches_candidate_tree": true,
+      "passed": true
+    },
+    {
+      "artifact": "3-Boot HTTP Non-Streaming C=64 + Isolation + Disconnect",
+      "path": "benchmarks/validation_artifacts/v4.2.0/phase26_serving/manifest.json",
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "runtime_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff",
+      "matches_candidate_sha": true,
+      "matches_candidate_tree": true,
+      "passed": true
+    },
+    {
+      "artifact": "Unchanged Full 8-Model Regression (3 PASS / 5 FAIL)",
+      "path": "benchmarks/validation_artifacts/v4.2.0/regress_full/regress_full.json",
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "runtime_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff",
+      "matches_candidate_sha": true,
+      "matches_candidate_tree": true,
+      "passed": true
+    },
+    {
+      "artifact": "CPU Full Pytest (236 passed, 110 skipped)",
+      "path": "benchmarks/validation_artifacts/v4.2.0/pytest_cpu_full.txt",
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "runtime_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff",
+      "matches_candidate_sha": true,
+      "matches_candidate_tree": true,
+      "passed": true
+    },
+    {
+      "artifact": "GPU Full Pytest (346 passed, 0 skipped)",
+      "path": "benchmarks/validation_artifacts/v4.2.0/pytest_gpu_full.txt",
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "runtime_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff",
+      "matches_candidate_sha": true,
+      "matches_candidate_tree": true,
+      "passed": true
+    }
+  ]
+}

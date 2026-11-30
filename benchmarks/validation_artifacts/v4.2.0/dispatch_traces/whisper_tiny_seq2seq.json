@@ -6,9 +6,34 @@
   "stages_covered": "conv_stem + 4L enc + 4L causal/cross_attn dec + 18-step greedy gen",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "audio_encoder_cosine_min": {
+      "raw_value": 0.999995544966713,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "audio_decoder_logits_cosine_min": {
+      "raw_value": 0.9999876048208934,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "audio_greedy_token_match_min_ratio": {
+      "raw_value": 1.0,
+      "comparator": ">=",
+      "threshold": 0.9,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
-    "encoder_hidden_cos": 1.000025,
-    "decoder_prefill_logits_cos": 0.999984
+    "encoder_hidden_cos": 0.999995544966713,
+    "encoder_per_frame_cos_mean_fp64": 0.9999933592953615,
+    "encoder_per_frame_cos_min_fp64": 0.9996267668499974,
+    "encoder_max_abs_diff": 0.3046875,
+    "encoder_numel": 576000,
+    "decoder_prefill_logits_cos": 0.9999876048208934,
+    "decoder_prefill_logits_max_abs_diff": 0.015625
   },
   "final_output_parity": {
     "greedy_token_match": "19/19",
@@ -68,5 +93,7 @@
     "graph_replayed": false,
     "graph_replay_count": 0,
     "notes": []
-  }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }

@@ -6,14 +6,88 @@
   "stages_covered": "embed + 16L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "final_cosine": {
+      "raw_value": 0.9999944784073153,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "block_0_cosine": {
+      "raw_value": 0.9999993955445872,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "block_mid_cosine": {
+      "raw_value": 0.9999956774819907,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "final_norm_cosine": {
+      "raw_value": 0.9999956689756783,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "cross_page_vs_uncached_cosine": {
+      "raw_value": 0.9999988392276561,
+      "comparator": ">=",
+      "threshold": 0.999,
+      "passed": true
+    },
+    "cross_page_vs_single_page_cosine": {
+      "raw_value": 1.0000000000000007,
+      "comparator": ">=",
+      "threshold": 0.999,
+      "passed": true
+    },
+    "cross_page_vs_single_page_max_abs_diff": {
+      "raw_value": 0.0,
+      "comparator": "<=",
+      "threshold": 0.05,
+      "passed": true
+    },
+    "cached_decode_vs_hf_min_cosine": {
+      "raw_value": 0.999997012092974,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "cuda_sync_debug_error_clean": {
+      "raw_value": true,
+      "comparator": "==",
+      "threshold": true,
+      "passed": true
+    },
+    "cuda_graph_token_matches": {
+      "raw_value": 96,
+      "comparator": "==",
+      "threshold": 96,
+      "passed": true
+    },
+    "cuda_graph_min_logits_cosine": {
+      "raw_value": 0.9999999999999998,
+      "comparator": ">=",
+      "threshold": 0.999,
+      "passed": true
+    },
+    "cuda_graph_fallback_count": {
+      "raw_value": 0,
+      "comparator": "==",
+      "threshold": 0,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
-    "block_0_cos": 0.999999,
-    "block_mid_cos": 0.999996,
-    "final_norm_cos": 0.999996
+    "block_0_cos": 0.9999993955445872,
+    "block_mid_cos": 0.9999956774819907,
+    "final_norm_cos": 0.9999956689756783
   },
   "final_output_parity": {
-    "cosine_vs_ref": 0.999991,
-    "max_abs_diff_vs_ref": 0.019531,
+    "cosine_vs_ref": 0.9999944784073153,
+    "max_abs_diff_vs_ref": 0.01953125,
     "top1_match_ref": true,
     "hf_top1": 82,
     "cu_top1": 82
@@ -25,26 +99,62 @@
       16,
       17
     ],
-    "cosine_vs_single_page": 0.999995,
+    "cosine_vs_single_page": 1.0000000000000007,
     "max_abs_diff_vs_single_page": 0.0,
-    "cosine_vs_uncached": 0.999994,
-    "max_abs_diff_vs_uncached": 0.012207,
+    "cosine_vs_uncached": 0.9999988392276561,
+    "max_abs_diff_vs_uncached": 0.01220703125,
     "cosine_vs_hf_cached_s15_s16_s17": [
-      0.999995,
-      0.999993,
-      0.999992
+      0.9999982408450998,
+      0.9999981448091738,
+      0.999997012092974
     ],
     "top1_match_hf_s17": true,
     "cuda_sync_debug_error_clean": true
   },
   "cuda_graph": {
+    "id": "llama_3_2_1b",
+    "checkpoint": "unsloth/Llama-3.2-1B-Instruct",
+    "runtime_class": "NativeFP16DecoderRuntime",
+    "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
     "claimed": true,
     "graph_captured": true,
     "graph_replayed": true,
+    "captured_graph_buckets": [
+      256
+    ],
     "graph_fallback_count": 0,
     "replay_forbidden_aten": 0,
-    "graph_vs_eager_exact_tokens": 6,
-    "graph_vs_eager_total_tokens": 6
+    "total_token_matches": 96,
+    "total_token_steps": 96,
+    "token_parity": "96/96",
+    "global_min_logits_cosine_fp64": 0.9999999999999998,
+    "global_max_logits_abs_diff": 0.0,
+    "prompts": [
+      {
+        "prompt_name": "page_boundary_prefix_19",
+        "prompt_len": 19,
+        "steps": 32,
+        "exact_token_matches": "32/32",
+        "min_logits_cosine_fp64": 0.9999999999999998,
+        "max_logits_abs_diff": 0.0
+      },
+      {
+        "prompt_name": "multi_page_prefix_48",
+        "prompt_len": 48,
+        "steps": 32,
+        "exact_token_matches": "32/32",
+        "min_logits_cosine_fp64": 0.9999999999999999,
+        "max_logits_abs_diff": 0.0
+      },
+      {
+        "prompt_name": "bench_prefix_64",
+        "prompt_len": 64,
+        "steps": 32,
+        "exact_token_matches": "32/32",
+        "min_logits_cosine_fp64": 0.9999999999999998,
+        "max_logits_abs_diff": 0.0
+      }
+    ]
   },
   "audit_prefill": {
     "architecture": "llama3",
@@ -83,7 +193,12 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
+    "notes": [],
+    "stage_call_counts": {
+      "text_embedding": 1,
+      "decoder_block": 16,
+      "output_stage": 1
+    }
   },
   "audit_decode": {
     "architecture": "llama3",
@@ -122,6 +237,13 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
-  }
+    "notes": [],
+    "stage_call_counts": {
+      "text_embedding": 1,
+      "decoder_block": 16,
+      "output_stage": 1
+    }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }

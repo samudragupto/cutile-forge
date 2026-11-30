@@ -4,17 +4,74 @@
   "checkpoint": "estrogen/DeepSeekMoE-3B",
   "dtype_or_quant": "float16 (from bf16 safetensors)",
   "stages_covered": "embed + 1 dense + 11L MoE (64 experts top-6 + 2 shared) + cross_page_decode + lm_head",
+  "reference_kind": "composed_transformers (LlamaForCausalLM + DeepseekV2Moe, trust_remote_code=False)",
   "native_scope_note": "Built-in transformers DeepseekV2Config rejects kv_lora_rank=null when use_mla=false; reference constructed from transformers LlamaForCausalLM + DeepseekV2Moe with trust_remote_code=False.",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "final_cosine": {
+      "raw_value": 0.9998895916022903,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "block_0_cosine": {
+      "raw_value": 0.9999999027700273,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "block_mid_cosine": {
+      "raw_value": 0.9999894109728732,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "final_norm_cosine": {
+      "raw_value": 0.9998975683992413,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "cross_page_vs_uncached_cosine": {
+      "raw_value": 0.9999992024058029,
+      "comparator": ">=",
+      "threshold": 0.999,
+      "passed": true
+    },
+    "cross_page_vs_single_page_cosine": {
+      "raw_value": 1.0000000000000002,
+      "comparator": ">=",
+      "threshold": 0.999,
+      "passed": true
+    },
+    "cross_page_vs_single_page_max_abs_diff": {
+      "raw_value": 0.0,
+      "comparator": "<=",
+      "threshold": 0.05,
+      "passed": true
+    },
+    "cached_decode_vs_hf_min_cosine": {
+      "raw_value": 0.9999036204092007,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "cuda_sync_debug_error_clean": {
+      "raw_value": true,
+      "comparator": "==",
+      "threshold": true,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
-    "block_0_cos": 1.0,
-    "block_mid_cos": 0.999989,
-    "final_norm_cos": 0.999898
+    "block_0_cos": 0.9999999027700273,
+    "block_mid_cos": 0.9999894109728732,
+    "final_norm_cos": 0.9998975683992413
   },
   "final_output_parity": {
-    "cosine_vs_ref": 0.999885,
-    "max_abs_diff_vs_ref": 0.160156,
+    "cosine_vs_ref": 0.9998895916022903,
+    "max_abs_diff_vs_ref": 0.16015625,
     "top1_match_ref": true
   },
   "cross_page_decode": {
@@ -24,14 +81,14 @@
       16,
       17
     ],
-    "cosine_vs_single_page": 0.999996,
+    "cosine_vs_single_page": 1.0000000000000002,
     "max_abs_diff_vs_single_page": 0.0,
-    "cosine_vs_uncached": 0.999994,
+    "cosine_vs_uncached": 0.9999992024058029,
     "max_abs_diff_vs_uncached": 0.015625,
     "cosine_vs_hf_cached_s15_s16_s17": [
-      0.999943,
-      0.999978,
-      0.999899
+      0.9999476209540913,
+      0.9999831976049222,
+      0.9999036204092007
     ],
     "cuda_sync_debug_error_clean": true
   },
@@ -80,7 +137,13 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
+    "notes": [],
+    "stage_call_counts": {
+      "text_embedding": 1,
+      "decoder_block": 1,
+      "moe_block": 11,
+      "output_stage": 1
+    }
   },
   "audit_decode": {
     "architecture": "deepseek_moe",
@@ -125,6 +188,14 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
-  }
+    "notes": [],
+    "stage_call_counts": {
+      "text_embedding": 1,
+      "decoder_block": 1,
+      "moe_block": 11,
+      "output_stage": 1
+    }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }

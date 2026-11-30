@@ -6,12 +6,26 @@
   "stages_covered": "patch_embed + 12L encoder + post_LN + MAP attention pooling head",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "encoder_last_hidden_cosine": {
+      "raw_value": 0.9999708474870785,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "final_pooler_cosine": {
+      "raw_value": 0.9999993990448578,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
-    "encoder_last_hidden_cos": 0.999967
+    "encoder_last_hidden_cos": 0.9999708474870785
   },
   "final_output_parity": {
-    "cosine_vs_ref": 0.999999,
-    "max_abs_diff_vs_ref": 0.00293
+    "cosine_vs_ref": 0.9999993990448578,
+    "max_abs_diff_vs_ref": 0.0029296875
   },
   "audit_forward": {
     "architecture": "siglip_vision",
@@ -54,6 +68,13 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
-  }
+    "notes": [],
+    "stage_call_counts": {
+      "vision_patch_embed": 1,
+      "vit_encoder_block": 12,
+      "output_stage": 1
+    }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }

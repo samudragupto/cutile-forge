@@ -45,28 +45,28 @@
 
 ---
 
-## Phase 26 Real-Checkpoint Architecture Qualification (`v4.2.0-candidate`)
+## Phase 26 Real-Checkpoint Architecture Qualification (`v4.2.0`)
 
-Source: [`benchmarks/validation_artifacts/v4.2.0/coverage_matrix.json`](../benchmarks/validation_artifacts/v4.2.0/coverage_matrix.json) (`NVIDIA GeForce RTX 5090 sm_120`, `trust_remote_code=False`, `local_files_only=True`). **Native Dispatch Coverage** and **Numerical Parity** are reported in strictly separate columns; all 18 paths emit `0` forbidden ATen compute ops.
+Source: [`benchmarks/validation_artifacts/v4.2.0/coverage_matrix.json`](../benchmarks/validation_artifacts/v4.2.0/coverage_matrix.json) (`8a111dc`, `NVIDIA GeForce RTX 5090 sm_120`, `trust_remote_code=False`, `local_files_only=True`, unclamped FP64 cosine). **Native Dispatch** and **Numerical Parity** are reported in strictly separate columns; all 18 audited paths emit `0` forbidden ATen compute ops and establish coverage for those named checkpoints and execution paths rather than universal support.
 
 | Family | Model ID | Checkpoint | Execution Path | Native Dispatch | Numerical Parity | Key Parity Metric |
 |---|---|---|---|---|---|---|
-| `decoder_only` | `llama_3_2_1b` | `unsloth/Llama-3.2-1B-Instruct` | CUDA Graph + paged KV | **PASS** | **PASS** | `cos=0.999991`, `diff_sp=0.0`, `graph=6/6` |
-| `decoder_only` | `mistral_7b_gptq` | `/home/arrhat/models/mistral_7b_4bit` | CUDA Graph (`NativeModelRuntime`) | **PASS** | **PASS** | `cos=1.0`, `max_abs=0.020264`, `sync_clean=True` |
-| `decoder_only` | `qwen2_5_0_5b` | `Qwen/Qwen2.5-0.5B` | CUDA Graph + paged KV | **PASS** | **PASS** | `cos=0.999995`, `diff_sp=0.0`, `graph=6/6` |
-| `decoder_only` | `gemma_2b_it` | `unsloth/gemma-2b-it` | CUDA Graph + paged KV | **PASS** | **PASS** | `cos=0.999986`, `diff_sp=0.0`, `graph=6/6` |
-| `decoder_only` | `phi3_mini_4k` | `microsoft/Phi-3-mini-4k-instruct` | CUDA Graph + paged KV | **PASS** | **PASS** | `cos=0.999997`, `diff_sp=0.0`, `graph=6/6` |
-| `decoder_only` | `phi_1_5` | `microsoft/phi-1_5` | Eager native + paged KV | **PASS** | **PASS** | `cos=0.999994`, `diff_sp=0.0` |
-| `moe` | `mixtral_8x7b_gptq` | `/var/tmp/arrhat_models/mixtral_8x7b_4bit` | Eager native GPTQ + paged KV | **PASS** | **PASS** | `pref_cos=0.999982`, `dec_cos=0.999974`, `0` host syncs |
-| `moe` | `deepseek_moe_3b` | `estrogen/DeepSeekMoE-3B` | Eager native FP16 (`use_mla=False`) + paged KV | **PASS** | **PASS** | `cos=0.999885`, `diff_sp=0.0`, `0` host syncs |
-| `moe` | `qwen1_5_moe_a2_7b_gptq` | `Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4` | Eager native GPTQ + paged KV | **PASS** | **PASS** | `cos=0.999367` (vs HF CPU bf16), `cos_pt=0.999993` |
-| `vision` | `vit_base_patch16_224` | `google/vit-base-patch16-224` | Eager native forward | **PASS** | **PASS** | `cos=0.999999`, `last_block_cos=1.0`, top1 match |
-| `vision` | `siglip_base_patch16_224` | `google/siglip-base-patch16-224` | Eager native + MAP pooling head | **PASS** | **PASS** | `enc_cos=0.999967`, `pool_cos=0.999999` |
+| `decoder_only` | `llama_3_2_1b` | `unsloth/Llama-3.2-1B-Instruct` | CUDA Graph + paged KV | **PASS** | **PASS** | `cos=0.999994`, `diff_sp=0.0`, `graph=96/96` |
+| `decoder_only` | `mistral_7b_gptq` | `/home/arrhat/models/mistral_7b_4bit` | CUDA Graph (`NativeModelRuntime`) | **PASS** | **PASS** | `cos=0.999999`, `max_abs=0.013672`, `graph=96/96` |
+| `decoder_only` | `qwen2_5_0_5b` | `Qwen/Qwen2.5-0.5B` | CUDA Graph + paged KV | **PASS** | **PASS** | `cos=0.999998`, `diff_sp=0.0`, `graph=96/96` |
+| `decoder_only` | `gemma_2b_it` | `unsloth/gemma-2b-it` | CUDA Graph + paged KV | **PASS** | **PASS** | `cos=1.000000`, `diff_sp=0.0`, `graph=96/96` |
+| `decoder_only` | `phi3_mini_4k` | `microsoft/Phi-3-mini-4k-instruct` | CUDA Graph + paged KV | **PASS** | **PASS** | `cos=1.000000`, `diff_sp=0.0`, `graph=96/96` |
+| `decoder_only` | `phi_1_5` | `microsoft/phi-1_5` | Eager native + paged KV | **PASS** | **PASS** | `cos=0.999997`, `diff_sp=0.0` |
+| `moe` | `mixtral_8x7b_gptq` | `/var/tmp/arrhat_models/mixtral_8x7b_4bit` | Eager native GPTQ + paged KV | **PASS** | **PASS** | `pref_cos=0.999999`, `dec_cos=1.000000`, `0` host syncs |
+| `moe` | `deepseek_moe_3b` | `estrogen/DeepSeekMoE-3B` | Eager native FP16 (`use_mla=False`, composed `Llama+DeepseekV2Moe` ref) | **PASS** | **PASS** | `cos=0.999890`, `diff_sp=0.0`, `0` host syncs |
+| `moe` | `qwen1_5_moe_a2_7b_gptq` | `Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4` | Eager native GPTQ + paged KV (`Qwen2MoeForCausalLM` CPU BF16 ref) | **PASS** | **PASS** | `cos=0.999374` (vs BF16 ref), `cos_pt=0.999999` |
+| `vision` | `vit_base_patch16_224` | `google/vit-base-patch16-224` | Eager native forward | **PASS** | **PASS** | `cos=0.999999`, `last_block=0.999998`, top1 match |
+| `vision` | `siglip_base_patch16_224` | `google/siglip-base-patch16-224` | Eager native + MAP pooling head | **PASS** | **PASS** | `enc_cos=0.999971`, `pool_cos=0.999999` |
 | `vision` | `clip_vit_base_patch32` | `openai/clip-vit-base-patch32` | Eager native + `visual_projection` | **PASS** | **PASS** | `cos=0.999999`, `max_abs=0.004395` |
-| `audio_seq2seq` | `whisper_tiny_seq2seq` | `openai/whisper-tiny` | Eager native enc + cross/self-attn gen | **PASS** | **PASS** | `enc_cos=1.000025`, `dec_cos=0.999984`, `19/19` tokens |
-| `audio_seq2seq` | `speech2text_small_seq2seq` | `facebook/s2t-small-librispeech-asr` | Eager native ConvSubsampler + gen | **PASS** | **PASS** | `enc_cos=0.999959`, `dec_cos=0.999998`, `19/19` tokens |
-| `multimodal` | `smolvlm_256m` | `HuggingFaceTB/SmolVLM-256M-Instruct` | Eager native SigLIP + pixel shuffle + Llama3 | **PASS** | **PASS** | `pref=0.999991`, `dec=0.999996`, `vision_skipped=True` |
-| `multimodal` | `llava_1_5_7b` | `llava-hf/llava-1.5-7b-hf` | Eager native CLIP + 2L MLP + Llama2 | **PASS** | **PASS** | `pref=0.999997`, `dec=0.999997`, `vision_skipped=True` |
-| `diffusion` | `dit_xl_2_256` | `facebook/DiT-XL-2-256` | Eager native denoiser forward (host DDIM/CFG; VAE excl.) | **PASS** | **PASS** | `1-step=0.999999`, `10-step=0.999529` |
-| `diffusion` | `pixart_sigma_xl_2_256` | `PixArt-alpha/PixArt-Sigma-XL-2-256x256` | Eager native denoiser forward (host DDIM/CFG; T5/VAE excl.) | **PASS** | **PASS** | `1-step=0.999998`, `10-step=0.998691` |
+| `audio_seq2seq` | `whisper_tiny_seq2seq` | `openai/whisper-tiny` | Eager native enc + cross/self-attn gen | **PASS** | **PASS** | `enc_cos=0.999996`, `dec_cos=0.999988`, `19/19` tokens |
+| `audio_seq2seq` | `speech2text_small_seq2seq` | `facebook/s2t-small-librispeech-asr` | Eager native ConvSubsampler + gen | **PASS** | **PASS** | `enc_cos=0.999959`, `dec_cos=0.999999`, `19/19` tokens |
+| `multimodal` | `smolvlm_256m` | `HuggingFaceTB/SmolVLM-256M-Instruct` | Eager native SigLIP + pixel shuffle + Llama3 | **PASS** | **PASS** | `pref=0.999994`, `dec=1.000000`, decode vision stages=`0` |
+| `multimodal` | `llava_1_5_7b` | `llava-hf/llava-1.5-7b-hf` | Eager native CLIP + 2L MLP + Llama2 | **PASS** | **PASS** | `pref=1.000000`, `dec=0.999999`, decode vision stages=`0` |
+| `diffusion` | `dit_xl_2_256` | `facebook/DiT-XL-2-256` | Native denoiser only (`host DDIM/CFG; VAE excl.`) | **PASS** | **PASS** | `1-step=1.000000`, `10-step=0.999530` |
+| `diffusion` | `pixart_sigma_xl_2_256` | `PixArt-alpha/PixArt-Sigma-XL-2-256x256` | Native denoiser only (`host DDIM/CFG; T5/VAE excl.`) | **PASS** | **PASS** | `1-step=0.999999`, `10-step=0.998692` |
 | `distributed` | Phase 27 | Multi-GPU TP / PP / EP / NCCL | Deferred (`BLOCKED: hardware`) | **UNRUN** | **UNRUN** | Single-GPU scope only |

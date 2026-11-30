@@ -6,12 +6,26 @@
   "stages_covered": "patch_embed + 12L encoder + LN + 1000-class classifier",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "final_cosine": {
+      "raw_value": 0.9999993176795018,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "last_block_cosine": {
+      "raw_value": 0.9999979925201763,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
-    "last_block_cos": 1.0
+    "last_block_cos": 0.9999979925201763
   },
   "final_output_parity": {
-    "cosine_vs_ref": 0.999999,
-    "max_abs_diff_vs_ref": 0.007812,
+    "cosine_vs_ref": 0.9999993176795018,
+    "max_abs_diff_vs_ref": 0.0078125,
     "top1_match_ref": true
   },
   "audit_forward": {
@@ -55,6 +69,13 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
-  }
+    "notes": [],
+    "stage_call_counts": {
+      "vision_patch_embed": 1,
+      "vit_encoder_block": 12,
+      "output_stage": 1
+    }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }

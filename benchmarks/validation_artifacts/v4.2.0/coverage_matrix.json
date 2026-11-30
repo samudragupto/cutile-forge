@@ -1,4 +1,7 @@
 {
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff",
+  "audited_checkpoint_count": 18,
   "models": [
     {
       "id": "clip_vit_base_patch32",
@@ -8,10 +11,18 @@
       "stages_covered": "patch_embed + pre_LN + 12L QuickGELU + post_LN CLS + 512d visual_projection",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_projection_cosine": {
+          "raw_value": 0.9999987839467227,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        }
+      },
       "intermediate_parity": {},
       "final_output_parity": {
-        "cosine_vs_ref": 0.999999,
-        "max_abs_diff_vs_ref": 0.004395
+        "cosine_vs_ref": 0.9999987839467227,
+        "max_abs_diff_vs_ref": 0.00439453125
       },
       "audit_forward": {
         "architecture": "clip_vision",
@@ -54,8 +65,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "vision_patch_embed": 1,
+          "vit_encoder_block": 12,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "deepseek_moe_3b",
@@ -63,17 +81,74 @@
       "checkpoint": "estrogen/DeepSeekMoE-3B",
       "dtype_or_quant": "float16 (from bf16 safetensors)",
       "stages_covered": "embed + 1 dense + 11L MoE (64 experts top-6 + 2 shared) + cross_page_decode + lm_head",
+      "reference_kind": "composed_transformers (LlamaForCausalLM + DeepseekV2Moe, trust_remote_code=False)",
       "native_scope_note": "Built-in transformers DeepseekV2Config rejects kv_lora_rank=null when use_mla=false; reference constructed from transformers LlamaForCausalLM + DeepseekV2Moe with trust_remote_code=False.",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9998895916022903,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.9999999027700273,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999894109728732,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9998975683992413,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999992024058029,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000002,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.9999036204092007,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "block_0_cos": 1.0,
-        "block_mid_cos": 0.999989,
-        "final_norm_cos": 0.999898
+        "block_0_cos": 0.9999999027700273,
+        "block_mid_cos": 0.9999894109728732,
+        "final_norm_cos": 0.9998975683992413
       },
       "final_output_parity": {
-        "cosine_vs_ref": 0.999885,
-        "max_abs_diff_vs_ref": 0.160156,
+        "cosine_vs_ref": 0.9998895916022903,
+        "max_abs_diff_vs_ref": 0.16015625,
         "top1_match_ref": true
       },
       "cross_page_decode": {
@@ -83,14 +158,14 @@
           16,
           17
         ],
-        "cosine_vs_single_page": 0.999996,
+        "cosine_vs_single_page": 1.0000000000000002,
         "max_abs_diff_vs_single_page": 0.0,
-        "cosine_vs_uncached": 0.999994,
+        "cosine_vs_uncached": 0.9999992024058029,
         "max_abs_diff_vs_uncached": 0.015625,
         "cosine_vs_hf_cached_s15_s16_s17": [
-          0.999943,
-          0.999978,
-          0.999899
+          0.9999476209540913,
+          0.9999831976049222,
+          0.9999036204092007
         ],
         "cuda_sync_debug_error_clean": true
       },
@@ -139,7 +214,13 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 1,
+          "moe_block": 11,
+          "output_stage": 1
+        }
       },
       "audit_decode": {
         "architecture": "deepseek_moe",
@@ -184,8 +265,16 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 1,
+          "moe_block": 11,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "dit_xl_2_256",
@@ -193,16 +282,31 @@
       "checkpoint": "facebook/DiT-XL-2-256",
       "dtype_or_quant": "float16",
       "stages_covered": "native denoiser (patch + t/class AdaLN-Zero + 28L + unpatchify) + 10-step host DDIM CFG loop",
+      "execution_scope": "native_denoiser_only (host/PyTorch DDIMScheduler + CFG blend; VAE excluded)",
       "native_scope_note": "Denoiser transformer runs 100% natively in CuTile; CFG blend & DDIMScheduler step run in host/PyTorch; VAE excluded.",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "diffusion_single_step_cosine": {
+          "raw_value": 0.9999996485890856,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "diffusion_multistep_denoised_cosine": {
+          "raw_value": 0.999529689230177,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "single_step_cos": 0.999999,
-        "single_step_max_abs_diff": 0.003906
+        "single_step_cos": 0.9999996485890856,
+        "single_step_max_abs_diff": 0.00390625
       },
       "final_output_parity": {
-        "ddim_10step_denoised_cos": 0.999529,
-        "ddim_10step_max_abs_diff": 0.211914
+        "ddim_10step_denoised_cos": 0.999529689230177,
+        "ddim_10step_max_abs_diff": 0.2119140625
       },
       "audit_denoiser_step": {
         "architecture": "dit",
@@ -249,8 +353,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "diffusion_patch_embed": 1,
+          "diffusion_block": 28,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "gemma_2b_it",
@@ -260,14 +371,88 @@
       "stages_covered": "embed + 18L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999998478176233,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.9999997153638225,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999986284775549,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9999970905841903,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999997962878813,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000002,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.9999997004007531,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        },
+        "cuda_graph_token_matches": {
+          "raw_value": 96,
+          "comparator": "==",
+          "threshold": 96,
+          "passed": true
+        },
+        "cuda_graph_min_logits_cosine": {
+          "raw_value": 0.9999999999999998,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cuda_graph_fallback_count": {
+          "raw_value": 0,
+          "comparator": "==",
+          "threshold": 0,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "block_0_cos": 1.0,
-        "block_mid_cos": 0.999998,
-        "final_norm_cos": 0.999997
+        "block_0_cos": 0.9999997153638225,
+        "block_mid_cos": 0.9999986284775549,
+        "final_norm_cos": 0.9999970905841903
       },
       "final_output_parity": {
-        "cosine_vs_ref": 0.999986,
-        "max_abs_diff_vs_ref": 0.064453,
+        "cosine_vs_ref": 0.9999998478176233,
+        "max_abs_diff_vs_ref": 0.064453125,
         "top1_match_ref": true,
         "hf_top1": 3620,
         "cu_top1": 3620
@@ -279,26 +464,62 @@
           16,
           17
         ],
-        "cosine_vs_single_page": 0.999986,
+        "cosine_vs_single_page": 1.0000000000000002,
         "max_abs_diff_vs_single_page": 0.0,
-        "cosine_vs_uncached": 0.999986,
+        "cosine_vs_uncached": 0.9999997962878813,
         "max_abs_diff_vs_uncached": 0.09375,
         "cosine_vs_hf_cached_s15_s16_s17": [
-          0.999986,
-          0.999988,
-          0.999985
+          0.9999998488294249,
+          0.9999997004007531,
+          0.9999998163610486
         ],
         "top1_match_hf_s17": true,
         "cuda_sync_debug_error_clean": true
       },
       "cuda_graph": {
+        "id": "gemma_2b_it",
+        "checkpoint": "unsloth/gemma-2b-it",
+        "runtime_class": "NativeFP16DecoderRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
         "claimed": true,
         "graph_captured": true,
         "graph_replayed": true,
+        "captured_graph_buckets": [
+          256
+        ],
         "graph_fallback_count": 0,
         "replay_forbidden_aten": 0,
-        "graph_vs_eager_exact_tokens": 6,
-        "graph_vs_eager_total_tokens": 6
+        "total_token_matches": 96,
+        "total_token_steps": 96,
+        "token_parity": "96/96",
+        "global_min_logits_cosine_fp64": 0.9999999999999998,
+        "global_max_logits_abs_diff": 0.0,
+        "prompts": [
+          {
+            "prompt_name": "page_boundary_prefix_19",
+            "prompt_len": 19,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "multi_page_prefix_48",
+            "prompt_len": 48,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "bench_prefix_64",
+            "prompt_len": 64,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          }
+        ]
       },
       "audit_prefill": {
         "architecture": "gemma",
@@ -338,7 +559,12 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 18,
+          "output_stage": 1
+        }
       },
       "audit_decode": {
         "architecture": "gemma",
@@ -378,8 +604,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 18,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "llama_3_2_1b",
@@ -389,14 +622,88 @@
       "stages_covered": "embed + 16L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999944784073153,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.9999993955445872,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999956774819907,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9999956689756783,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999988392276561,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000007,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.999997012092974,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        },
+        "cuda_graph_token_matches": {
+          "raw_value": 96,
+          "comparator": "==",
+          "threshold": 96,
+          "passed": true
+        },
+        "cuda_graph_min_logits_cosine": {
+          "raw_value": 0.9999999999999998,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cuda_graph_fallback_count": {
+          "raw_value": 0,
+          "comparator": "==",
+          "threshold": 0,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "block_0_cos": 0.999999,
-        "block_mid_cos": 0.999996,
-        "final_norm_cos": 0.999996
+        "block_0_cos": 0.9999993955445872,
+        "block_mid_cos": 0.9999956774819907,
+        "final_norm_cos": 0.9999956689756783
       },
       "final_output_parity": {
-        "cosine_vs_ref": 0.999991,
-        "max_abs_diff_vs_ref": 0.019531,
+        "cosine_vs_ref": 0.9999944784073153,
+        "max_abs_diff_vs_ref": 0.01953125,
         "top1_match_ref": true,
         "hf_top1": 82,
         "cu_top1": 82
@@ -408,26 +715,62 @@
           16,
           17
         ],
-        "cosine_vs_single_page": 0.999995,
+        "cosine_vs_single_page": 1.0000000000000007,
         "max_abs_diff_vs_single_page": 0.0,
-        "cosine_vs_uncached": 0.999994,
-        "max_abs_diff_vs_uncached": 0.012207,
+        "cosine_vs_uncached": 0.9999988392276561,
+        "max_abs_diff_vs_uncached": 0.01220703125,
         "cosine_vs_hf_cached_s15_s16_s17": [
-          0.999995,
-          0.999993,
-          0.999992
+          0.9999982408450998,
+          0.9999981448091738,
+          0.999997012092974
         ],
         "top1_match_hf_s17": true,
         "cuda_sync_debug_error_clean": true
       },
       "cuda_graph": {
+        "id": "llama_3_2_1b",
+        "checkpoint": "unsloth/Llama-3.2-1B-Instruct",
+        "runtime_class": "NativeFP16DecoderRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
         "claimed": true,
         "graph_captured": true,
         "graph_replayed": true,
+        "captured_graph_buckets": [
+          256
+        ],
         "graph_fallback_count": 0,
         "replay_forbidden_aten": 0,
-        "graph_vs_eager_exact_tokens": 6,
-        "graph_vs_eager_total_tokens": 6
+        "total_token_matches": 96,
+        "total_token_steps": 96,
+        "token_parity": "96/96",
+        "global_min_logits_cosine_fp64": 0.9999999999999998,
+        "global_max_logits_abs_diff": 0.0,
+        "prompts": [
+          {
+            "prompt_name": "page_boundary_prefix_19",
+            "prompt_len": 19,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "multi_page_prefix_48",
+            "prompt_len": 48,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999999,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "bench_prefix_64",
+            "prompt_len": 64,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          }
+        ]
       },
       "audit_prefill": {
         "architecture": "llama3",
@@ -466,7 +809,12 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 16,
+          "output_stage": 1
+        }
       },
       "audit_decode": {
         "architecture": "llama3",
@@ -505,17 +853,50 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 16,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "llava_1_5_7b",
       "family": "multimodal",
       "checkpoint": "llava-hf/llava-1.5-7b-hf",
       "dtype_or_quant": "float16",
-      "stages_covered": "CLIP ViT-L/14 + 2L GELU MLP + 576 <image> scatter + 32L Llama-2 cached decode",
+      "stages_covered": "CLIP ViT-L/14 23L + 2L GELU MLP + 576 <image> scatter + 32L Llama-2 cached decode",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "multimodal_prefill_cosine": {
+          "raw_value": 0.9999996198467186,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "multimodal_cached_decode_cosine": {
+          "raw_value": 0.9999992558861037,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "image_conditioning_delta": {
+          "raw_value": 4.0634765625,
+          "comparator": ">",
+          "threshold": 0.1,
+          "passed": true
+        },
+        "vision_skipped_on_decode_stage_counts": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
         "vision_projected_shape": [
           1,
@@ -524,10 +905,23 @@
         ]
       },
       "final_output_parity": {
-        "prefill_cos": 0.999997,
-        "cached_decode_cos": 0.999997,
-        "image_conditioning_delta": 4.063477,
-        "vision_skipped_on_decode": true
+        "prefill_cos": 0.9999996198467186,
+        "cached_decode_cos": 0.9999992558861037,
+        "image_conditioning_delta": 4.0634765625,
+        "vision_skipped_on_decode": true,
+        "prefill_stage_counts": {
+          "vision_patch_embed": 1,
+          "vision_encoder_block": 23,
+          "multimodal_projector": 1,
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        },
+        "decode_stage_counts": {
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        }
       },
       "audit_prefill": {
         "architecture": "llava",
@@ -581,7 +975,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
+        "notes": [],
+        "stage_call_counts": {
+          "vision_patch_embed": 1,
+          "vision_encoder_block": 23,
+          "multimodal_projector": 1,
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        }
       },
       "audit_decode": {
         "architecture": "llava",
@@ -620,23 +1022,68 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "mistral_7b_gptq",
       "family": "decoder_only",
       "checkpoint": "/home/arrhat/models/mistral_7b_4bit",
       "dtype_or_quant": "gptq_int4",
-      "stages_covered": "embed + 32L (SWA dense) + paged_decode + lm_head",
+      "stages_covered": "embed + 32L (SWA dense) + paged_decode + lm_head + bucketed_cuda_graph",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "prefill_step15_cosine": {
+          "raw_value": 0.999999453785564,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "decode_step17_cosine": {
+          "raw_value": 0.999999489523377,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        },
+        "cuda_graph_token_matches": {
+          "raw_value": 96,
+          "comparator": "==",
+          "threshold": 96,
+          "passed": true
+        },
+        "cuda_graph_min_logits_cosine": {
+          "raw_value": 0.9999999999999996,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cuda_graph_fallback_count": {
+          "raw_value": 0,
+          "comparator": "==",
+          "threshold": 0,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "prefill_step15_cos": 1.0
+        "prefill_step15_cos": 0.999999453785564
       },
       "final_output_parity": {
-        "cosine_vs_ref": 1.0,
-        "max_abs_diff_vs_ref": 0.020264
+        "cosine_vs_ref": 0.999999489523377,
+        "max_abs_diff_vs_ref": 0.013671875
       },
       "cross_page_decode": {
         "page_size": 16,
@@ -648,10 +1095,61 @@
         "cuda_sync_debug_error_clean": true
       },
       "cuda_graph": {
+        "id": "mistral_7b_gptq",
+        "checkpoint": "/home/arrhat/models/mistral_7b_4bit",
+        "runtime_class": "NativeModelRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs workspace eager & layer-native eager",
         "claimed": true,
         "graph_captured": true,
         "graph_replayed": true,
-        "graph_fallback_count": 0
+        "captured_graph_buckets": [
+          256
+        ],
+        "graph_fallback_count": 0,
+        "replay_forbidden_aten": 0,
+        "total_token_matches": 96,
+        "total_token_steps": 96,
+        "token_parity": "96/96",
+        "layer_eager_token_parity": "96/96",
+        "global_min_logits_cosine_fp64": 0.9999999999999996,
+        "global_max_logits_abs_diff": 0.0,
+        "global_min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999996,
+        "global_max_logits_abs_diff_vs_layer_eager": 0.0,
+        "prompts": [
+          {
+            "prompt_name": "page_boundary_prefix_19",
+            "prompt_len": 19,
+            "steps": 32,
+            "exact_token_matches_vs_ws_eager": "32/32",
+            "exact_token_matches_vs_layer_eager": "32/32",
+            "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999996,
+            "max_logits_abs_diff_vs_ws_eager": 0.0,
+            "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999996,
+            "max_logits_abs_diff_vs_layer_eager": 0.0
+          },
+          {
+            "prompt_name": "multi_page_prefix_48",
+            "prompt_len": 48,
+            "steps": 32,
+            "exact_token_matches_vs_ws_eager": "32/32",
+            "exact_token_matches_vs_layer_eager": "32/32",
+            "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999997,
+            "max_logits_abs_diff_vs_ws_eager": 0.0,
+            "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999997,
+            "max_logits_abs_diff_vs_layer_eager": 0.0
+          },
+          {
+            "prompt_name": "bench_prefix_64",
+            "prompt_len": 64,
+            "steps": 32,
+            "exact_token_matches_vs_ws_eager": "32/32",
+            "exact_token_matches_vs_layer_eager": "32/32",
+            "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999997,
+            "max_logits_abs_diff_vs_ws_eager": 0.0,
+            "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999997,
+            "max_logits_abs_diff_vs_layer_eager": 0.0
+          }
+        ]
       },
       "audit_prefill": {
         "architecture": "mistral_7b_gptq_prefill",
@@ -741,7 +1239,9 @@
         "graph_replayed": false,
         "graph_replay_count": 0,
         "notes": []
-      }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "mixtral_8x7b_gptq",
@@ -751,12 +1251,32 @@
       "stages_covered": "embed + 32L (8-exp top-2 MoE) + paged_decode + lm_head",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "prefill_step15_cosine": {
+          "raw_value": 0.9999991032637019,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "decode_step17_cosine": {
+          "raw_value": 0.999999806111792,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "prefill_step15_cos": 0.999982
+        "prefill_step15_cos": 0.9999991032637019
       },
       "final_output_parity": {
-        "cosine_vs_ref": 0.999974,
-        "max_abs_diff_vs_ref": 0.142578
+        "cosine_vs_ref": 0.999999806111792,
+        "max_abs_diff_vs_ref": 0.046875
       },
       "cross_page_decode": {
         "page_size": 16,
@@ -860,7 +1380,9 @@
         "graph_replayed": false,
         "graph_replay_count": 0,
         "notes": []
-      }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "phi3_mini_4k",
@@ -870,13 +1392,87 @@
       "stages_covered": "embed + 32L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999999138420864,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.999999947426196,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999988498753973,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9999989691245796,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999999214174112,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000002,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.9999869209449304,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        },
+        "cuda_graph_token_matches": {
+          "raw_value": 96,
+          "comparator": "==",
+          "threshold": 96,
+          "passed": true
+        },
+        "cuda_graph_min_logits_cosine": {
+          "raw_value": 0.9999999999999998,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cuda_graph_fallback_count": {
+          "raw_value": 0,
+          "comparator": "==",
+          "threshold": 0,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "block_0_cos": 1.0,
-        "block_mid_cos": 0.999999,
-        "final_norm_cos": 0.999999
+        "block_0_cos": 0.999999947426196,
+        "block_mid_cos": 0.9999988498753973,
+        "final_norm_cos": 0.9999989691245796
       },
       "final_output_parity": {
-        "cosine_vs_ref": 0.999997,
+        "cosine_vs_ref": 0.9999999138420864,
         "max_abs_diff_vs_ref": 0.03125,
         "top1_match_ref": true,
         "hf_top1": 297,
@@ -889,26 +1485,62 @@
           16,
           17
         ],
-        "cosine_vs_single_page": 0.999997,
+        "cosine_vs_single_page": 1.0000000000000002,
         "max_abs_diff_vs_single_page": 0.0,
-        "cosine_vs_uncached": 0.999997,
+        "cosine_vs_uncached": 0.9999999214174112,
         "max_abs_diff_vs_uncached": 0.03125,
         "cosine_vs_hf_cached_s15_s16_s17": [
-          0.999985,
-          0.999987,
-          0.999997
+          0.9999869209449304,
+          0.9999898979850321,
+          0.9999996809138556
         ],
         "top1_match_hf_s17": true,
         "cuda_sync_debug_error_clean": true
       },
       "cuda_graph": {
+        "id": "phi3_mini_4k",
+        "checkpoint": "microsoft/Phi-3-mini-4k-instruct",
+        "runtime_class": "NativeFP16DecoderRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
         "claimed": true,
         "graph_captured": true,
         "graph_replayed": true,
+        "captured_graph_buckets": [
+          256
+        ],
         "graph_fallback_count": 0,
         "replay_forbidden_aten": 0,
-        "graph_vs_eager_exact_tokens": 6,
-        "graph_vs_eager_total_tokens": 6
+        "total_token_matches": 96,
+        "total_token_steps": 96,
+        "token_parity": "96/96",
+        "global_min_logits_cosine_fp64": 0.9999999999999998,
+        "global_max_logits_abs_diff": 0.0,
+        "prompts": [
+          {
+            "prompt_name": "page_boundary_prefix_19",
+            "prompt_len": 19,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "multi_page_prefix_48",
+            "prompt_len": 48,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "bench_prefix_64",
+            "prompt_len": 64,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          }
+        ]
       },
       "audit_prefill": {
         "architecture": "phi3",
@@ -947,7 +1579,12 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        }
       },
       "audit_decode": {
         "architecture": "phi3",
@@ -986,8 +1623,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "phi_1_5",
@@ -997,14 +1641,70 @@
       "stages_covered": "embed + 24L (dense) + cross_page_decode + lm_head",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999966336589717,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.9999996899704029,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999985554254116,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9999963119244485,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.999999315018946,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000002,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.9999979133643516,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "block_0_cos": 1.0,
-        "block_mid_cos": 0.999999,
-        "final_norm_cos": 0.999996
+        "block_0_cos": 0.9999996899704029,
+        "block_mid_cos": 0.9999985554254116,
+        "final_norm_cos": 0.9999963119244485
       },
       "final_output_parity": {
-        "cosine_vs_ref": 0.999994,
-        "max_abs_diff_vs_ref": 0.019531,
+        "cosine_vs_ref": 0.9999966336589717,
+        "max_abs_diff_vs_ref": 0.01953125,
         "top1_match_ref": true,
         "hf_top1": 198,
         "cu_top1": 198
@@ -1016,14 +1716,14 @@
           16,
           17
         ],
-        "cosine_vs_single_page": 0.999995,
+        "cosine_vs_single_page": 1.0000000000000002,
         "max_abs_diff_vs_single_page": 0.0,
-        "cosine_vs_uncached": 0.999995,
-        "max_abs_diff_vs_uncached": 0.009766,
+        "cosine_vs_uncached": 0.999999315018946,
+        "max_abs_diff_vs_uncached": 0.009765625,
         "cosine_vs_hf_cached_s15_s16_s17": [
-          0.999992,
-          0.999998,
-          0.999995
+          0.9999993193357808,
+          0.9999991142844353,
+          0.9999979133643516
         ],
         "top1_match_hf_s17": true,
         "cuda_sync_debug_error_clean": true
@@ -1068,7 +1768,12 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 24,
+          "output_stage": 1
+        }
       },
       "audit_decode": {
         "architecture": "phi",
@@ -1107,8 +1812,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 24,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "pixart_sigma_xl_2_256",
@@ -1116,16 +1828,31 @@
       "checkpoint": "PixArt-alpha/PixArt-Sigma-XL-2-256x256",
       "dtype_or_quant": "float16",
       "stages_covered": "native denoiser (patch + AdaLN-Single + cap_proj + 28L self/cross-attn + unpatchify) + 10-step host DDIM CFG",
+      "execution_scope": "native_denoiser_only (host/PyTorch DDIMScheduler + CFG blend; T5/VAE excluded)",
       "native_scope_note": "PixArt denoiser runs 100% natively in CuTile; CFG blend & DDIMScheduler step run in host/PyTorch; T5/VAE excluded.",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "diffusion_single_step_cosine": {
+          "raw_value": 0.9999989968398797,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "diffusion_multistep_denoised_cosine": {
+          "raw_value": 0.9986915220809639,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "single_step_cos": 0.999998,
-        "single_step_max_abs_diff": 0.010254
+        "single_step_cos": 0.9999989968398797,
+        "single_step_max_abs_diff": 0.01025390625
       },
       "final_output_parity": {
-        "ddim_10step_denoised_cos": 0.998691,
-        "ddim_10step_max_abs_diff": 0.717102
+        "ddim_10step_denoised_cos": 0.9986915220809639,
+        "ddim_10step_max_abs_diff": 0.71710205078125
       },
       "audit_denoiser_step": {
         "architecture": "pixart",
@@ -1171,8 +1898,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "diffusion_patch_embed": 1,
+          "diffusion_block": 28,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "qwen1_5_moe_a2_7b_gptq",
@@ -1180,14 +1914,47 @@
       "checkpoint": "Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4",
       "dtype_or_quant": "gptq_int4",
       "stages_covered": "embed + 24L (60 experts top-4 + shared_expert_gate) + cross_page_decode + lm_head",
+      "reference_kind": "dequantized_cpu_bf16_transformers (Qwen2MoeForCausalLM)",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine_vs_transformers_cpu_bf16": {
+          "raw_value": 0.9993738739545455,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "final_cosine_vs_dequant_pt": {
+          "raw_value": 0.9999990671332869,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999988192384851,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_max_abs_diff": {
+          "raw_value": 0.0244140625,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "block_0_cos": 0.999941
+        "block_0_cos": 0.9999405350257314
       },
       "final_output_parity": {
-        "cosine_vs_ref": 0.999367,
-        "cosine_vs_dequant_pt": 0.999993,
+        "cosine_vs_ref": 0.9993738739545455,
+        "cosine_vs_dequant_pt": 0.9999990671332869,
         "ref_source": "transformers_Qwen2MoeForCausalLM_cpu_bf16"
       },
       "cross_page_decode": {
@@ -1197,8 +1964,8 @@
           16,
           17
         ],
-        "cosine_vs_uncached": 0.999993,
-        "max_abs_diff": 0.024414,
+        "cosine_vs_uncached": 0.9999988192384851,
+        "max_abs_diff": 0.0244140625,
         "cuda_sync_debug_error_clean": true
       },
       "cuda_graph": {
@@ -1250,7 +2017,12 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "moe_block": 24,
+          "output_stage": 1
+        }
       },
       "audit_decode": {
         "architecture": "qwen2_moe",
@@ -1300,8 +2072,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "moe_block": 24,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "qwen2_5_0_5b",
@@ -1311,14 +2090,88 @@
       "stages_covered": "embed + 24L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999983521308258,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.9999997791308471,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999983210432029,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9999988037789506,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999974500489464,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000002,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.999995549202081,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        },
+        "cuda_graph_token_matches": {
+          "raw_value": 96,
+          "comparator": "==",
+          "threshold": 96,
+          "passed": true
+        },
+        "cuda_graph_min_logits_cosine": {
+          "raw_value": 0.9999999999999998,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cuda_graph_fallback_count": {
+          "raw_value": 0,
+          "comparator": "==",
+          "threshold": 0,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "block_0_cos": 1.0,
-        "block_mid_cos": 0.999998,
-        "final_norm_cos": 0.999999
+        "block_0_cos": 0.9999997791308471,
+        "block_mid_cos": 0.9999983210432029,
+        "final_norm_cos": 0.9999988037789506
       },
       "final_output_parity": {
-        "cosine_vs_ref": 0.999995,
-        "max_abs_diff_vs_ref": 0.025391,
+        "cosine_vs_ref": 0.9999983521308258,
+        "max_abs_diff_vs_ref": 0.025390625,
         "top1_match_ref": true,
         "hf_top1": 62,
         "cu_top1": 62
@@ -1330,26 +2183,62 @@
           16,
           17
         ],
-        "cosine_vs_single_page": 0.999996,
+        "cosine_vs_single_page": 1.0000000000000002,
         "max_abs_diff_vs_single_page": 0.0,
-        "cosine_vs_uncached": 0.999994,
-        "max_abs_diff_vs_uncached": 0.034668,
+        "cosine_vs_uncached": 0.9999974500489464,
+        "max_abs_diff_vs_uncached": 0.03466796875,
         "cosine_vs_hf_cached_s15_s16_s17": [
-          0.999984,
-          0.999987,
-          0.999996
+          0.9999976448942944,
+          0.999995549202081,
+          0.9999985420424391
         ],
         "top1_match_hf_s17": true,
         "cuda_sync_debug_error_clean": true
       },
       "cuda_graph": {
+        "id": "qwen2_5_0_5b",
+        "checkpoint": "Qwen/Qwen2.5-0.5B",
+        "runtime_class": "NativeFP16DecoderRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
         "claimed": true,
         "graph_captured": true,
         "graph_replayed": true,
+        "captured_graph_buckets": [
+          256
+        ],
         "graph_fallback_count": 0,
         "replay_forbidden_aten": 0,
-        "graph_vs_eager_exact_tokens": 6,
-        "graph_vs_eager_total_tokens": 6
+        "total_token_matches": 96,
+        "total_token_steps": 96,
+        "token_parity": "96/96",
+        "global_min_logits_cosine_fp64": 0.9999999999999998,
+        "global_max_logits_abs_diff": 0.0,
+        "prompts": [
+          {
+            "prompt_name": "page_boundary_prefix_19",
+            "prompt_len": 19,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999999,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "multi_page_prefix_48",
+            "prompt_len": 48,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "bench_prefix_64",
+            "prompt_len": 64,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 1.0,
+            "max_logits_abs_diff": 0.0
+          }
+        ]
       },
       "audit_prefill": {
         "architecture": "qwen2",
@@ -1389,7 +2278,12 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 24,
+          "output_stage": 1
+        }
       },
       "audit_decode": {
         "architecture": "qwen2",
@@ -1429,8 +2323,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 24,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "siglip_base_patch16_224",
@@ -1440,12 +2341,26 @@
       "stages_covered": "patch_embed + 12L encoder + post_LN + MAP attention pooling head",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "encoder_last_hidden_cosine": {
+          "raw_value": 0.9999708474870785,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_pooler_cosine": {
+          "raw_value": 0.9999993990448578,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "encoder_last_hidden_cos": 0.999967
+        "encoder_last_hidden_cos": 0.9999708474870785
       },
       "final_output_parity": {
-        "cosine_vs_ref": 0.999999,
-        "max_abs_diff_vs_ref": 0.00293
+        "cosine_vs_ref": 0.9999993990448578,
+        "max_abs_diff_vs_ref": 0.0029296875
       },
       "audit_forward": {
         "architecture": "siglip_vision",
@@ -1488,8 +2403,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "vision_patch_embed": 1,
+          "vit_encoder_block": 12,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "smolvlm_256m",
@@ -1499,6 +2421,32 @@
       "stages_covered": "SigLIP 12L + pixel_shuffle(4) linear + 64 <image> scatter + 30L Llama-3 cached text decode",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "multimodal_prefill_cosine": {
+          "raw_value": 0.9999944949081916,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "multimodal_cached_decode_cosine": {
+          "raw_value": 0.9999995062816732,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "image_conditioning_delta": {
+          "raw_value": 6.00390625,
+          "comparator": ">",
+          "threshold": 0.1,
+          "passed": true
+        },
+        "vision_skipped_on_decode_stage_counts": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
         "vision_projected_shape": [
           1,
@@ -1507,10 +2455,24 @@
         ]
       },
       "final_output_parity": {
-        "prefill_cos": 0.999991,
-        "cached_decode_cos": 0.999996,
-        "image_conditioning_delta": 6.003906,
-        "vision_skipped_on_decode": true
+        "prefill_cos": 0.9999944949081916,
+        "cached_decode_cos": 0.9999995062816732,
+        "image_conditioning_delta": 6.00390625,
+        "vision_skipped_on_decode": true,
+        "prefill_stage_counts": {
+          "vision_patch_embed": 1,
+          "vision_encoder_block": 12,
+          "vision_post_layernorm": 1,
+          "multimodal_projector": 1,
+          "text_embedding": 1,
+          "decoder_block": 30,
+          "output_stage": 1
+        },
+        "decode_stage_counts": {
+          "text_embedding": 1,
+          "decoder_block": 30,
+          "output_stage": 1
+        }
       },
       "audit_prefill": {
         "architecture": "idefics3",
@@ -1565,7 +2527,16 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
+        "notes": [],
+        "stage_call_counts": {
+          "vision_patch_embed": 1,
+          "vision_encoder_block": 12,
+          "vision_post_layernorm": 1,
+          "multimodal_projector": 1,
+          "text_embedding": 1,
+          "decoder_block": 30,
+          "output_stage": 1
+        }
       },
       "audit_decode": {
         "architecture": "idefics3",
@@ -1604,8 +2575,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 30,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "speech2text_small_seq2seq",
@@ -1615,9 +2593,34 @@
       "stages_covered": "conv_stem + 12L enc + 6L causal/cross_attn dec + 18-step greedy gen",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "audio_encoder_cosine_min": {
+          "raw_value": 0.9999591043039093,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "audio_decoder_logits_cosine_min": {
+          "raw_value": 0.9999994185901198,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "audio_greedy_token_match_min_ratio": {
+          "raw_value": 1.0,
+          "comparator": ">=",
+          "threshold": 0.9,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "encoder_hidden_cos": 0.999959,
-        "decoder_prefill_logits_cos": 0.999998
+        "encoder_hidden_cos": 0.9999591043039093,
+        "encoder_per_frame_cos_mean_fp64": 0.9999633076563995,
+        "encoder_per_frame_cos_min_fp64": 0.9998504232260508,
+        "encoder_max_abs_diff": 0.011627197265625,
+        "encoder_numel": 8192,
+        "decoder_prefill_logits_cos": 0.9999994185901198,
+        "decoder_prefill_logits_max_abs_diff": 0.02734375
       },
       "final_output_parity": {
         "greedy_token_match": "19/19",
@@ -1682,7 +2685,9 @@
         "graph_replayed": false,
         "graph_replay_count": 0,
         "notes": []
-      }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "vit_base_patch16_224",
@@ -1692,12 +2697,26 @@
       "stages_covered": "patch_embed + 12L encoder + LN + 1000-class classifier",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999993176795018,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "last_block_cosine": {
+          "raw_value": 0.9999979925201763,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "last_block_cos": 1.0
+        "last_block_cos": 0.9999979925201763
       },
       "final_output_parity": {
-        "cosine_vs_ref": 0.999999,
-        "max_abs_diff_vs_ref": 0.007812,
+        "cosine_vs_ref": 0.9999993176795018,
+        "max_abs_diff_vs_ref": 0.0078125,
         "top1_match_ref": true
       },
       "audit_forward": {
@@ -1741,8 +2760,15 @@
         "graph_captured": false,
         "graph_replayed": false,
         "graph_replay_count": 0,
-        "notes": []
-      }
+        "notes": [],
+        "stage_call_counts": {
+          "vision_patch_embed": 1,
+          "vit_encoder_block": 12,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     },
     {
       "id": "whisper_tiny_seq2seq",
@@ -1752,9 +2778,34 @@
       "stages_covered": "conv_stem + 4L enc + 4L causal/cross_attn dec + 18-step greedy gen",
       "native_dispatch_verdict": "PASS",
       "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "audio_encoder_cosine_min": {
+          "raw_value": 0.999995544966713,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "audio_decoder_logits_cosine_min": {
+          "raw_value": 0.9999876048208934,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "audio_greedy_token_match_min_ratio": {
+          "raw_value": 1.0,
+          "comparator": ">=",
+          "threshold": 0.9,
+          "passed": true
+        }
+      },
       "intermediate_parity": {
-        "encoder_hidden_cos": 1.000025,
-        "decoder_prefill_logits_cos": 0.999984
+        "encoder_hidden_cos": 0.999995544966713,
+        "encoder_per_frame_cos_mean_fp64": 0.9999933592953615,
+        "encoder_per_frame_cos_min_fp64": 0.9996267668499974,
+        "encoder_max_abs_diff": 0.3046875,
+        "encoder_numel": 576000,
+        "decoder_prefill_logits_cos": 0.9999876048208934,
+        "decoder_prefill_logits_max_abs_diff": 0.015625
       },
       "final_output_parity": {
         "greedy_token_match": "19/19",
@@ -1814,7 +2865,9 @@
         "graph_replayed": false,
         "graph_replay_count": 0,
         "notes": []
-      }
+      },
+      "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+      "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
     }
   ]
 }

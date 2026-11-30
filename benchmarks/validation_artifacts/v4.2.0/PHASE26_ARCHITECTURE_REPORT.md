@@ -1,90 +1,125 @@
-# Phase 26 Architecture & Universal Native Execution Report (`v4.2.0-candidate`)
+# Phase 26 Audited Architecture Qualification & Verification Report (`v4.2.0`)
 
-**Campaign Target:** Phase 26 — Systematic Native Execution Across All Architecture Families (`v4.2.0-candidate`)  
-**Branch / Source Revision:** `phase26-v4.2.0` (`76cf7a0`, `cutile_forge` tree `790a65d`, branched from `v4.1.0` `3479f3d`)  
-**Package Version:** Remains `"4.1.0"` (`pyproject.toml`, `cutile_forge/__init__.py`) pending STOP 26 approval  
+**Release Tag:** `v4.2.0` (Phase 26 — Audited Native Execution Across 18 Real Checkpoints in 6 Architecture Families)  
+**Source Provenance:**  
+- **Qualified Candidate SHA (`HEAD` at full test execution):** `8a111dc5c5c2f326b7af5027211019f893be6562` (`cutile_forge/` tree `111aa0536330d9703966c8f4de45d3bc0350dcff`)  
+- **Lineage Ancestor:** Verified `v4.1.0` release `3479f3d69bd7c09f1681ef0c66ce11980ee93dbc` ([`PHASE25_QUALIFICATION_REPORT.md`](../v4.1.0/PHASE25_QUALIFICATION_REPORT.md), [`v4.1.0 sha_provenance_map.md`](../v4.1.0/phase25_qual/sha_provenance_map.md))  
+- **Release Bump Scope:** Final `v4.2.0` commit changes only `__version__ = "4.2.0"` inside `cutile_forge/` (`pyproject.toml`, `cutile_forge/__init__.py`, `tests/test_v100_fx_compiler.py`, and release documentation/artifacts).  
 **Hardware / Software:** Single NVIDIA GeForce RTX 5090 (`sm_120`, 31.35 GB VRAM), `CUDA 13.2`, `torch 2.15+cu132`, `cuda-tile 1.8.1`, `transformers 5.23.0` (`trust_remote_code=False`, `local_files_only=True`)
 
 ---
 
 ## 1. Executive Summary & Separation of Claims
 
-All metrics below trace directly to verified artifacts in `benchmarks/validation_artifacts/v4.2.0/` and keep **Native Dispatch Coverage**, **Numerical Parity**, **Frozen `v4.0.0` Performance Gates**, and **Unchanged Strict `regress --tier full`** strictly separate:
+All metrics below come directly from verified artifacts on `8a111dc5c5c2f326b7af5027211019f893be6562` ([`sha_provenance_map.md`](sha_provenance_map.md)) and keep **Audited Real-Checkpoint Scope**, **Native Dispatch**, **Unclamped FP64 Numerical Parity**, **Multi-Prefix CUDA Graph Parity**, **15/15 Reconciled `v4.0.0` Frozen Gates**, and **Unchanged Strict `regress --tier full`** strictly separate:
 
-1. **Universal Native Execution (`18/18` Native Dispatch `PASS`):** All 18 real checkpoints across all 6 required architecture families execute natively through CuTile kernels with **`0` forbidden ATen compute ops**, **`0` fallbacks**, and **`0` metadata activation violations** ([`coverage_matrix.json`](coverage_matrix.json), `dispatch_traces/*.json`).
-2. **Real-Checkpoint Numerical Parity (`18/18` Numerical Parity `PASS`):** Every checkpoint clears all frozen Phase 26 intermediate, final-output, cross-page cached decode (`page_size=16`, `diff_sp=0.0` vs single-page cache across all 5 HF decoders + `DeepSeekMoE-3B`), CUDA Graph replay (`6/6` exact tokens on Llama-3.2, Qwen2.5, Gemma, Phi-3), Audio Seq2Seq greedy generation (`19/19` tokens), Multimodal decode vision-skip (`vision_skipped_on_decode=True`), and Diffusion 1-step & 10-step DDIM CFG parity gates in [`phase26_frozen_budgets.json`](phase26_frozen_budgets.json).
-3. **`v4.0.0` Non-Serving Performance Non-Regression (`13/13` `PASS` on `76cf7a0`):** Verified in [`perf_spotcheck.json`](perf_spotcheck.json) (`Mistral-7B` `53.839 ms` prefill / `251.69 tok/s` `C=1` / `918.39` `C=4` / `3,358.38` `C=16` / `8,616.6 MB` VRAM, `Qwen2.5-0.5B` `4.141 ms` / `829.29 tok/s`, `Mixtral-8x7B` `137.69 tok/s` / `0` routing host syncs, `32L 32K FP8` `3.8244 ms/step`, `2,056.0 B/tok`), plus `Llama-3.2-1B-Instruct` CUDA Graph decode (`519.36 tok/s`, `7.537 ms` prefill, `0` fallbacks).
-4. **Test, Lint & Unchanged Regression Suites:**
-   - Full GPU suite on `76cf7a0`: **`344 passed`** (`0 failed, 0 skipped`, `77.52 s`).
-   - Full CPU suite on `76cf7a0`: **`234 passed, 110 skipped`** CUDA-only tests (`0 failed`, `14.79 s`).
-   - `ruff check`, `black --check` (`161` files), and `mypy --ignore-missing-imports` (`98` source files): **all clean**.
-   - Unchanged `cutile-forge regress --tier full` ([`regress_full/regress_full.md`](regress_full/regress_full.md), recorded on `a5f1ac3` prior to 5-line audio `registry.py` lookup fix and formatting): **`3 PASS / 5 FAIL`** (`0` regressions vs `v4.0.0`/`v4.1.0`: `Mistral-7B` `PASS 5/5`, `LLaVA-1.5` `PASS`, `DiT-XL/2` `PASS`; `Qwen2.5-0.5B` `4/5`, `Mixtral-8x7B` `3/5`, `Llama-2-70B` `4/5`, `SigLIP` `0.125`, `Whisper` `0.3135`).
-5. **Phase 27 Hardware Block:** Multi-GPU distributed execution remains **`BLOCKED: hardware`** (single-GPU campaign scope).
-
----
-
-## 2. Source & Verification Provenance
-
-| Verification Artifact / Run | Scope / Condition | Tested Source State | Outcome |
-|---|---|---|---|
-| `tests/test_phase26_repros.py` (pre-fix baseline) | 6 failing repros | `a5f1ac3` | `6 failed` (`phase26_repros_before_fix.txt`) |
-| `tests/test_phase26_repros.py` (post-fix) | 6 fixed repros | `76cf7a0` (re-verified in full suites) | `6 passed` |
-| `tests/test_phase26_contracts_and_families.py` + `test_track_c_compatibility.py` | 22 contract/family/registry checks | `76cf7a0` | `22 passed` |
-| Full CPU pytest (`tests/ benchmarks/correctness/`) | Complete offline/CPU test coverage | `76cf7a0` (`cutile_forge` `790a65d`) | **`234 passed, 110 skipped`** |
-| Full GPU pytest (`tests/ benchmarks/correctness/`) | Complete RTX 5090 test coverage | `76cf7a0` (`cutile_forge` `790a65d`) | **`344 passed`** (`0 failed`) |
-| `ruff check`, `black --check`, `mypy` | Style + static typing | `76cf7a0` | Clean (`161` files / `98` sources) |
-| `eval_phase26_perf_spotcheck.py` ([`perf_spotcheck.json`](perf_spotcheck.json)) | 13 non-serving `v4.0.0` targets + Llama-3.2 | `76cf7a0` (`cutile_forge` `790a65d`) | **`13/13 PASS`** |
-| `eval_phase26_qual.py` ([`coverage_matrix.json`](coverage_matrix.json)) | 18 checkpoints across 6 families (`audio_seq2seq` re-run on `76cf7a0`; other 16 run on identical pre-format runtime logic) | Pre-format `HEAD` / `76cf7a0` (`audio_seq2seq`) | **`18/18 PASS / PASS`** |
-| `cutile-forge regress --tier full` ([`regress_full/`](regress_full/)) | Unchanged 8-model strict regression | Pre-format `HEAD` (`a5f1ac3` + edits; unchanged kernel math vs `76cf7a0`) | **`3 PASS / 5 FAIL`** (`0` regressions) |
+1. **Scoped Claim (`18` Named Checkpoints Across `6` Architecture Families):** Phase 26 establishes native CuTile dispatch and numerical parity for **18 audited real-checkpoint cases across six architecture families** (`6` dense decoders, `3` MoE models, `3` vision encoders/projectors, `2` audio encoder-decoders, `2` multimodal VLMs, `2` diffusion denoisers), **not** universal support for arbitrary unseen checkpoints or unsupported features (e.g., DeepSeek MLA, Gemma 2/3 soft-capping, `trust_remote_code=True`).
+2. **Native Dispatch (`18/18 PASS`):** Every audited checkpoint executes natively through CuTile kernels with **`0` forbidden ATen compute ops**, **`0` fallbacks**, and **`0` metadata activation violations** ([`coverage_matrix.json`](coverage_matrix.json), `dispatch_traces/*.json`).
+3. **Unclamped FP64 Cosine & Frozen Phase 26 Gates (`18/18 PASS`):** All cosine values are computed via `compute_cosine_fp64` (`cutile_forge/models/contracts.py`) using `torch.float64` dot products and L2 norms without clamping (`test_fp64_cosine_metric_sanity_unclamped` reproduces the historical `(1, 1500, 384)` FP32 `> 1.0004` overflow and verifies `<= 1.0` in FP64 without clamping). On `openai/whisper-tiny`, encoder flat FP64 cosine is **`0.999995544966713`** (per-frame `dim=-1` mean `0.999993359295`, min `0.999626766850`, decoder prefill logits `0.999987604821`), evaluated against frozen thresholds in [`phase26_frozen_budgets.json`](phase26_frozen_budgets.json) (frozen at `a5f1ac3`), while unconstrained **`19/19`** greedy token matching is evaluated separately.
+4. **Direct Path Evidence (Stage Counters, CUDA Graph `96/96`, & Explicit Reference/Denoiser Labels):**
+   - **SmolVLM-256M & LLaVA-1.5-7B (`stage_call_counts`):** Explicit stage counters inside `UnifiedModelExecutor` prove vision embed + vision blocks (`12` / `23`) + projector (`1`) run on multimodal prefill and **`0`** vision/projector stage calls occur during cached text decode (`pixel_values=None`).
+   - **5-Model Multi-Prefix CUDA Graph vs. Eager Parity ([`cuda_graph_vs_eager_parity.md`](cuda_graph_vs_eager_parity.md)):** All 5 CUDA-Graph-claimed decoders (`gemma_2b_it`, `llama_3_2_1b`, `mistral_7b_gptq`, `phi3_mini_4k`, `qwen2_5_0_5b`) pass **`96/96`** exact emitted tokens across 3 shared prefixes (`len=19, 48, 64` × `32` steps) with **`0`** fallbacks, **`0`** replay forbidden ATen ops, `global_min_logits_cosine_fp64 >= 0.9999999999999996`, and `global_max_logits_abs_diff = 0.0`.
+   - **Reference & Diffusion Boundaries:** `deepseek_moe_3b` is evaluated against a composed built-in Transformers reference (`LlamaForCausalLM + DeepseekV2Moe`, `trust_remote_code=False`), `qwen1_5_moe_a2_7b_gptq` against a CPU BF16 `Qwen2MoeForCausalLM` reference, and `dit_xl_2_256` / `pixart_sigma_xl_2_256` claim **native denoiser execution** only (`DDIMScheduler` and CFG execute on host/PyTorch; VAE/T5 excluded).
+5. **Reconciled `15/15` Frozen `v4.0.0` Gates (`reconciled_15_frozen_gates.md`):** All **13** non-serving gates (`perf_spotcheck.json`) plus both **HTTP non-streaming `C=64`** gates across 3 boots × 3 passes (`phase26_serving/manifest.json`: **`2,930.15 tok/s >= 2,610.0`** and **`88.79% >= 88.0%`** of `3,300.04 tok/s` in-proc; request isolation `4/4` & `16/16`; disconnect cleanup `inflight=0, kv_slots=0, disconnects_delta=1`) pass on `8a111dc`.
+6. **Full Suites & Unchanged 8-Model Regression on `8a111dc`:**
+   - Full GPU pytest (`tests/ benchmarks/correctness/`): **`346 passed`** (`0 failed, 0 skipped`, `77.19 s`, [`pytest_gpu_full.txt`](pytest_gpu_full.txt)).
+   - Full CPU pytest (`tests/ benchmarks/correctness/`): **`236 passed, 110 skipped`** (`0 failed`, `15.60 s`, [`pytest_cpu_full.txt`](pytest_cpu_full.txt)).
+   - `ruff check`, `black --check` (`227` files), `mypy` (`98` sources): all clean.
+   - Unchanged `cutile-forge regress --tier full` ([`regress_full/regress_full.json`](regress_full/regress_full.json)): **`3 PASS / 5 FAIL`** (`Mistral-7B`, `LLaVA-1.5`, `DiT-XL/2` `PASS`; zero new regressions vs `v4.0.0`/`v4.1.0`).
+   - Phase 27 distributed multi-GPU execution remains **`BLOCKED: hardware`**.
 
 ---
 
-## 3. Universal 18-Checkpoint Qualification Matrix (Separate Native & Parity Columns)
+## 2. Source & Verification Provenance Map (`8a111dc`)
 
-| ID | Family | Checkpoint | Dtype / Quant | Execution Mode | Native Dispatch | Numerical Parity | Intermediate & Cross-Page / Sequence Detail | Final Output Parity |
-|---|---|---|---|---|---|---|---|---|
-| `llama_3_2_1b` | `decoder_only` | `unsloth/Llama-3.2-1B-Instruct` | `float16` | Eager + CUDA Graph | **PASS** (`0` forbidden, `6/6` graph) | **PASS** | `b0=0.999999, mid=0.999996, fn=0.999996`; `cos_sp=0.999995, diff_sp=0.0` | `cos=0.999991`, `max_abs=0.019531`, `top1=True` |
-| `mistral_7b_gptq` | `decoder_only` | `/home/arrhat/models/mistral_7b_4bit` | `gptq_int4` | CUDA Graph (`NativeModelRuntime`) | **PASS** (`0` forbidden, `0` fallbacks) | **PASS** | `prefill_s15_cos=1.0`, `sync_clean=True` | `cos=1.0`, `max_abs=0.020264` |
-| `qwen2_5_0_5b` | `decoder_only` | `Qwen/Qwen2.5-0.5B` | `float16` | Eager + CUDA Graph | **PASS** (`0` forbidden, `6/6` graph) | **PASS** | `b0=1.0, mid=0.999998, fn=0.999999`; `cos_sp=0.999996, diff_sp=0.0` | `cos=0.999995`, `max_abs=0.025391`, `top1=True` |
-| `gemma_2b_it` | `decoder_only` | `unsloth/gemma-2b-it` | `float16` | Eager + CUDA Graph | **PASS** (`0` forbidden, `6/6` graph) | **PASS** | `b0=1.0, mid=0.999998, fn=0.999997`; `cos_sp=0.999986, diff_sp=0.0` | `cos=0.999986`, `max_abs=0.064453`, `top1=True` |
-| `phi3_mini_4k` | `decoder_only` | `microsoft/Phi-3-mini-4k-instruct` | `float16` | Eager + CUDA Graph | **PASS** (`0` forbidden, `6/6` graph) | **PASS** | `b0=1.0, mid=0.999999, fn=0.999999`; `cos_sp=0.999997, diff_sp=0.0` (`d=96`) | `cos=0.999997`, `max_abs=0.03125`, `top1=True` |
-| `phi_1_5` | `decoder_only` | `microsoft/phi-1_5` | `float16` | Eager native (`parallel_residual`) | **PASS** (`0` forbidden) | **PASS** | `b0=1.0, mid=0.999999, fn=0.999996`; `cos_sp=0.999995, diff_sp=0.0` (`rot=32`) | `cos=0.999994`, `max_abs=0.019531`, `top1=True` |
-| `mixtral_8x7b_gptq` | `moe` | `/var/tmp/arrhat_models/mixtral_8x7b_4bit` | `gptq_int4` | Eager native GPTQ | **PASS** (`0` forbidden, `0` syncs) | **PASS** | `prefill_s15_cos=0.999982`, `sync_clean=True` (prefill & decode) | `cos=0.999974`, `max_abs=0.142578` |
-| `deepseek_moe_3b` | `moe` | `estrogen/DeepSeekMoE-3B` | `float16` | Eager native (`use_mla=False`) | **PASS** (`0` forbidden, `0` syncs) | **PASS** | `b0=1.0, mid=0.999989, fn=0.999898`; `cos_sp=0.999996, diff_sp=0.0` | `cos=0.999885`, `max_abs=0.160156`, `top1=True` |
-| `qwen1_5_moe_a2_7b_gptq` | `moe` | `Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4` | `gptq_int4` | Eager native GPTQ | **PASS** (`0` forbidden, `0` syncs) | **PASS** | `b0=0.999941`, `cos_cp=0.999993`, `cos_pt=0.999993` | `cos=0.999367` (vs CPU `Qwen2MoeForCausalLM` bf16) |
-| `vit_base_patch16_224` | `vision` | `google/vit-base-patch16-224` | `float16` | Eager native | **PASS** (`0` forbidden) | **PASS** | `last_block_cos=1.0` | `cos=0.999999`, `max_abs=0.007812`, `top1=True` |
-| `siglip_base_patch16_224` | `vision` | `google/siglip-base-patch16-224` | `float16` | Eager native + MAP pooling | **PASS** (`0` forbidden) | **PASS** | `encoder_last_hidden_cos=0.999967` | `cos=0.999999`, `max_abs=0.00293` |
-| `clip_vit_base_patch32` | `vision` | `openai/clip-vit-base-patch32` | `float16` | Eager native + `visual_projection` | **PASS** (`0` forbidden) | **PASS** | — | `cos=0.999999`, `max_abs=0.004395` |
-| `whisper_tiny_seq2seq` | `audio_seq2seq` | `openai/whisper-tiny` | `float16` | Eager native Seq2Seq | **PASS** (`0` forbidden) | **PASS** | `enc_cos=1.000025`, `dec_prefill_cos=0.999984` | **`19/19`** unconstrained greedy tokens (`1.0`) |
-| `speech2text_small_seq2seq` | `audio_seq2seq` | `facebook/s2t-small-librispeech-asr` | `float16` | Eager native Seq2Seq | **PASS** (`0` forbidden) | **PASS** | `enc_cos=0.999959`, `dec_prefill_cos=0.999998` (`ConvSubsampler` `pad=2`) | **`19/19`** unconstrained greedy tokens (`1.0`) |
-| `smolvlm_256m` | `multimodal` | `HuggingFaceTB/SmolVLM-256M-Instruct` | `float16` | Eager native SigLIP + Llama3 | **PASS** (`0` forbidden, `vis_skip=True`) | **PASS** | `vision_projected=[1, 64, 576]`, `cond_delta=6.003906` | `prefill=0.999991`, `decode=0.999996` |
-| `llava_1_5_7b` | `multimodal` | `llava-hf/llava-1.5-7b-hf` | `float16` | Eager native CLIP + Llama2 | **PASS** (`0` forbidden, `vis_skip=True`) | **PASS** | `vision_projected=[1, 576, 4096]`, `cond_delta=4.063477` | `prefill=0.999997`, `decode=0.999997` |
-| `dit_xl_2_256` | `diffusion` | `facebook/DiT-XL-2-256` | `float16` | Native denoiser (host DDIM/CFG) | **PASS** (`0` forbidden denoiser) | **PASS** | `1-step_cos=0.999999`, `max_abs=0.003906` | `10-step_cos=0.999529`, `max_abs=0.211914` |
-| `pixart_sigma_xl_2_256` | `diffusion` | `PixArt-alpha/PixArt-Sigma-XL-2-256x256` | `float16` | Native denoiser (host DDIM/CFG) | **PASS** (`0` forbidden denoiser) | **PASS** | `1-step_cos=0.999998`, `max_abs=0.010254` | `10-step_cos=0.998691`, `max_abs=0.717102` |
+Source: [`sha_provenance_map.json`](sha_provenance_map.json) / [`sha_provenance_map.md`](sha_provenance_map.md). Every qualification, regression, pytest, non-serving perf, and serving run executed sequentially on `8a111dc5c5c2f326b7af5027211019f893be6562` (`cutile_forge/` tree `111aa0536330d9703966c8f4de45d3bc0350dcff`):
+
+| Suite / Artifact | Tested Source SHA | `cutile_forge` Tree SHA | Matches | Verdict |
+|---|---|---|---:|---|
+| 18-Checkpoint Architecture Matrix ([`coverage_matrix.json`](coverage_matrix.json)) | `8a111dc5c5c2f326b7af5027211019f893be6562` | `111aa0536330d9703966c8f4de45d3bc0350dcff` | True | **PASS (18/18)** |
+| 5-Model CUDA Graph vs Eager Parity ([`cuda_graph_vs_eager_parity.json`](cuda_graph_vs_eager_parity.json)) | `8a111dc5c5c2f326b7af5027211019f893be6562` | `111aa0536330d9703966c8f4de45d3bc0350dcff` | True | **PASS (5×96/96)** |
+| 13 Non-Serving `v4.0.0` Perf Gates ([`perf_spotcheck.json`](perf_spotcheck.json)) | `8a111dc5c5c2f326b7af5027211019f893be6562` | `111aa0536330d9703966c8f4de45d3bc0350dcff` | True | **PASS (13/13)** |
+| 3-Boot HTTP Non-Stream `C=64` + Safety ([`phase26_serving/manifest.json`](phase26_serving/manifest.json)) | `8a111dc5c5c2f326b7af5027211019f893be6562` | `111aa0536330d9703966c8f4de45d3bc0350dcff` | True | **PASS (2/2 + Safety)** |
+| Unchanged 8-Model Regression ([`regress_full/regress_full.json`](regress_full/regress_full.json)) | `8a111dc5c5c2f326b7af5027211019f893be6562` | `111aa0536330d9703966c8f4de45d3bc0350dcff` | True | **3 PASS / 5 FAIL** |
+| CPU Full Pytest ([`pytest_cpu_full.txt`](pytest_cpu_full.txt)) | `8a111dc5c5c2f326b7af5027211019f893be6562` | `111aa0536330d9703966c8f4de45d3bc0350dcff` | True | **236 passed, 110 skipped** |
+| GPU Full Pytest ([`pytest_gpu_full.txt`](pytest_gpu_full.txt)) | `8a111dc5c5c2f326b7af5027211019f893be6562` | `111aa0536330d9703966c8f4de45d3bc0350dcff` | True | **346 passed, 0 failed** |
+
+Pre-fix repro evidence remains archived on `a5f1ac3` in `phase26_repros_before_fix.txt` (`6 failed`, all 6 passing in `8a111dc` full suites).
 
 ---
 
-## 4. `v4.0.0` Non-Serving Performance Spot-Check (`76cf7a0`, `13/13 PASS`)
+## 3. Audited 18-Checkpoint Qualification Matrix (Unclamped FP64 Cosine & Separate Gates)
 
-Source: [`perf_spotcheck.json`](perf_spotcheck.json) / [`perf_spotcheck.md`](perf_spotcheck.md).
+Frozen thresholds from [`phase26_frozen_budgets.json`](phase26_frozen_budgets.json) (`a5f1ac3`): `>= 0.995` (`fp16_decoder_final`, `fp16_decoder_intermediate`, `fp16_moe_final`, `fp16_moe_intermediate`, `vision_final`, `vision_intermediate`, `audio_encoder`, `audio_decoder_logits`, `multimodal_prefill`, `multimodal_cached_decode`, `diffusion_single_step`), `>= 0.99` (`int4_gptq_final`, `diffusion_multistep_denoised`), `>= 0.999` (`paged_decode_cross_page_cosine`), `<= 0.05` (`paged_decode_cross_page_max_abs_diff`), and separate `>= 0.90` (`audio_greedy_token_match_min_ratio`).
 
-| Gate | Measured (`76cf7a0`) | Frozen `v4.0.0` Target | Verdict |
-|---|---:|---:|---|
-| Mistral-7B Prefill `S=512` (ms) | `53.839` | `<= 55.0` | **PASS** |
-| Mistral-7B `C=1` TTFT (ms) | `6.29` | `<= 10.5` | **PASS** |
-| Mistral-7B `C=1` Decode (`tok/s`) | `251.69` | `>= 220.0` | **PASS** |
-| Mistral-7B `C=4` Decode (`tok/s`) | `918.39` | `>= 800.0` | **PASS** |
-| Mistral-7B `C=16` Decode (`tok/s`) | `3,358.38` | `>= 2,850.0` | **PASS** |
-| Mistral-7B `C=1` ITL p50 (ms) | `3.97` | `<= 4.5` | **PASS** |
-| Mistral-7B Peak VRAM (MB) | `8,616.6` | `<= 8,800.0` | **PASS** |
-| Qwen2.5-0.5B Prefill `S=512` (ms) | `4.141` | `<= 8.0` | **PASS** |
-| Qwen2.5-0.5B `C=1` Decode (`tok/s`) | `829.29` | `>= 500.0` | **PASS** |
-| Mixtral-8x7B `C=1` Decode (`tok/s`) | `137.69` | `>= 62.0` | **PASS** |
-| Mixtral-8x7B Routing Host Syncs / Step | `0` | `<= 0` | **PASS** |
-| 32L 32K FP8 Step Latency (ms) | `3.8244` | `<= 3.86` | **PASS** |
-| FP8 KV Bytes / tok / layer (`H_kv=8, D=128`) | `2,056.0` | `<= 2,056.0` | **PASS** |
+| ID | Family | Checkpoint | Native Dispatch | Numerical Parity | Raw Parity Metrics (FP64 Cosine Unclamped) & Path Evidence |
+|---|---|---|---|---|---|
+| `llama_3_2_1b` | `decoder_only` | `unsloth/Llama-3.2-1B-Instruct` | **PASS** (`0` forbidden) | **PASS** | `cos=0.999994`, `b0=0.999999`, `mid=0.999996`, `fn=0.999996`, `diff_sp=0.0`; CUDA Graph **`96/96`** (`min_logits_cos=1.00000000`) |
+| `mistral_7b_gptq` | `decoder_only` | `/home/arrhat/models/mistral_7b_4bit` | **PASS** (`0` forbidden) | **PASS** | `pref_s15=0.99999945`, `dec=0.99999949`, `max_abs=0.013672`, `sync_clean=True`; CUDA Graph **`96/96`** (`ws` & `layer` eager) |
+| `qwen2_5_0_5b` | `decoder_only` | `Qwen/Qwen2.5-0.5B` | **PASS** (`0` forbidden) | **PASS** | `cos=0.999998`, `b0=1.000000`, `mid=0.999998`, `fn=0.999999`, `diff_sp=0.0`; CUDA Graph **`96/96`** (`min_logits_cos=1.00000000`) |
+| `gemma_2b_it` | `decoder_only` | `unsloth/gemma-2b-it` | **PASS** (`0` forbidden) | **PASS** | `cos=1.000000`, `b0=1.000000`, `mid=0.999999`, `fn=0.999997`, `diff_sp=0.0`; CUDA Graph **`96/96`** (`min_logits_cos=1.00000000`) |
+| `phi3_mini_4k` | `decoder_only` | `microsoft/Phi-3-mini-4k-instruct` | **PASS** (`0` forbidden) | **PASS** | `cos=1.000000`, `b0=1.000000`, `mid=0.999999`, `fn=0.999999`, `diff_sp=0.0` (`d=96`); CUDA Graph **`96/96`** |
+| `phi_1_5` | `decoder_only` | `microsoft/phi-1_5` | **PASS** (`0` forbidden) | **PASS** | `cos=0.999997`, `b0=1.000000`, `mid=0.999999`, `fn=0.999996`, `diff_sp=0.0` (`rot=32`); Eager native |
+| `mixtral_8x7b_gptq` | `moe` | `/var/tmp/arrhat_models/mixtral_8x7b_4bit` | **PASS** (`0` forbidden, `0` syncs) | **PASS** | `pref_s15=0.99999910`, `dec=0.99999981`, `max_abs=0.046875`, `sync_clean=True` |
+| `deepseek_moe_3b` | `moe` | `estrogen/DeepSeekMoE-3B` | **PASS** (`0` forbidden, `0` syncs) | **PASS** | `cos=0.999890`, `b0=1.000000`, `mid=0.999989`, `fn=0.999898`, `diff_sp=0.0` (ref: `composed_transformers Llama+DeepseekV2Moe`) |
+| `qwen1_5_moe_a2_7b_gptq` | `moe` | `Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4` | **PASS** (`0` forbidden, `0` syncs) | **PASS** | `cos=0.999374` vs CPU `Qwen2MoeForCausalLM` BF16; `0.99999907` vs dequant PT; `cos_cp=0.999999` (`diff=0.024414`) |
+| `vit_base_patch16_224` | `vision` | `google/vit-base-patch16-224` | **PASS** (`0` forbidden) | **PASS** | `cos=0.999999`, `last_block=0.999998`, `max_abs=0.007812`, `top1=True` |
+| `siglip_base_patch16_224` | `vision` | `google/siglip-base-patch16-224` | **PASS** (`0` forbidden) | **PASS** | `enc=0.999971`, `pool=0.999999`, `max_abs=0.002930` (MAP pooling) |
+| `clip_vit_base_patch32` | `vision` | `openai/clip-vit-base-patch32` | **PASS** (`0` forbidden) | **PASS** | `cos=0.999999`, `max_abs=0.004395` (`visual_projection`) |
+| `whisper_tiny_seq2seq` | `audio_seq2seq` | `openai/whisper-tiny` | **PASS** (`0` forbidden) | **PASS** | `enc=0.999995544967` (`mean=0.999993`, `min=0.999627`), `dec=0.999988`; **`19/19`** greedy tokens (separate gate) |
+| `speech2text_small_seq2seq` | `audio_seq2seq` | `facebook/s2t-small-librispeech-asr` | **PASS** (`0` forbidden) | **PASS** | `enc=0.999959` (`mean=0.999963`, `min=0.999850`), `dec=0.999999`; **`19/19`** greedy tokens (`ConvSubsampler pad=2`) |
+| `smolvlm_256m` | `multimodal` | `HuggingFaceTB/SmolVLM-256M-Instruct` | **PASS** (`0` forbidden, `vis_dec=0`) | **PASS** | `pref=0.999994`, `dec=1.000000`, `cond_delta=6.0039`; prefill vision stages `(1, 12, 1)` -> decode **`(0, 0, 0)`** |
+| `llava_1_5_7b` | `multimodal` | `llava-hf/llava-1.5-7b-hf` | **PASS** (`0` forbidden, `vis_dec=0`) | **PASS** | `pref=1.000000`, `dec=0.999999`, `cond_delta=4.0635`; prefill vision stages `(1, 23, 1)` -> decode **`(0, 0, 0)`** |
+| `dit_xl_2_256` | `diffusion` | `facebook/DiT-XL-2-256` | **PASS** (`0` forbidden denoiser) | **PASS** | `native_denoiser_only`: `1-step=1.000000`, `10-step=0.999530` (host DDIM/CFG; VAE excluded) |
+| `pixart_sigma_xl_2_256` | `diffusion` | `PixArt-alpha/PixArt-Sigma-XL-2-256x256` | **PASS** (`0` forbidden denoiser) | **PASS** | `native_denoiser_only`: `1-step=0.999999`, `10-step=0.998692` (host DDIM/CFG; T5/VAE excluded) |
 
-Supplementary `Llama-3.2-1B-Instruct` (`NativeFP16DecoderRuntime` CUDA Graph): `prefill_512_ms=7.537`, `c1_tok_s=519.36`, `graph_fallback_count=0`.
+### Multimodal Cached-Decode Stage Counter Evidence
+
+| Checkpoint | Phase | `vision_patch_embed` | `vision_encoder_block` | `vision_post_layernorm` | `multimodal_projector` | `text_embedding` | `decoder_block` | `output_stage` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `smolvlm_256m` | Prefill (`pixel_values != None`) | `1` | `12` | `1` | `1` | `1` | `30` | `1` |
+| `smolvlm_256m` | Cached Decode (`pixel_values = None`) | **`0`** | **`0`** | **`0`** | **`0`** | `1` | `30` | `1` |
+| `llava_1_5_7b` | Prefill (`pixel_values != None`) | `1` | `23` | `0` | `1` | `1` | `32` | `1` |
+| `llava_1_5_7b` | Cached Decode (`pixel_values = None`) | **`0`** | **`0`** | **`0`** | **`0`** | `1` | `32` | `1` |
+
+### Multi-Prefix CUDA Graph Replay vs. Eager Parity (96 Steps/Model)
+
+Source: [`cuda_graph_vs_eager_parity.md`](cuda_graph_vs_eager_parity.md) (`len=19, 48, 64` × `32` decode steps = `96` steps each):
+
+| Model ID | Runtime Class | Buckets Replayed | Fallbacks | Replay Forbidden ATen | Token Parity | Min Logits Cosine (FP64) | Max Logits Abs Diff |
+|---|---|---|---:|---:|---|---:|---:|
+| `gemma_2b_it` | `NativeFP16DecoderRuntime` | `[256]` | `0` | `0` | **`96/96`** | `0.9999999999999998` | `0.0` |
+| `llama_3_2_1b` | `NativeFP16DecoderRuntime` | `[256]` | `0` | `0` | **`96/96`** | `0.9999999999999998` | `0.0` |
+| `mistral_7b_gptq` | `NativeModelRuntime` | `[256]` | `0` | `0` | **`96/96`** (`ws` & `layer`) | `0.9999999999999996` | `0.0` |
+| `phi3_mini_4k` | `NativeFP16DecoderRuntime` | `[256]` | `0` | `0` | **`96/96`** | `0.9999999999999997` | `0.0` |
+| `qwen2_5_0_5b` | `NativeFP16DecoderRuntime` | `[256]` | `0` | `0` | **`96/96`** | `0.9999999999999997` | `0.0` |
+
+---
+
+## 4. Reconciled `15/15` Original Frozen `v4.0.0` Performance & Serving Gates (`8a111dc`)
+
+Source: [`reconciled_15_frozen_gates.md`](reconciled_15_frozen_gates.md) & [`frozen_targets.json`](../v4.0.0/phase24_freeze/frozen_targets.json). In-process `C=64` baseline measured on `8a111dc`: **`3,300.04 tok/s`**.
+
+| Gate ID | Workload Metric | v4.0.0 RC2 | Phase 26 (`8a111dc`) | Comparator | Frozen Target | Verdict |
+|---|---|---:|---:|:---:|---:|---|
+| `prefill_mistral7b_gptq.prefill_512_ms` | Mistral-7B-GPTQ Prefill `S=512` (ms) | `48.03` | `53.899` | `<=` | `55.0` | **PASS** |
+| `prefill_mistral7b_gptq.c1_ttft_ms` | Mistral-7B-GPTQ `C=1` TTFT (ms) | `8.43` | `6.54` | `<=` | `10.5` | **PASS** |
+| `small_lm_qwen25_05b.prefill_512_ms` | Qwen2.5-0.5B Prefill `S=512` (ms) | `5.39` | `4.151` | `<=` | `8.0` | **PASS** |
+| `small_lm_qwen25_05b.c1_decode_tok_s` | Qwen2.5-0.5B `C=1` Decode (`tok/s`) | `892.75` | `828.4` | `>=` | `500.0` | **PASS** |
+| `decode_mistral7b_gptq.c1_tok_s` | Mistral-7B-GPTQ `C=1` Decode (`tok/s`) | `241.0` | `250.74` | `>=` | `220.0` | **PASS** |
+| `decode_mistral7b_gptq.c4_tok_s` | Mistral-7B-GPTQ `C=4` Decode (`tok/s`) | `815.9` | `919.9` | `>=` | `800.0` | **PASS** |
+| `decode_mistral7b_gptq.c16_tok_s` | Mistral-7B-GPTQ `C=16` Decode (`tok/s`) | `2,917.4` | `3,363.49` | `>=` | `2,850.0` | **PASS** |
+| `decode_mistral7b_gptq.c1_itl_p50_ms` | Mistral-7B-GPTQ `C=1` ITL p50 (ms) | `4.15` | `3.99` | `<=` | `4.5` | **PASS** |
+| `decode_mixtral_8x7b_gptq.c1_tok_s` | Mixtral-8x7B-GPTQ `C=1` Decode (`tok/s`) | `69.25` | `138.29` | `>=` | `62.0` | **PASS** |
+| `decode_mixtral_8x7b_gptq.routing_host_syncs_per_step` | Mixtral Routing Host Syncs / Step | `0.0` | `0.0` | `<=` | `0.0` | **PASS** |
+| `memory_and_fp8_kv.fp8_bytes_per_token` | FP8 KV Bytes/tok/layer (`H_kv=8, D=128`) | `2,056.0` | `2,056.0` | `<=` | `2,056.0` | **PASS** |
+| `memory_and_fp8_kv.mistral_vram_mb` | Mistral-7B-GPTQ Peak VRAM (MB) | `8,592.0` | `8,616.6` | `<=` | `8,800.0` | **PASS** |
+| `memory_and_fp8_kv.32l_32k_fp8_ms_per_step` | 32L 32K FP8 Decode Step Latency (ms) | `3.59` | `3.821` | `<=` | `3.86` | **PASS** |
+| `http_serving_c64_nonstream.http_nonstream_pct` | HTTP Non-Streaming `C=64` Efficiency (%) | `88.77` | `88.79` | `>=` | `88.0` | **PASS** |
+| `http_serving_c64_nonstream.http_nonstream_c64_tok_s` | HTTP Non-Streaming `C=64` Throughput (`tok/s`) | `2,947.99` | `2,930.15` | `>=` | `2,610.0` | **PASS** |
+
+- **Serving Safety (3 boots):** Request isolation passed **`4/4` (`C=4`)** and **`16/16` (`C=16`)** across all 3 boots; mid-stream disconnect cleanup reported **`inflight_after=0`**, **`active_kv_slots_after=0`**, **`disconnects_delta=1`** across all 3 boots.
+- **Supplementary (Non-Frozen) Telemetry:** `http_stream_c64` 3-boot median = `2,981.84 tok/s` (`90.36%` of in-proc, CV `0.32%`); `Llama-3.2-1B-Instruct` CUDA Graph `C=1` = `519.53 tok/s`, `prefill_512_ms=7.575`, `graph_fallback_count=0`.
 
 ---
 
@@ -92,6 +127,6 @@ Supplementary `Llama-3.2-1B-Instruct` (`NativeFP16DecoderRuntime` CUDA Graph): `
 
 Detailed explicitly in [`unresolved_paths.md`](unresolved_paths.md):
 - DeepSeek MLA (`use_mla=True`), `gemma2`/`gemma3` soft-capping + interleaved SWA, and `trust_remote_code=True` are explicitly rejected (`UnsupportedArchitectureFeatureError`).
-- Diffusion host/PyTorch `DDIMScheduler` + CFG arithmetic and excluded VAE/T5 encoders are strictly separated from the 100% native denoiser forward.
-- `Phi-1.5`, MoE, Vision, Audio Seq2Seq, Multimodal, and Diffusion run eagerly natively; CUDA Graph replay is scoped to dense pre-RMSNorm gated-MLP decoders (`Llama`, `Qwen2`, `Gemma`, `Phi-3`) and GPTQ `Mistral-7B`.
-- Phase 27 distributed multi-GPU runtime remains **`BLOCKED: hardware`**.
+- Diffusion host/PyTorch `DDIMScheduler` + CFG arithmetic and excluded VAE/T5 encoders remain outside the native CuTile denoiser forward.
+- `Phi-1.5`, MoE, Vision, Audio Seq2Seq, Multimodal, and Diffusion denoisers run eagerly natively; CUDA Graph replay is scoped to dense pre-RMSNorm gated-MLP decoders (`Llama`, `Qwen2`, `Gemma`, `Phi-3`) and GPTQ `Mistral-7B`.
+- Phase 27 distributed multi-GPU runtime remains **`BLOCKED: hardware`**; not required for single-GPU Phase 28 (`v5.0.0`).

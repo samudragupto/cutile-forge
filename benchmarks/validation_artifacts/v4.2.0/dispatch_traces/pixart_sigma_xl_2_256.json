@@ -4,16 +4,31 @@
   "checkpoint": "PixArt-alpha/PixArt-Sigma-XL-2-256x256",
   "dtype_or_quant": "float16",
   "stages_covered": "native denoiser (patch + AdaLN-Single + cap_proj + 28L self/cross-attn + unpatchify) + 10-step host DDIM CFG",
+  "execution_scope": "native_denoiser_only (host/PyTorch DDIMScheduler + CFG blend; T5/VAE excluded)",
   "native_scope_note": "PixArt denoiser runs 100% natively in CuTile; CFG blend & DDIMScheduler step run in host/PyTorch; T5/VAE excluded.",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "diffusion_single_step_cosine": {
+      "raw_value": 0.9999989968398797,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "diffusion_multistep_denoised_cosine": {
+      "raw_value": 0.9986915220809639,
+      "comparator": ">=",
+      "threshold": 0.99,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
-    "single_step_cos": 0.999998,
-    "single_step_max_abs_diff": 0.010254
+    "single_step_cos": 0.9999989968398797,
+    "single_step_max_abs_diff": 0.01025390625
   },
   "final_output_parity": {
-    "ddim_10step_denoised_cos": 0.998691,
-    "ddim_10step_max_abs_diff": 0.717102
+    "ddim_10step_denoised_cos": 0.9986915220809639,
+    "ddim_10step_max_abs_diff": 0.71710205078125
   },
   "audit_denoiser_step": {
     "architecture": "pixart",
@@ -59,6 +74,13 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
-  }
+    "notes": [],
+    "stage_call_counts": {
+      "diffusion_patch_embed": 1,
+      "diffusion_block": 28,
+      "output_stage": 1
+    }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }

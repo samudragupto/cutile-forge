@@ -6,12 +6,32 @@
   "stages_covered": "embed + 32L (8-exp top-2 MoE) + paged_decode + lm_head",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "prefill_step15_cosine": {
+      "raw_value": 0.9999991032637019,
+      "comparator": ">=",
+      "threshold": 0.99,
+      "passed": true
+    },
+    "decode_step17_cosine": {
+      "raw_value": 0.999999806111792,
+      "comparator": ">=",
+      "threshold": 0.99,
+      "passed": true
+    },
+    "cuda_sync_debug_error_clean": {
+      "raw_value": true,
+      "comparator": "==",
+      "threshold": true,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
-    "prefill_step15_cos": 0.999982
+    "prefill_step15_cos": 0.9999991032637019
   },
   "final_output_parity": {
-    "cosine_vs_ref": 0.999974,
-    "max_abs_diff_vs_ref": 0.142578
+    "cosine_vs_ref": 0.999999806111792,
+    "max_abs_diff_vs_ref": 0.046875
   },
   "cross_page_decode": {
     "page_size": 16,
@@ -115,5 +135,7 @@
     "graph_replayed": false,
     "graph_replay_count": 0,
     "notes": []
-  }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }

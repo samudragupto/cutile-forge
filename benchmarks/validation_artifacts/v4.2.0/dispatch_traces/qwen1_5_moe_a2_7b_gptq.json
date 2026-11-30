@@ -4,14 +4,47 @@
   "checkpoint": "Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4",
   "dtype_or_quant": "gptq_int4",
   "stages_covered": "embed + 24L (60 experts top-4 + shared_expert_gate) + cross_page_decode + lm_head",
+  "reference_kind": "dequantized_cpu_bf16_transformers (Qwen2MoeForCausalLM)",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "final_cosine_vs_transformers_cpu_bf16": {
+      "raw_value": 0.9993738739545455,
+      "comparator": ">=",
+      "threshold": 0.99,
+      "passed": true
+    },
+    "final_cosine_vs_dequant_pt": {
+      "raw_value": 0.9999990671332869,
+      "comparator": ">=",
+      "threshold": 0.99,
+      "passed": true
+    },
+    "cross_page_vs_uncached_cosine": {
+      "raw_value": 0.9999988192384851,
+      "comparator": ">=",
+      "threshold": 0.999,
+      "passed": true
+    },
+    "cross_page_max_abs_diff": {
+      "raw_value": 0.0244140625,
+      "comparator": "<=",
+      "threshold": 0.05,
+      "passed": true
+    },
+    "cuda_sync_debug_error_clean": {
+      "raw_value": true,
+      "comparator": "==",
+      "threshold": true,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
-    "block_0_cos": 0.999941
+    "block_0_cos": 0.9999405350257314
   },
   "final_output_parity": {
-    "cosine_vs_ref": 0.999367,
-    "cosine_vs_dequant_pt": 0.999993,
+    "cosine_vs_ref": 0.9993738739545455,
+    "cosine_vs_dequant_pt": 0.9999990671332869,
     "ref_source": "transformers_Qwen2MoeForCausalLM_cpu_bf16"
   },
   "cross_page_decode": {
@@ -21,8 +54,8 @@
       16,
       17
     ],
-    "cosine_vs_uncached": 0.999993,
-    "max_abs_diff": 0.024414,
+    "cosine_vs_uncached": 0.9999988192384851,
+    "max_abs_diff": 0.0244140625,
     "cuda_sync_debug_error_clean": true
   },
   "cuda_graph": {
@@ -74,7 +107,12 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
+    "notes": [],
+    "stage_call_counts": {
+      "text_embedding": 1,
+      "moe_block": 24,
+      "output_stage": 1
+    }
   },
   "audit_decode": {
     "architecture": "qwen2_moe",
@@ -124,6 +162,13 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
-  }
+    "notes": [],
+    "stage_call_counts": {
+      "text_embedding": 1,
+      "moe_block": 24,
+      "output_stage": 1
+    }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }

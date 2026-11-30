@@ -6,6 +6,32 @@
   "stages_covered": "SigLIP 12L + pixel_shuffle(4) linear + 64 <image> scatter + 30L Llama-3 cached text decode",
   "native_dispatch_verdict": "PASS",
   "numerical_parity_verdict": "PASS",
+  "frozen_gate_evaluations": {
+    "multimodal_prefill_cosine": {
+      "raw_value": 0.9999944949081916,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "multimodal_cached_decode_cosine": {
+      "raw_value": 0.9999995062816732,
+      "comparator": ">=",
+      "threshold": 0.995,
+      "passed": true
+    },
+    "image_conditioning_delta": {
+      "raw_value": 6.00390625,
+      "comparator": ">",
+      "threshold": 0.1,
+      "passed": true
+    },
+    "vision_skipped_on_decode_stage_counts": {
+      "raw_value": true,
+      "comparator": "==",
+      "threshold": true,
+      "passed": true
+    }
+  },
   "intermediate_parity": {
     "vision_projected_shape": [
       1,
@@ -14,10 +40,24 @@
     ]
   },
   "final_output_parity": {
-    "prefill_cos": 0.999991,
-    "cached_decode_cos": 0.999996,
-    "image_conditioning_delta": 6.003906,
-    "vision_skipped_on_decode": true
+    "prefill_cos": 0.9999944949081916,
+    "cached_decode_cos": 0.9999995062816732,
+    "image_conditioning_delta": 6.00390625,
+    "vision_skipped_on_decode": true,
+    "prefill_stage_counts": {
+      "vision_patch_embed": 1,
+      "vision_encoder_block": 12,
+      "vision_post_layernorm": 1,
+      "multimodal_projector": 1,
+      "text_embedding": 1,
+      "decoder_block": 30,
+      "output_stage": 1
+    },
+    "decode_stage_counts": {
+      "text_embedding": 1,
+      "decoder_block": 30,
+      "output_stage": 1
+    }
   },
   "audit_prefill": {
     "architecture": "idefics3",
@@ -72,7 +112,16 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
+    "notes": [],
+    "stage_call_counts": {
+      "vision_patch_embed": 1,
+      "vision_encoder_block": 12,
+      "vision_post_layernorm": 1,
+      "multimodal_projector": 1,
+      "text_embedding": 1,
+      "decoder_block": 30,
+      "output_stage": 1
+    }
   },
   "audit_decode": {
     "architecture": "idefics3",
@@ -111,6 +160,13 @@
     "graph_captured": false,
     "graph_replayed": false,
     "graph_replay_count": 0,
-    "notes": []
-  }
+    "notes": [],
+    "stage_call_counts": {
+      "text_embedding": 1,
+      "decoder_block": 30,
+      "output_stage": 1
+    }
+  },
+  "tested_source_sha": "8a111dc5c5c2f326b7af5027211019f893be6562",
+  "cutile_forge_tree_sha": "111aa0536330d9703966c8f4de45d3bc0350dcff"
 }
