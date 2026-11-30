@@ -101,12 +101,11 @@ def _verify_fp16_runtime_graph_vs_eager(
     weights: dict[str, Any],
 ) -> dict[str, Any]:
     """Compare bucketed CUDA Graph replay vs eager steps over 3 prefixes x 32 steps (=96 steps)."""
-    from cutile_forge.kernels.gemm_fp16 import cutile_gemm_fp16
-
     from cutile_forge.kernels.embedding_lmhead import (
         cutile_embedding_lookup,
         cutile_lm_head_fused,
     )
+    from cutile_forge.kernels.gemm_dequant import cutile_gemm_fp16
     from cutile_forge.kernels.rmsnorm import cutile_rmsnorm
 
     vocab = int(weights["lm_head"].shape[1])
@@ -243,12 +242,11 @@ def _verify_fp16_runtime_graph_vs_eager(
 
 def _verify_mistral_gptq_graph_vs_eager(checkpoint: str, model: Any) -> dict[str, Any]:
     """Compare Mistral-7B-GPTQ CUDA Graph replay vs both workspace eager and layer-native eager."""
-    from cutile_forge.kernels.gemm_fp16 import cutile_gemm_fp16
-
     from cutile_forge.kernels.embedding_lmhead import (
         cutile_embedding_lookup,
         cutile_lm_head_fused,
     )
+    from cutile_forge.kernels.gemm_dequant import cutile_gemm_fp16
     from cutile_forge.kernels.rmsnorm import cutile_rmsnorm
     from cutile_forge.runtime.native_engine import NativeModelRuntime
 
