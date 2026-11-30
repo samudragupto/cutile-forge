@@ -502,6 +502,43 @@ class WeightMappingContract:
                 raise ValueError("Missing proj_out_w in diffusion output weights")
 
 
+def compute_cosine_fp64(a: torch.Tensor, b: torch.Tensor) -> dict[str, Any]:
+    """Compute unclamped FP64 cosine similarity and max abs diff (flat and per-row when 2D+)."""
+    if a.shape != b.shape:
+        raise ValueError(f"Tensor shape mismatch for cosine similarity: {a.shape} vs {b.shape}")
+    if a.numel() == 0:
+        raise ValueError("Cannot compute cosine similarity on empty tensors")
+
+    af = a.detach().to(dtype=torch.float64, device="cpu").reshape(-1)
+    bf = b.detach().to(dtype=torch.float64, device="cpu").reshape(-1)
+    na = torch.linalg.vector_norm(af, ord=2)
+    nb = torch.linalg.vector_norm(bf, ord=2)
+    if not torch.isfinite(na) or not torch.isfinite(nb) or na.item() == 0.0 or nb.item() == 0.0:
+        raise ValueError("Cannot compute cosine similarity with zero or non-finite norm")
+
+    flat_cos = float((torch.dot(af, bf) / (na * nb)).item())
+    if not (-1.0 - 1e-12 <= flat_cos <= 1.0 + 1e-12):
+        raise ValueError(f"Unclamped FP64 cosine out of mathematical bounds: {flat_cos}")
+
+    result: dict[str, Any] = {
+        "cosine_fp64": flat_cos,
+        "max_abs_diff": float((af - bf).abs().max().item()),
+        "shape": [int(s) for s in a.shape],
+        "numel": int(a.numel()),
+    }
+    if a.ndim >= 2 and int(a.shape[-1]) > 1:
+        a2 = a.detach().to(dtype=torch.float64, device="cpu").reshape(-1, int(a.shape[-1]))
+        b2 = b.detach().to(dtype=torch.float64, device="cpu").reshape(-1, int(b.shape[-1]))
+        row_na = torch.linalg.vector_norm(a2, ord=2, dim=-1)
+        row_nb = torch.linalg.vector_norm(b2, ord=2, dim=-1)
+        valid = (row_na > 0.0) & (row_nb > 0.0)
+        if bool(valid.any()):
+            row_cos = (a2[valid] * b2[valid]).sum(dim=-1) / (row_na[valid] * row_nb[valid])
+            result["per_row_cos_mean_fp64"] = float(row_cos.mean().item())
+            result["per_row_cos_min_fp64"] = float(row_cos.min().item())
+    return result
+
+
 __all__ = [
     "ALLOWED_LAYOUT_ATEN_OPS",
     "ALLOWED_METADATA_ATEN_OPS",
@@ -513,4 +550,5 @@ __all__ = [
     "NativeDispatchViolationError",
     "UnsupportedArchitectureFeatureError",
     "WeightMappingContract",
+    "compute_cosine_fp64",
 ]

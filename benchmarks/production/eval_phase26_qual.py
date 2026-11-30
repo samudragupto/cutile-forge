@@ -5,11 +5,11 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import torch
-import torch.nn.functional as F
 
 from cutile_forge.engine.kv_cache import PagedKVCache
 from cutile_forge.models import (
@@ -17,6 +17,7 @@ from cutile_forge.models import (
     DispatchAuditSession,
     UnifiedModelExecutor,
     WeightMappingContract,
+    compute_cosine_fp64,
     extract_diffusers_dit_weights,
     extract_diffusers_pixart_weights,
     extract_hf_clip_vision_weights,
@@ -31,10 +32,15 @@ from cutile_forge.models import (
 )
 from cutile_forge.runtime.native_fp16_engine import NativeFP16DecoderRuntime
 
-ARTIFACT_DIR = Path("benchmarks/validation_artifacts/v4.2.0")
+ROOT = Path(__file__).resolve().parents[2]
+ARTIFACT_DIR = ROOT / "benchmarks" / "validation_artifacts" / "v4.2.0"
 TRACE_DIR = ARTIFACT_DIR / "dispatch_traces"
 BUDGETS_PATH = ARTIFACT_DIR / "phase26_frozen_budgets.json"
 INVENTORY_PATH = ARTIFACT_DIR / "phase26a" / "checkpoint_inventory.json"
+
+
+def _git_rev(spec: str) -> str:
+    return subprocess.check_output(["git", "rev-parse", spec], cwd=ROOT, text=True).strip()
 
 
 def _free_gpu(*objs: Any) -> None:
@@ -47,18 +53,355 @@ def _free_gpu(*objs: Any) -> None:
 
 
 def _cos(a: torch.Tensor, b: torch.Tensor) -> float:
-    return round(
-        float(F.cosine_similarity(a.float().reshape(-1), b.float().reshape(-1), dim=0).item()), 6
-    )
+    return float(compute_cosine_fp64(a, b)["cosine_fp64"])
+
+
+def _cos_detail(a: torch.Tensor, b: torch.Tensor) -> dict[str, Any]:
+    return compute_cosine_fp64(a, b)
 
 
 def _max_diff(a: torch.Tensor, b: torch.Tensor) -> float:
-    return round(float((a.float() - b.float()).abs().max().item()), 6)
+    af = a.detach().to(dtype=torch.float64, device="cpu")
+    bf = b.detach().to(dtype=torch.float64, device="cpu")
+    return float((af - bf).abs().max().item())
+
+
+def _gate(
+    raw_value: float | int | bool, comparator: str, threshold: float | int | bool
+) -> dict[str, Any]:
+    if comparator == ">=":
+        passed = bool(raw_value >= threshold)
+    elif comparator == "<=":
+        passed = bool(raw_value <= threshold)
+    elif comparator == ">":
+        passed = bool(raw_value > threshold)
+    elif comparator == "==":
+        passed = bool(raw_value == threshold)
+    else:
+        raise ValueError(f"Unsupported comparator: {comparator}")
+    return {
+        "raw_value": raw_value,
+        "comparator": comparator,
+        "threshold": threshold,
+        "passed": passed,
+    }
 
 
 def _write_trace(model_id: str, payload: dict[str, Any]) -> None:
+    payload.setdefault("tested_source_sha", _git_rev("HEAD"))
+    payload.setdefault("cutile_forge_tree_sha", _git_rev("HEAD:cutile_forge"))
     TRACE_DIR.mkdir(parents=True, exist_ok=True)
     (TRACE_DIR / f"{model_id}.json").write_text(json.dumps(payload, indent=2) + "\n")
+
+
+def _verify_fp16_runtime_graph_vs_eager(
+    model_id: str,
+    checkpoint: str,
+    graph: Any,
+    weights: dict[str, Any],
+) -> dict[str, Any]:
+    """Compare bucketed CUDA Graph replay vs eager steps over 3 prefixes x 32 steps (=96 steps)."""
+    from cutile_forge.kernels.gemm_fp16 import cutile_gemm_fp16
+
+    from cutile_forge.kernels.embedding_lmhead import (
+        cutile_embedding_lookup,
+        cutile_lm_head_fused,
+    )
+    from cutile_forge.kernels.rmsnorm import cutile_rmsnorm
+
+    vocab = int(weights["lm_head"].shape[1])
+    prefix_specs = [
+        ("page_boundary_prefix_19", 19, 101),
+        ("multi_page_prefix_48", 48, 202),
+        ("bench_prefix_64", 64, 303),
+    ]
+    steps = 32
+    rt = NativeFP16DecoderRuntime(
+        graph,
+        weights,
+        max_seq_len=256,
+        kv_dtype="fp16",
+        use_cuda_graph=True,
+        enable_prefix_cache=False,
+    )
+    prompt_results: list[dict[str, Any]] = []
+    buckets_seen: set[int] = set()
+    total_matches = 0
+    total_steps = 0
+    global_min_cos = 1.0
+    global_max_diff = 0.0
+    replay_forbidden = 0
+
+    with torch.no_grad():
+        for pname, plen, seed in prefix_specs:
+            gen = torch.Generator(device="cpu").manual_seed(seed)
+            p_ids = torch.randint(
+                10, min(vocab - 10, 30000), (1, plen), generator=gen, dtype=torch.long
+            ).cuda()
+
+            # 1. Eager NativeFP16DecoderRuntime steps
+            first_e = rt.prefill(p_ids, use_prefix_cache=False)
+            cur_e = first_e
+            eager_toks: list[int] = []
+            eager_logits: list[torch.Tensor] = []
+            for s_idx in range(steps):
+                pos = plen + s_idx
+                h = cutile_embedding_lookup(cur_e.to(rt.device).view(1), rt._embed_w).view(
+                    1, rt.hidden_size
+                )
+                for l_idx in range(rt.num_layers):
+                    h = rt._forward_prefill_layer(l_idx, h, pos_offset=pos, seq_len=1, batch_size=1)
+                norm_e = cutile_rmsnorm(
+                    h, rt._norm_w, eps=rt.rms_norm_eps, unit_offset=rt.norm_unit_offset
+                )
+                logits_e = cutile_gemm_fp16(norm_e, weights["lm_head"])
+                _, next_e = cutile_lm_head_fused(
+                    h,
+                    rt._norm_w,
+                    rt._lm_head_rows,
+                    eps=rt.rms_norm_eps,
+                    top_k=1,
+                    unit_offset=rt.norm_unit_offset,
+                )
+                eager_toks.append(int(next_e.item()))
+                eager_logits.append(logits_e[0].detach().cpu())
+                cur_e = next_e.view(1, 1)
+
+            # 2. Bucketed CUDA Graph Replay steps
+            first_g = rt.prefill(p_ids, use_prefix_cache=False)
+            assert int(first_g.item()) == int(first_e.item()), f"{model_id} prefill mismatch"
+            cur_g = first_g
+            ws = rt._get_or_create_workspace(1)
+            matches = 0
+            min_cos = 1.0
+            max_diff = 0.0
+            for s_idx in range(steps):
+                pos = plen + s_idx
+                buckets_seen.add(rt._select_bucket(pos))
+                if s_idx == 0:
+                    # Ensure bucket graph captured before DispatchAuditSession replay audit
+                    b_len = rt._select_bucket(pos)
+                    _ = rt._capture_full_step_graph(ws, b_len)
+                    next_g = rt.decode_step(cur_g, pos=pos, use_graph=True)
+                else:
+                    next_g = rt.decode_step(cur_g, pos=pos, use_graph=True)
+                logits_g = cutile_gemm_fp16(ws.lm_scratch["norm_out"], weights["lm_head"])[0].cpu()
+                c64 = _cos(logits_g, eager_logits[s_idx])
+                md = _max_diff(logits_g, eager_logits[s_idx])
+                min_cos = min(min_cos, c64)
+                max_diff = max(max_diff, md)
+                tok_g = int(next_g.item())
+                if tok_g == eager_toks[s_idx]:
+                    matches += 1
+                cur_g = next_g
+
+            # 3. Replay DispatchAudit check on captured bucket
+            b_last = rt._select_bucket(plen + steps - 1)
+            g_obj = rt._capture_full_step_graph(ws, b_last)
+            with DispatchAuditSession(
+                f"{model_id}_cuda_graph_replay", min_cutile_launches=0, enforce=True
+            ) as gs:
+                g_obj.replay()
+            replay_forbidden += int(gs.metadata.total_forbidden_compute)
+
+            total_matches += matches
+            total_steps += steps
+            global_min_cos = min(global_min_cos, min_cos)
+            global_max_diff = max(global_max_diff, max_diff)
+            prompt_results.append(
+                {
+                    "prompt_name": pname,
+                    "prompt_len": plen,
+                    "steps": steps,
+                    "exact_token_matches": f"{matches}/{steps}",
+                    "min_logits_cosine_fp64": min_cos,
+                    "max_logits_abs_diff": max_diff,
+                }
+            )
+
+    out = {
+        "id": model_id,
+        "checkpoint": checkpoint,
+        "runtime_class": "NativeFP16DecoderRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
+        "claimed": True,
+        "graph_captured": len(buckets_seen) > 0,
+        "graph_replayed": True,
+        "captured_graph_buckets": sorted(buckets_seen),
+        "graph_fallback_count": int(rt.graph_fallback_count),
+        "replay_forbidden_aten": replay_forbidden,
+        "total_token_matches": total_matches,
+        "total_token_steps": total_steps,
+        "token_parity": f"{total_matches}/{total_steps}",
+        "global_min_logits_cosine_fp64": global_min_cos,
+        "global_max_logits_abs_diff": global_max_diff,
+        "prompts": prompt_results,
+    }
+    del rt
+    return out
+
+
+def _verify_mistral_gptq_graph_vs_eager(checkpoint: str, model: Any) -> dict[str, Any]:
+    """Compare Mistral-7B-GPTQ CUDA Graph replay vs both workspace eager and layer-native eager."""
+    from cutile_forge.kernels.gemm_fp16 import cutile_gemm_fp16
+
+    from cutile_forge.kernels.embedding_lmhead import (
+        cutile_embedding_lookup,
+        cutile_lm_head_fused,
+    )
+    from cutile_forge.kernels.rmsnorm import cutile_rmsnorm
+    from cutile_forge.runtime.native_engine import NativeModelRuntime
+
+    cfg = model.config
+    vocab = int(cfg.vocab_size)
+    prefix_specs = [
+        ("page_boundary_prefix_19", 19, 101),
+        ("multi_page_prefix_48", 48, 202),
+        ("bench_prefix_64", 64, 303),
+    ]
+    steps = 32
+    rt = NativeModelRuntime(
+        model,
+        max_seq_len=256,
+        kv_dtype="fp16",
+        use_cuda_graph=True,
+        enable_prefix_cache=False,
+    )
+    lm_w_t = rt._lm_head_w.t().contiguous()
+    prompt_results: list[dict[str, Any]] = []
+    buckets_seen: set[int] = set()
+    ws_matches_total = 0
+    layer_matches_total = 0
+    total_steps = 0
+    min_cos_ws = 1.0
+    max_diff_ws = 0.0
+    min_cos_layer = 1.0
+    max_diff_layer = 0.0
+    replay_forbidden = 0
+
+    with torch.no_grad():
+        for pname, plen, seed in prefix_specs:
+            gen = torch.Generator(device="cpu").manual_seed(seed)
+            p_ids = torch.randint(
+                10, min(vocab - 10, 30000), (1, plen), generator=gen, dtype=torch.long
+            ).cuda()
+
+            # 1. Workspace eager (use_graph=False)
+            first_ws = rt.prefill(p_ids, use_prefix_cache=False)
+            cur_ws = first_ws
+            ws = rt._get_or_create_workspace(1)
+            ws_toks: list[int] = []
+            ws_logits: list[torch.Tensor] = []
+            for s_idx in range(steps):
+                pos = plen + s_idx
+                next_ws = rt.decode_step(cur_ws, pos=pos, use_graph=False)
+                lg_ws = cutile_gemm_fp16(ws.lm_scratch["norm_out"], lm_w_t)[0].cpu()
+                ws_toks.append(int(next_ws.item()))
+                ws_logits.append(lg_ws)
+                cur_ws = next_ws
+
+            # 2. Layer-by-layer eager (_forward_layer_native)
+            first_ln = rt.prefill(p_ids, use_prefix_cache=False)
+            cur_ln = first_ln
+            ln_toks: list[int] = []
+            ln_logits: list[torch.Tensor] = []
+            for s_idx in range(steps):
+                pos = plen + s_idx
+                h = cutile_embedding_lookup(cur_ln.to(rt.device).view(1), rt._embed_w).view(
+                    1, cfg.hidden_size
+                )
+                for l_idx in range(cfg.num_hidden_layers):
+                    h = rt._forward_layer_native(l_idx, h, pos_offset=pos, seq_len=1, batch_size=1)
+                norm_ln = cutile_rmsnorm(h, rt._norm_w, eps=cfg.rms_norm_eps)
+                lg_ln = cutile_gemm_fp16(norm_ln, lm_w_t)[0].cpu()
+                _, next_ln = cutile_lm_head_fused(
+                    h, rt._norm_w, rt._lm_head_w, eps=cfg.rms_norm_eps, top_k=1
+                )
+                ln_toks.append(int(next_ln.item()))
+                ln_logits.append(lg_ln)
+                cur_ln = next_ln.view(1, 1)
+
+            # 3. Bucketed CUDA Graph Replay (use_graph=True)
+            first_g = rt.prefill(p_ids, use_prefix_cache=False)
+            cur_g = first_g
+            ws_m = 0
+            ln_m = 0
+            p_min_ws = 1.0
+            p_max_ws = 0.0
+            p_min_ln = 1.0
+            p_max_ln = 0.0
+            for s_idx in range(steps):
+                pos = plen + s_idx
+                buckets_seen.add(rt._select_bucket(pos))
+                next_g = rt.decode_step(cur_g, pos=pos, use_graph=True)
+                lg_g = cutile_gemm_fp16(ws.lm_scratch["norm_out"], lm_w_t)[0].cpu()
+                c_ws = _cos(lg_g, ws_logits[s_idx])
+                d_ws = _max_diff(lg_g, ws_logits[s_idx])
+                c_ln = _cos(lg_g, ln_logits[s_idx])
+                d_ln = _max_diff(lg_g, ln_logits[s_idx])
+                p_min_ws = min(p_min_ws, c_ws)
+                p_max_ws = max(p_max_ws, d_ws)
+                p_min_ln = min(p_min_ln, c_ln)
+                p_max_ln = max(p_max_ln, d_ln)
+                tok_g = int(next_g.item())
+                if tok_g == ws_toks[s_idx]:
+                    ws_m += 1
+                if tok_g == ln_toks[s_idx]:
+                    ln_m += 1
+                cur_g = next_g
+
+            b_last = rt._select_bucket(plen + steps - 1)
+            g_obj = rt._capture_full_step_graph(ws, b_last)
+            with DispatchAuditSession(
+                "mistral_7b_gptq_cuda_graph_replay", min_cutile_launches=0, enforce=True
+            ) as gs:
+                g_obj.replay()
+            replay_forbidden += int(gs.metadata.total_forbidden_compute)
+
+            ws_matches_total += ws_m
+            layer_matches_total += ln_m
+            total_steps += steps
+            min_cos_ws = min(min_cos_ws, p_min_ws)
+            max_diff_ws = max(max_diff_ws, p_max_ws)
+            min_cos_layer = min(min_cos_layer, p_min_ln)
+            max_diff_layer = max(max_diff_layer, p_max_ln)
+            prompt_results.append(
+                {
+                    "prompt_name": pname,
+                    "prompt_len": plen,
+                    "steps": steps,
+                    "exact_token_matches_vs_ws_eager": f"{ws_m}/{steps}",
+                    "exact_token_matches_vs_layer_eager": f"{ln_m}/{steps}",
+                    "min_logits_cosine_vs_ws_eager_fp64": p_min_ws,
+                    "max_logits_abs_diff_vs_ws_eager": p_max_ws,
+                    "min_logits_cosine_vs_layer_eager_fp64": p_min_ln,
+                    "max_logits_abs_diff_vs_layer_eager": p_max_ln,
+                }
+            )
+
+    out = {
+        "id": "mistral_7b_gptq",
+        "checkpoint": checkpoint,
+        "runtime_class": "NativeModelRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs workspace eager & layer-native eager",
+        "claimed": True,
+        "graph_captured": len(buckets_seen) > 0,
+        "graph_replayed": True,
+        "captured_graph_buckets": sorted(buckets_seen),
+        "graph_fallback_count": int(rt.graph_fallback_count),
+        "replay_forbidden_aten": replay_forbidden,
+        "total_token_matches": ws_matches_total,
+        "total_token_steps": total_steps,
+        "token_parity": f"{ws_matches_total}/{total_steps}",
+        "layer_eager_token_parity": f"{layer_matches_total}/{total_steps}",
+        "global_min_logits_cosine_fp64": min_cos_ws,
+        "global_max_logits_abs_diff": max_diff_ws,
+        "global_min_logits_cosine_vs_layer_eager_fp64": min_cos_layer,
+        "global_max_logits_abs_diff_vs_layer_eager": max_diff_layer,
+        "prompts": prompt_results,
+    }
+    del rt, lm_w_t
+    return out
 
 
 def _qualify_hf_causal_lm(
@@ -186,37 +529,10 @@ def _qualify_hf_causal_lm(
         finally:
             torch.cuda.set_sync_debug_mode("default")
 
-        # CUDA Graph runtime verification when claimed
+        # CUDA Graph runtime verification when claimed (3 prefixes x 32 steps = 96 steps)
         graph_info: dict[str, Any] = {"claimed": test_cuda_graph}
         if test_cuda_graph:
-            rt = NativeFP16DecoderRuntime(graph, weights, max_seq_len=128, use_cuda_graph=True)
-            toks_graph, _ = rt.generate(ids[0].tolist(), max_new_tokens=6)
-            rt_eager = NativeFP16DecoderRuntime(
-                graph, weights, max_seq_len=128, use_cuda_graph=False
-            )
-            toks_eager, _ = rt_eager.generate(ids[0].tolist(), max_new_tokens=6)
-            # Audited replay check
-            rt.prefill(ids)
-            ws = rt._get_or_create_workspace(1)
-            b_len = rt._select_bucket(int(ids.shape[1]))
-            g_obj = rt._capture_full_step_graph(ws, b_len)
-            with DispatchAuditSession(
-                f"{model_id}_cuda_graph_replay", min_cutile_launches=0, enforce=True
-            ) as gs:
-                g_obj.replay()
-            graph_info.update(
-                {
-                    "graph_captured": b_len in ws.graphs_by_bucket,
-                    "graph_replayed": True,
-                    "graph_fallback_count": int(rt.graph_fallback_count),
-                    "replay_forbidden_aten": int(gs.metadata.total_forbidden_compute),
-                    "graph_vs_eager_exact_tokens": sum(
-                        int(a == b) for a, b in zip(toks_graph, toks_eager, strict=True)
-                    ),
-                    "graph_vs_eager_total_tokens": len(toks_eager),
-                }
-            )
-            del rt, rt_eager
+            graph_info = _verify_fp16_runtime_graph_vs_eager(model_id, repo_or_path, graph, weights)
 
     cos_b0 = _cos(inter["block_0"][0, -1].cpu(), ref_b0)
     cos_bmid = _cos(inter["block_mid"][0, -1].cpu(), ref_bmid)
@@ -240,6 +556,39 @@ def _qualify_hf_causal_lm(
         if is_moe
         else np_gates["fp16_decoder_final_cosine_min"]
     )
+    min_i = (
+        np_gates["fp16_moe_intermediate_cosine_min"]
+        if is_moe
+        else np_gates["fp16_decoder_intermediate_cosine_min"]
+    )
+    frozen_evals = {
+        "final_cosine": _gate(cos_final, ">=", min_c),
+        "block_0_cosine": _gate(cos_b0, ">=", min_i),
+        "block_mid_cosine": _gate(cos_bmid, ">=", min_i),
+        "final_norm_cosine": _gate(cos_fn, ">=", min_i),
+        "cross_page_vs_uncached_cosine": _gate(
+            cos_cp, ">=", np_gates["paged_decode_cross_page_cosine_min"]
+        ),
+        "cross_page_vs_single_page_cosine": _gate(
+            cos_sp, ">=", np_gates["paged_decode_cross_page_cosine_min"]
+        ),
+        "cross_page_vs_single_page_max_abs_diff": _gate(
+            diff_sp, "<=", np_gates["paged_decode_cross_page_max_abs_diff"]
+        ),
+        "cached_decode_vs_hf_min_cosine": _gate(min(cos_hf_dec), ">=", min_c),
+        "cuda_sync_debug_error_clean": _gate(sync_clean, "==", True),
+    }
+    if test_cuda_graph:
+        frozen_evals["cuda_graph_token_matches"] = _gate(
+            graph_info["total_token_matches"], "==", graph_info["total_token_steps"]
+        )
+        frozen_evals["cuda_graph_min_logits_cosine"] = _gate(
+            graph_info["global_min_logits_cosine_fp64"], ">=", 0.999
+        )
+        frozen_evals["cuda_graph_fallback_count"] = _gate(
+            graph_info["graph_fallback_count"], "==", 0
+        )
+
     native_ok = (
         audit_prefill["native_execution"]
         and audit_dec["native_execution"]
@@ -253,24 +602,11 @@ def _qualify_hf_causal_lm(
                 graph_info.get("graph_captured")
                 and graph_info.get("graph_replayed")
                 and graph_info.get("graph_fallback_count") == 0
+                and graph_info.get("replay_forbidden_aten", 0) == 0
             )
         )
     )
-    parity_ok = (
-        cos_b0 >= np_gates["fp16_decoder_intermediate_cosine_min"]
-        and cos_bmid >= np_gates["fp16_decoder_intermediate_cosine_min"]
-        and cos_fn >= np_gates["fp16_decoder_intermediate_cosine_min"]
-        and cos_final >= min_c
-        and cos_cp >= np_gates["paged_decode_cross_page_cosine_min"]
-        and cos_sp >= np_gates["paged_decode_cross_page_cosine_min"]
-        and diff_sp <= np_gates["paged_decode_cross_page_max_abs_diff"]
-        and min(cos_hf_dec) >= min_c
-        and (
-            not test_cuda_graph
-            or graph_info.get("graph_vs_eager_exact_tokens")
-            == graph_info.get("graph_vs_eager_total_tokens")
-        )
-    )
+    parity_ok = all(v["passed"] for v in frozen_evals.values())
 
     rec = {
         "id": model_id,
@@ -283,6 +619,7 @@ def _qualify_hf_causal_lm(
         ),
         "native_dispatch_verdict": "PASS" if native_ok else "FAIL",
         "numerical_parity_verdict": "PASS" if parity_ok else "FAIL",
+        "frozen_gate_evaluations": frozen_evals,
         "intermediate_parity": {
             "block_0_cos": cos_b0,
             "block_mid_cos": cos_bmid,
@@ -324,7 +661,6 @@ def _qualify_mistral_and_mixtral(which: str, budgets: dict[str, Any]) -> dict[st
     from cutile_forge.engine.kv_cache import PagedKVCache
     from cutile_forge.engine.model import Mistral7B
     from cutile_forge.engine.weight_loader import load_gptq_weights
-    from cutile_forge.runtime.native_engine import NativeModelRuntime
 
     is_mix = which == "mixtral_8x7b_gptq"
     path = (
@@ -393,22 +729,27 @@ def _qualify_mistral_and_mixtral(which: str, budgets: dict[str, Any]) -> dict[st
 
         graph_info: dict[str, Any] = {"claimed": not is_mix}
         if not is_mix:
-            rt = NativeModelRuntime(model, max_seq_len=128, kv_dtype="fp16", use_cuda_graph=True)
-            _ = rt.generate(ids[0].tolist(), max_new_tokens=6)
-            ws = rt._get_or_create_workspace(1)
-            b_len = rt._select_bucket(int(ids.shape[1]))
-            graph_info.update(
-                {
-                    "graph_captured": b_len in ws.graphs_by_bucket,
-                    "graph_replayed": True,
-                    "graph_fallback_count": int(rt.graph_fallback_count),
-                }
-            )
-            del rt
+            graph_info = _verify_mistral_gptq_graph_vs_eager(path, model)
 
     cos_p = _cos(cu_pref[0, -1], pt_pref[0, -1])
     cos_d = _cos(cu_dec[0, -1], pt_dec[0, -1])
     min_c = budgets["numerical_parity_gates"]["int4_gptq_final_cosine_min"]
+    frozen_evals = {
+        "prefill_step15_cosine": _gate(cos_p, ">=", min_c),
+        "decode_step17_cosine": _gate(cos_d, ">=", min_c),
+        "cuda_sync_debug_error_clean": _gate(sync_clean, "==", True),
+    }
+    if not is_mix:
+        frozen_evals["cuda_graph_token_matches"] = _gate(
+            graph_info["total_token_matches"], "==", graph_info["total_token_steps"]
+        )
+        frozen_evals["cuda_graph_min_logits_cosine"] = _gate(
+            graph_info["global_min_logits_cosine_fp64"], ">=", 0.999
+        )
+        frozen_evals["cuda_graph_fallback_count"] = _gate(
+            graph_info["graph_fallback_count"], "==", 0
+        )
+
     native_ok = (
         aud_p.metadata.native_execution
         and aud_d.metadata.native_execution
@@ -417,18 +758,24 @@ def _qualify_mistral_and_mixtral(which: str, budgets: dict[str, Any]) -> dict[st
         and sync_clean
         and (
             is_mix
-            or (graph_info.get("graph_captured") and graph_info.get("graph_fallback_count") == 0)
+            or (
+                graph_info.get("graph_captured")
+                and graph_info.get("graph_fallback_count") == 0
+                and graph_info.get("replay_forbidden_aten", 0) == 0
+            )
         )
     )
-    parity_ok = cos_p >= min_c and cos_d >= min_c
+    parity_ok = all(v["passed"] for v in frozen_evals.values())
     rec = {
         "id": which,
         "family": "moe" if is_mix else "decoder_only",
         "checkpoint": path,
         "dtype_or_quant": "gptq_int4",
-        "stages_covered": f"embed + {cfg.num_hidden_layers}L ({'8-exp top-2 MoE' if is_mix else 'SWA dense'}) + paged_decode + lm_head",
+        "stages_covered": f"embed + {cfg.num_hidden_layers}L ({'8-exp top-2 MoE' if is_mix else 'SWA dense'}) + paged_decode + lm_head"
+        + (" + bucketed_cuda_graph" if not is_mix else ""),
         "native_dispatch_verdict": "PASS" if native_ok else "FAIL",
         "numerical_parity_verdict": "PASS" if parity_ok else "FAIL",
+        "frozen_gate_evaluations": frozen_evals,
         "intermediate_parity": {"prefill_step15_cos": cos_p},
         "final_output_parity": {
             "cosine_vs_ref": cos_d,
@@ -659,6 +1006,24 @@ def _qualify_deepseek_moe(budgets: dict[str, Any]) -> dict[str, Any]:
     ]
     np_gates = budgets["numerical_parity_gates"]
     min_c = np_gates["fp16_moe_final_cosine_min"]
+    min_i = np_gates["fp16_moe_intermediate_cosine_min"]
+    frozen_evals = {
+        "final_cosine": _gate(cos_final, ">=", min_c),
+        "block_0_cosine": _gate(cos_b0, ">=", min_i),
+        "block_mid_cosine": _gate(cos_bmid, ">=", min_i),
+        "final_norm_cosine": _gate(cos_fn, ">=", min_i),
+        "cross_page_vs_uncached_cosine": _gate(
+            cos_cp, ">=", np_gates["paged_decode_cross_page_cosine_min"]
+        ),
+        "cross_page_vs_single_page_cosine": _gate(
+            cos_sp, ">=", np_gates["paged_decode_cross_page_cosine_min"]
+        ),
+        "cross_page_vs_single_page_max_abs_diff": _gate(
+            diff_sp, "<=", np_gates["paged_decode_cross_page_max_abs_diff"]
+        ),
+        "cached_decode_vs_hf_min_cosine": _gate(min(cos_hf_dec), ">=", min_c),
+        "cuda_sync_debug_error_clean": _gate(sync_clean, "==", True),
+    }
     native_ok = (
         audit_prefill["native_execution"]
         and audit_dec["native_execution"]
@@ -668,28 +1033,21 @@ def _qualify_deepseek_moe(budgets: dict[str, Any]) -> dict[str, Any]:
         and audit_dec["metadata_activation_ops"] == []
         and sync_clean
     )
-    parity_ok = (
-        cos_b0 >= np_gates["fp16_decoder_intermediate_cosine_min"]
-        and cos_bmid >= np_gates["fp16_decoder_intermediate_cosine_min"]
-        and cos_fn >= np_gates["fp16_decoder_intermediate_cosine_min"]
-        and cos_final >= min_c
-        and cos_cp >= np_gates["paged_decode_cross_page_cosine_min"]
-        and cos_sp >= np_gates["paged_decode_cross_page_cosine_min"]
-        and diff_sp <= np_gates["paged_decode_cross_page_max_abs_diff"]
-        and min(cos_hf_dec) >= min_c
-    )
+    parity_ok = all(v["passed"] for v in frozen_evals.values())
     rec = {
         "id": "deepseek_moe_3b",
         "family": "moe",
         "checkpoint": repo,
         "dtype_or_quant": "float16 (from bf16 safetensors)",
         "stages_covered": f"embed + 1 dense + {graph.num_layers - 1}L MoE (64 experts top-6 + 2 shared) + cross_page_decode + lm_head",
+        "reference_kind": "composed_transformers (LlamaForCausalLM + DeepseekV2Moe, trust_remote_code=False)",
         "native_scope_note": (
             "Built-in transformers DeepseekV2Config rejects kv_lora_rank=null when use_mla=false; "
             "reference constructed from transformers LlamaForCausalLM + DeepseekV2Moe with trust_remote_code=False."
         ),
         "native_dispatch_verdict": "PASS" if native_ok else "FAIL",
         "numerical_parity_verdict": "PASS" if parity_ok else "FAIL",
+        "frozen_gate_evaluations": frozen_evals,
         "intermediate_parity": {
             "block_0_cos": cos_b0,
             "block_mid_cos": cos_bmid,
@@ -910,6 +1268,17 @@ def _qualify_qwen_moe_gptq(budgets: dict[str, Any]) -> dict[str, Any]:
     cos_cp = _cos(cu_s17_cpu, cu_full_cpu)
     diff_cp = _max_diff(cu_s17_cpu, cu_full_cpu)
     min_c = budgets["numerical_parity_gates"]["int4_gptq_final_cosine_min"]
+    frozen_evals = {
+        "final_cosine_vs_transformers_cpu_bf16": _gate(cos_final, ">=", min_c),
+        "final_cosine_vs_dequant_pt": _gate(cos_pt, ">=", min_c),
+        "cross_page_vs_uncached_cosine": _gate(
+            cos_cp, ">=", budgets["numerical_parity_gates"]["paged_decode_cross_page_cosine_min"]
+        ),
+        "cross_page_max_abs_diff": _gate(
+            diff_cp, "<=", budgets["numerical_parity_gates"]["paged_decode_cross_page_max_abs_diff"]
+        ),
+        "cuda_sync_debug_error_clean": _gate(sync_clean, "==", True),
+    }
     native_ok = (
         aud_pref["native_execution"]
         and aud_dec["native_execution"]
@@ -917,19 +1286,17 @@ def _qualify_qwen_moe_gptq(budgets: dict[str, Any]) -> dict[str, Any]:
         and aud_dec["total_forbidden_compute"] == 0
         and sync_clean
     )
-    parity_ok = (
-        cos_final >= min_c
-        and cos_pt >= min_c
-        and cos_cp >= budgets["numerical_parity_gates"]["paged_decode_cross_page_cosine_min"]
-    )
+    parity_ok = all(v["passed"] for v in frozen_evals.values())
     rec = {
         "id": "qwen1_5_moe_a2_7b_gptq",
         "family": "moe",
         "checkpoint": "Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4",
         "dtype_or_quant": "gptq_int4",
         "stages_covered": "embed + 24L (60 experts top-4 + shared_expert_gate) + cross_page_decode + lm_head",
+        "reference_kind": "dequantized_cpu_bf16_transformers (Qwen2MoeForCausalLM)",
         "native_dispatch_verdict": "PASS" if native_ok else "FAIL",
         "numerical_parity_verdict": "PASS" if parity_ok else "FAIL",
+        "frozen_gate_evaluations": frozen_evals,
         "intermediate_parity": {"block_0_cos": cos_b0},
         "final_output_parity": {
             "cosine_vs_ref": cos_final,
@@ -988,6 +1355,10 @@ def _qualify_vision(budgets: dict[str, Any]) -> list[dict[str, Any]]:
         )
     cos_v = _cos(cu_v.cpu(), ref_log)
     cos_vh = _cos(inter_v["last_block"].cpu(), ref_hid)
+    vit_evals = {
+        "final_cosine": _gate(cos_v, ">=", np_g["vision_final_cosine_min"]),
+        "last_block_cosine": _gate(cos_vh, ">=", np_g["vision_intermediate_cosine_min"]),
+    }
     recs.append(
         {
             "id": "vit_base_patch16_224",
@@ -1001,13 +1372,9 @@ def _qualify_vision(budgets: dict[str, Any]) -> list[dict[str, Any]]:
                 else "FAIL"
             ),
             "numerical_parity_verdict": (
-                "PASS"
-                if (
-                    cos_v >= np_g["vision_final_cosine_min"]
-                    and cos_vh >= np_g["vision_intermediate_cosine_min"]
-                )
-                else "FAIL"
+                "PASS" if all(v["passed"] for v in vit_evals.values()) else "FAIL"
             ),
+            "frozen_gate_evaluations": vit_evals,
             "intermediate_parity": {"last_block_cos": cos_vh},
             "final_output_parity": {
                 "cosine_vs_ref": cos_v,
@@ -1044,6 +1411,10 @@ def _qualify_vision(budgets: dict[str, Any]) -> list[dict[str, Any]]:
         )
     cos_se = _cos(inter_s["encoder_last_hidden"].cpu(), ref_enc)
     cos_sp = _cos(cu_s.cpu(), ref_pool)
+    sig_evals = {
+        "encoder_last_hidden_cosine": _gate(cos_se, ">=", np_g["vision_intermediate_cosine_min"]),
+        "final_pooler_cosine": _gate(cos_sp, ">=", np_g["vision_final_cosine_min"]),
+    }
     recs.append(
         {
             "id": "siglip_base_patch16_224",
@@ -1057,13 +1428,9 @@ def _qualify_vision(budgets: dict[str, Any]) -> list[dict[str, Any]]:
                 else "FAIL"
             ),
             "numerical_parity_verdict": (
-                "PASS"
-                if (
-                    cos_se >= np_g["vision_intermediate_cosine_min"]
-                    and cos_sp >= np_g["vision_final_cosine_min"]
-                )
-                else "FAIL"
+                "PASS" if all(v["passed"] for v in sig_evals.values()) else "FAIL"
             ),
+            "frozen_gate_evaluations": sig_evals,
             "intermediate_parity": {"encoder_last_hidden_cos": cos_se},
             "final_output_parity": {
                 "cosine_vs_ref": cos_sp,
@@ -1097,6 +1464,9 @@ def _qualify_vision(budgets: dict[str, Any]) -> list[dict[str, Any]]:
             w_c, capture_intermediates=True, pixel_values=pix
         )
     cos_cp = _cos(cu_c.cpu(), ref_cpool)
+    clip_evals = {
+        "final_projection_cosine": _gate(cos_cp, ">=", np_g["vision_final_cosine_min"]),
+    }
     recs.append(
         {
             "id": "clip_vit_base_patch32",
@@ -1110,8 +1480,9 @@ def _qualify_vision(budgets: dict[str, Any]) -> list[dict[str, Any]]:
                 else "FAIL"
             ),
             "numerical_parity_verdict": (
-                "PASS" if cos_cp >= np_g["vision_final_cosine_min"] else "FAIL"
+                "PASS" if clip_evals["final_projection_cosine"]["passed"] else "FAIL"
             ),
+            "frozen_gate_evaluations": clip_evals,
             "intermediate_parity": {},
             "final_output_parity": {
                 "cosine_vs_ref": cos_cp,
@@ -1189,21 +1560,27 @@ def _qualify_audio(budgets: dict[str, Any]) -> list[dict[str, Any]]:
                     w, feat, dec_start, max_new_tokens=18, page_size=16, use_cutile=True
                 )
 
-        cos_e = _cos(enc_cu.cpu(), enc_ref)
+        enc_cos_info = _cos_detail(enc_cu.cpu(), enc_ref)
+        cos_e = enc_cos_info["cosine_fp64"]
         cos_d = _cos(dec_cu.cpu(), dec_ref)
         n_cmp = min(len(gen_ref), len(gen_cu))
         match_n = sum(int(a == b) for a, b in zip(gen_ref[:n_cmp], gen_cu[:n_cmp], strict=True))
         ratio = match_n / max(1, n_cmp)
+        audio_evals = {
+            "audio_encoder_cosine_min": _gate(cos_e, ">=", np_g["audio_encoder_cosine_min"]),
+            "audio_decoder_logits_cosine_min": _gate(
+                cos_d, ">=", np_g["audio_decoder_logits_cosine_min"]
+            ),
+            "audio_greedy_token_match_min_ratio": _gate(
+                ratio, ">=", np_g["audio_greedy_token_match_min_ratio"]
+            ),
+        }
         native_ok = (
             sess.metadata.native_execution
             and sess.metadata.total_forbidden_compute == 0
             and sess.metadata.total_cutile_launches > 0
         )
-        parity_ok = (
-            cos_e >= np_g["audio_encoder_cosine_min"]
-            and cos_d >= np_g["audio_decoder_logits_cosine_min"]
-            and ratio >= np_g["audio_greedy_token_match_min_ratio"]
-        )
+        parity_ok = all(v["passed"] for v in audio_evals.values())
         rec = {
             "id": model_id,
             "family": "audio_seq2seq",
@@ -1212,13 +1589,19 @@ def _qualify_audio(budgets: dict[str, Any]) -> list[dict[str, Any]]:
             "stages_covered": f"conv_stem + {len(graph.encoder_layers)}L enc + {len(graph.decoder_layers)}L causal/cross_attn dec + 18-step greedy gen",
             "native_dispatch_verdict": "PASS" if native_ok else "FAIL",
             "numerical_parity_verdict": "PASS" if parity_ok else "FAIL",
+            "frozen_gate_evaluations": audio_evals,
             "intermediate_parity": {
                 "encoder_hidden_cos": cos_e,
+                "encoder_per_frame_cos_mean_fp64": enc_cos_info.get("per_row_cos_mean_fp64"),
+                "encoder_per_frame_cos_min_fp64": enc_cos_info.get("per_row_cos_min_fp64"),
+                "encoder_max_abs_diff": enc_cos_info["max_abs_diff"],
+                "encoder_numel": enc_cos_info["numel"],
                 "decoder_prefill_logits_cos": cos_d,
+                "decoder_prefill_logits_max_abs_diff": _max_diff(dec_cu.cpu(), dec_ref),
             },
             "final_output_parity": {
                 "greedy_token_match": f"{match_n}/{n_cmp}",
-                "match_ratio": round(ratio, 4),
+                "match_ratio": ratio,
             },
             "audit_generate": sess.metadata.to_dict(),
         }
@@ -1292,22 +1675,37 @@ def _qualify_multimodal(budgets: dict[str, Any]) -> list[dict[str, Any]]:
 
     cos_ps = _cos(cu_p_s[0, -1].cpu(), ref_pref_s)
     cos_ds = _cos(cu_d_s[0, -1].cpu(), ref_dec_s)
-    dec_k_s = ",".join(aud_d_s["cutile_kernel_launches"].keys()).lower()
-    pref_k_s = ",".join(aud_p_s["cutile_kernel_launches"].keys()).lower()
+    sc_ps = aud_p_s["stage_call_counts"]
+    sc_ds = aud_d_s["stage_call_counts"]
+    n_vis_s = len(g_s.input_stage.vision_blocks)
     no_vis_on_dec_s = (
-        ("layernorm_kernel" in pref_k_s)
-        and ("layernorm_kernel" not in dec_k_s)
-        and ("gelu" not in dec_k_s)
-        and ("gemm_fp16_bias_kernel" not in dec_k_s)
-        and ("conv2d" not in dec_k_s)
+        sc_ps.get("vision_patch_embed", 0) == 1
+        and sc_ps.get("vision_encoder_block", 0) == n_vis_s
+        and sc_ps.get("multimodal_projector", 0) == 1
+        and sc_ps.get("text_embedding", 0) == 1
+        and sc_ps.get("decoder_block", 0) == g_s.num_layers
+        and sc_ds.get("vision_patch_embed", 0) == 0
+        and sc_ds.get("vision_encoder_block", 0) == 0
+        and sc_ds.get("vision_post_layernorm", 0) == 0
+        and sc_ds.get("multimodal_projector", 0) == 0
+        and sc_ds.get("text_embedding", 0) == 1
+        and sc_ds.get("decoder_block", 0) == g_s.num_layers
     )
+    smol_evals = {
+        "multimodal_prefill_cosine": _gate(cos_ps, ">=", np_g["multimodal_prefill_cosine_min"]),
+        "multimodal_cached_decode_cosine": _gate(
+            cos_ds, ">=", np_g["multimodal_cached_decode_cosine_min"]
+        ),
+        "image_conditioning_delta": _gate(cond_diff_s, ">", 0.1),
+        "vision_skipped_on_decode_stage_counts": _gate(no_vis_on_dec_s, "==", True),
+    }
     recs.append(
         {
             "id": "smolvlm_256m",
             "family": "multimodal",
             "checkpoint": repo_s,
             "dtype_or_quant": "float16",
-            "stages_covered": "SigLIP 12L + pixel_shuffle(4) linear + 64 <image> scatter + 30L Llama-3 cached text decode",
+            "stages_covered": f"SigLIP {n_vis_s}L + pixel_shuffle(4) linear + 64 <image> scatter + {g_s.num_layers}L Llama-3 cached text decode",
             "native_dispatch_verdict": (
                 "PASS"
                 if (
@@ -1320,14 +1718,9 @@ def _qualify_multimodal(budgets: dict[str, Any]) -> list[dict[str, Any]]:
                 else "FAIL"
             ),
             "numerical_parity_verdict": (
-                "PASS"
-                if (
-                    cos_ps >= np_g["multimodal_prefill_cosine_min"]
-                    and cos_ds >= np_g["multimodal_cached_decode_cosine_min"]
-                    and cond_diff_s > 0.1
-                )
-                else "FAIL"
+                "PASS" if all(v["passed"] for v in smol_evals.values()) else "FAIL"
             ),
+            "frozen_gate_evaluations": smol_evals,
             "intermediate_parity": {
                 "vision_projected_shape": list(inter_s["vision_projected"].shape)
             },
@@ -1336,6 +1729,8 @@ def _qualify_multimodal(budgets: dict[str, Any]) -> list[dict[str, Any]]:
                 "cached_decode_cos": cos_ds,
                 "image_conditioning_delta": cond_diff_s,
                 "vision_skipped_on_decode": no_vis_on_dec_s,
+                "prefill_stage_counts": sc_ps,
+                "decode_stage_counts": sc_ds,
             },
             "audit_prefill": aud_p_s,
             "audit_decode": aud_d_s,
@@ -1409,22 +1804,37 @@ def _qualify_multimodal(budgets: dict[str, Any]) -> list[dict[str, Any]]:
 
     cos_pl = _cos(cu_p_l[0, -1].cpu(), ref_pref_l)
     cos_dl = _cos(cu_d_l[0, -1].cpu(), ref_dec_l)
-    dec_k_l = ",".join(aud_d_l["cutile_kernel_launches"].keys()).lower()
-    pref_k_l = ",".join(aud_p_l["cutile_kernel_launches"].keys()).lower()
+    sc_pl = aud_p_l["stage_call_counts"]
+    sc_dl = aud_d_l["stage_call_counts"]
+    n_vis_l = len(g_l.input_stage.vision_blocks)
     no_vis_on_dec_l = (
-        ("layernorm_kernel" in pref_k_l)
-        and ("layernorm_kernel" not in dec_k_l)
-        and ("gelu" not in dec_k_l)
-        and ("gemm_fp16_bias_kernel" not in dec_k_l)
-        and ("conv2d" not in dec_k_l)
+        sc_pl.get("vision_patch_embed", 0) == 1
+        and sc_pl.get("vision_encoder_block", 0) == n_vis_l
+        and sc_pl.get("multimodal_projector", 0) == 1
+        and sc_pl.get("text_embedding", 0) == 1
+        and sc_pl.get("decoder_block", 0) == g_l.num_layers
+        and sc_dl.get("vision_patch_embed", 0) == 0
+        and sc_dl.get("vision_encoder_block", 0) == 0
+        and sc_dl.get("vision_post_layernorm", 0) == 0
+        and sc_dl.get("multimodal_projector", 0) == 0
+        and sc_dl.get("text_embedding", 0) == 1
+        and sc_dl.get("decoder_block", 0) == g_l.num_layers
     )
+    llava_evals = {
+        "multimodal_prefill_cosine": _gate(cos_pl, ">=", np_g["multimodal_prefill_cosine_min"]),
+        "multimodal_cached_decode_cosine": _gate(
+            cos_dl, ">=", np_g["multimodal_cached_decode_cosine_min"]
+        ),
+        "image_conditioning_delta": _gate(cond_diff_l, ">", 0.1),
+        "vision_skipped_on_decode_stage_counts": _gate(no_vis_on_dec_l, "==", True),
+    }
     recs.append(
         {
             "id": "llava_1_5_7b",
             "family": "multimodal",
             "checkpoint": repo_l,
             "dtype_or_quant": "float16",
-            "stages_covered": "CLIP ViT-L/14 + 2L GELU MLP + 576 <image> scatter + 32L Llama-2 cached decode",
+            "stages_covered": f"CLIP ViT-L/14 {n_vis_l}L + 2L GELU MLP + 576 <image> scatter + {g_l.num_layers}L Llama-2 cached decode",
             "native_dispatch_verdict": (
                 "PASS"
                 if (
@@ -1437,14 +1847,9 @@ def _qualify_multimodal(budgets: dict[str, Any]) -> list[dict[str, Any]]:
                 else "FAIL"
             ),
             "numerical_parity_verdict": (
-                "PASS"
-                if (
-                    cos_pl >= np_g["multimodal_prefill_cosine_min"]
-                    and cos_dl >= np_g["multimodal_cached_decode_cosine_min"]
-                    and cond_diff_l > 0.1
-                )
-                else "FAIL"
+                "PASS" if all(v["passed"] for v in llava_evals.values()) else "FAIL"
             ),
+            "frozen_gate_evaluations": llava_evals,
             "intermediate_parity": {
                 "vision_projected_shape": list(inter_l["vision_projected"].shape)
             },
@@ -1453,6 +1858,8 @@ def _qualify_multimodal(budgets: dict[str, Any]) -> list[dict[str, Any]]:
                 "cached_decode_cos": cos_dl,
                 "image_conditioning_delta": cond_diff_l,
                 "vision_skipped_on_decode": no_vis_on_dec_l,
+                "prefill_stage_counts": sc_pl,
+                "decode_stage_counts": sc_dl,
             },
             "audit_prefill": aud_p_l,
             "audit_decode": aud_d_l,
@@ -1521,6 +1928,14 @@ def _qualify_diffusion(budgets: dict[str, Any]) -> list[dict[str, Any]]:
 
     cos_1 = _cos(cu_one.cpu(), ref_one)
     cos_10 = _cos(lat_cu_cpu, lat_ref_cpu)
+    dit_evals = {
+        "diffusion_single_step_cosine": _gate(
+            cos_1, ">=", np_g["diffusion_single_step_cosine_min"]
+        ),
+        "diffusion_multistep_denoised_cosine": _gate(
+            cos_10, ">=", np_g["diffusion_multistep_denoised_cosine_min"]
+        ),
+    }
     recs.append(
         {
             "id": "dit_xl_2_256",
@@ -1528,6 +1943,7 @@ def _qualify_diffusion(budgets: dict[str, Any]) -> list[dict[str, Any]]:
             "checkpoint": repo_d,
             "dtype_or_quant": "float16",
             "stages_covered": "native denoiser (patch + t/class AdaLN-Zero + 28L + unpatchify) + 10-step host DDIM CFG loop",
+            "execution_scope": "native_denoiser_only (host/PyTorch DDIMScheduler + CFG blend; VAE excluded)",
             "native_scope_note": "Denoiser transformer runs 100% natively in CuTile; CFG blend & DDIMScheduler step run in host/PyTorch; VAE excluded.",
             "native_dispatch_verdict": (
                 "PASS"
@@ -1535,13 +1951,9 @@ def _qualify_diffusion(budgets: dict[str, Any]) -> list[dict[str, Any]]:
                 else "FAIL"
             ),
             "numerical_parity_verdict": (
-                "PASS"
-                if (
-                    cos_1 >= np_g["diffusion_single_step_cosine_min"]
-                    and cos_10 >= np_g["diffusion_multistep_denoised_cosine_min"]
-                )
-                else "FAIL"
+                "PASS" if all(v["passed"] for v in dit_evals.values()) else "FAIL"
             ),
+            "frozen_gate_evaluations": dit_evals,
             "intermediate_parity": {
                 "single_step_cos": cos_1,
                 "single_step_max_abs_diff": _max_diff(cu_one.cpu(), ref_one),
@@ -1615,6 +2027,14 @@ def _qualify_diffusion(budgets: dict[str, Any]) -> list[dict[str, Any]]:
 
     cos_p1 = _cos(cu_p1.cpu(), ref_p1)
     cos_p10 = _cos(lat_p_cu_cpu, lat_p_ref_cpu)
+    pix_evals = {
+        "diffusion_single_step_cosine": _gate(
+            cos_p1, ">=", np_g["diffusion_single_step_cosine_min"]
+        ),
+        "diffusion_multistep_denoised_cosine": _gate(
+            cos_p10, ">=", np_g["diffusion_multistep_denoised_cosine_min"]
+        ),
+    }
     recs.append(
         {
             "id": "pixart_sigma_xl_2_256",
@@ -1622,6 +2042,7 @@ def _qualify_diffusion(budgets: dict[str, Any]) -> list[dict[str, Any]]:
             "checkpoint": repo_p,
             "dtype_or_quant": "float16",
             "stages_covered": "native denoiser (patch + AdaLN-Single + cap_proj + 28L self/cross-attn + unpatchify) + 10-step host DDIM CFG",
+            "execution_scope": "native_denoiser_only (host/PyTorch DDIMScheduler + CFG blend; T5/VAE excluded)",
             "native_scope_note": "PixArt denoiser runs 100% natively in CuTile; CFG blend & DDIMScheduler step run in host/PyTorch; T5/VAE excluded.",
             "native_dispatch_verdict": (
                 "PASS"
@@ -1629,13 +2050,9 @@ def _qualify_diffusion(budgets: dict[str, Any]) -> list[dict[str, Any]]:
                 else "FAIL"
             ),
             "numerical_parity_verdict": (
-                "PASS"
-                if (
-                    cos_p1 >= np_g["diffusion_single_step_cosine_min"]
-                    and cos_p10 >= np_g["diffusion_multistep_denoised_cosine_min"]
-                )
-                else "FAIL"
+                "PASS" if all(v["passed"] for v in pix_evals.values()) else "FAIL"
             ),
+            "frozen_gate_evaluations": pix_evals,
             "intermediate_parity": {
                 "single_step_cos": cos_p1,
                 "single_step_max_abs_diff": _max_diff(cu_p1.cpu(), ref_p1),
@@ -1728,31 +2145,94 @@ def main() -> None:
         results.extend(_qualify_diffusion(budgets))
 
     # Reassemble complete matrix from dispatch_traces/*.json
+    src_sha = _git_rev("HEAD")
+    tree_sha = _git_rev("HEAD:cutile_forge")
     all_traces = [json.loads(p.read_text()) for p in sorted(TRACE_DIR.glob("*.json"))]
     (ARTIFACT_DIR / "coverage_matrix.json").write_text(
-        json.dumps({"models": all_traces}, indent=2) + "\n"
+        json.dumps(
+            {
+                "tested_source_sha": src_sha,
+                "cutile_forge_tree_sha": tree_sha,
+                "audited_checkpoint_count": len(all_traces),
+                "models": all_traces,
+            },
+            indent=2,
+        )
+        + "\n"
     )
 
     lines = [
-        "# Phase 26 Universal Native Model Coverage Matrix (`v4.2.0-candidate`)",
+        "# Phase 26 Real-Checkpoint Architecture Qualification Matrix (18 Audited Checkpoints Across 6 Families)",
         "",
-        "| ID | Family | Checkpoint | Dtype/Quant | Native Dispatch | Numerical Parity | Final Parity / Detail |",
-        "|---|---|---|---|---|---|---|",
+        f"- Tested Source SHA: `{src_sha}` | `cutile_forge` Tree SHA: `{tree_sha}`",
+        "- Metric: Unclamped FP64 cosine similarity (`dot(f64, f64) / (norm_f64 * norm_f64)`); greedy token match kept separate.",
+        "",
+        "| ID | Family | Checkpoint | Dtype/Quant | Native Dispatch | Numerical Parity | Final Parity / Detail | Scope / Reference |",
+        "|---|---|---|---|---|---|---|---|",
     ]
+    graph_models: list[dict[str, Any]] = []
     for r in all_traces:
         fp = r.get("final_output_parity", {})
         if "cosine_vs_ref" in fp:
-            detail = f"cos={fp['cosine_vs_ref']}"
+            detail = f"cos={fp['cosine_vs_ref']:.6f}"
         elif "ddim_10step_denoised_cos" in fp:
-            detail = f"1-step={r['intermediate_parity']['single_step_cos']}, 10-step={fp['ddim_10step_denoised_cos']}"
+            detail = f"1-step={r['intermediate_parity']['single_step_cos']:.6f}, 10-step={fp['ddim_10step_denoised_cos']:.6f}"
         elif "prefill_cos" in fp:
-            detail = f"pref={fp['prefill_cos']}, dec={fp['cached_decode_cos']}"
+            detail = f"pref={fp['prefill_cos']:.6f}, dec={fp['cached_decode_cos']:.6f}, vis_dec=0"
         else:
-            detail = f"tok={fp.get('greedy_token_match')}"
+            ip = r.get("intermediate_parity", {})
+            detail = (
+                f"enc={ip.get('encoder_hidden_cos', 0):.6f}, tok={fp.get('greedy_token_match')}"
+            )
+        scope_note = r.get("execution_scope") or r.get("reference_kind") or "Standard HF/GPTQ ref"
         lines.append(
-            f"| `{r['id']}` | `{r['family']}` | `{r['checkpoint']}` | `{r['dtype_or_quant']}` | **{r['native_dispatch_verdict']}** | **{r['numerical_parity_verdict']}** | {detail} |"
+            f"| `{r['id']}` | `{r['family']}` | `{r['checkpoint']}` | `{r['dtype_or_quant']}` | **{r['native_dispatch_verdict']}** | **{r['numerical_parity_verdict']}** | {detail} | {scope_note} |"
         )
+        cg = r.get("cuda_graph", {})
+        if cg.get("claimed"):
+            graph_models.append(cg)
+
     (ARTIFACT_DIR / "coverage_matrix.md").write_text("\n".join(lines) + "\n")
+
+    if graph_models:
+        all_graph_ok = all(
+            g.get("graph_captured")
+            and g.get("graph_replayed")
+            and g.get("graph_fallback_count", -1) == 0
+            and g.get("replay_forbidden_aten", -1) == 0
+            and g.get("total_token_matches", -1) == g.get("total_token_steps", -2)
+            and g.get("global_min_logits_cosine_fp64", 0.0) >= 0.999
+            for g in graph_models
+        )
+        graph_payload = {
+            "tested_source_sha": src_sha,
+            "cutile_forge_tree_sha": tree_sha,
+            "all_passed": all_graph_ok,
+            "prefixes": [
+                {"prompt_name": "page_boundary_prefix_19", "prompt_len": 19, "steps": 32},
+                {"prompt_name": "multi_page_prefix_48", "prompt_len": 48, "steps": 32},
+                {"prompt_name": "bench_prefix_64", "prompt_len": 64, "steps": 32},
+            ],
+            "models": graph_models,
+        }
+        (ARTIFACT_DIR / "cuda_graph_vs_eager_parity.json").write_text(
+            json.dumps(graph_payload, indent=2) + "\n"
+        )
+        glines = [
+            "# Phase 26 Multi-Prefix CUDA Graph Replay vs. Eager Parity Verification",
+            "",
+            f"- Tested Source SHA: `{src_sha}` | `cutile_forge` Tree SHA: `{tree_sha}` | Overall: **{'PASS' if all_graph_ok else 'FAIL'}**",
+            "- Protocol: 3 shared prefixes crossing `block_size=16` boundaries (`len=19, 48, 64`) x 32 decode steps = **96 steps/model**.",
+            "",
+            "| Model ID | Runtime | Buckets Replayed | Fallbacks | Replay Forbidden ATen | Token Parity | Min Logits Cosine (FP64) | Max Logits Abs Diff |",
+            "|---|---|---|---:|---:|---|---:|---:|",
+        ]
+        for g in graph_models:
+            glines.append(
+                f"| `{g['id']}` | `{g['runtime_class']}` | `{g.get('captured_graph_buckets')}` | {g.get('graph_fallback_count')} | {g.get('replay_forbidden_aten')} | {g.get('token_parity')} | {g.get('global_min_logits_cosine_fp64', 0.0):.8f} | {g.get('global_max_logits_abs_diff', 0.0):.6f} |"
+            )
+        (ARTIFACT_DIR / "cuda_graph_vs_eager_parity.md").write_text("\n".join(glines) + "\n")
+
     print(f"\nWrote coverage_matrix.json ({len(all_traces)} traces) & coverage_matrix.md")
 
 

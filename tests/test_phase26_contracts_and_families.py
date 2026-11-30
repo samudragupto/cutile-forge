@@ -24,6 +24,7 @@ from cutile_forge.models import (
     ViTEncoderBlock,
     WeightMappingContract,
     build_model_graph,
+    compute_cosine_fp64,
     init_synthetic_weights,
 )
 
@@ -438,3 +439,88 @@ def test_audio_seq2seq_whisper_and_s2t_encode_decode_generate() -> None:
                 F.cosine_similarity(log_cu.float().view(-1), log_ref.float().view(-1), dim=0)
                 > 0.999
             )
+
+
+def test_fp64_cosine_metric_sanity_unclamped() -> None:
+    """FP64 cosine must stay within [-1.0, 1.0] without clamping where FP32 overflows 1.0."""
+    # Exact reproduction of large FP16 tensor (1, 1500, 384 = 576k elements) where FP32 rounding > 1.0
+    a = torch.full((1, 1500, 384), 0.3, dtype=torch.float16)
+    c32 = float(F.cosine_similarity(a.float().reshape(-1), a.float().reshape(-1), dim=0).item())
+    assert c32 > 1.0, f"Expected FP32 cosine overflow > 1.0 for reproduction, got {c32}"
+
+    res = compute_cosine_fp64(a, a)
+    assert -1.0 <= res["cosine_fp64"] <= 1.0
+    assert res["cosine_fp64"] >= 0.999999999999
+    assert -1.0 <= res["per_row_cos_mean_fp64"] <= 1.0
+    assert -1.0 <= res["per_row_cos_min_fp64"] <= 1.0
+
+    # Near-identical perturbed large tensor where FP32 still exceeds 1.0
+    g = torch.Generator().manual_seed(0)
+    b = (a.float() + torch.randn((1, 1500, 384), generator=g) * 1e-4).half()
+    res_p = compute_cosine_fp64(a, b)
+    assert -1.0 <= res_p["cosine_fp64"] <= 1.0
+    assert res_p["cosine_fp64"] > 0.99999
+
+    # Orthogonal and opposite vectors + shape mismatch error
+    u = torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float16)
+    v = torch.tensor([[0.0, 1.0, 0.0]], dtype=torch.float16)
+    assert abs(compute_cosine_fp64(u, v)["cosine_fp64"]) < 1e-12
+    assert abs(compute_cosine_fp64(u, -u)["cosine_fp64"] + 1.0) < 1e-12
+    with pytest.raises(ValueError, match="shape mismatch"):
+        compute_cosine_fp64(u, torch.zeros((1, 4), dtype=torch.float16))
+
+
+def test_multimodal_stage_counters_prefill_vs_cached_decode() -> None:
+    """Explicit stage counters must show vision stages on prefill and 0 on cached decode."""
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dt = torch.float16 if dev == "cuda" else torch.float32
+    g = build_model_graph(
+        "idefics3",
+        vocab_size=256,
+        hidden_size=128,
+        intermediate_size=256,
+        num_hidden_layers=2,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        head_dim=32,
+        vision_hidden_size=64,
+        vision_intermediate_size=128,
+        vision_num_layers=2,
+        vision_num_heads=4,
+        image_size=64,
+        patch_size=16,
+        scale_factor=4,
+    )
+    w = init_synthetic_weights(g, seed=19, device=dev, dtype=dt)
+    ex = UnifiedModelExecutor(g)
+    pix = torch.randn((1, 3, 64, 64), device=dev, dtype=dt) * 0.25
+    ids_p = torch.randint(0, 256, (1, 5), device=dev, dtype=torch.long)
+    ids_d = torch.randint(0, 256, (1, 1), device=dev, dtype=torch.long)
+    kv = PagedKVCache(2, 2, 32, page_size=16, device=dev, dtype=dt)
+
+    with torch.no_grad():
+        _ = ex.forward(w, input_ids=ids_p, pixel_values=pix)
+        if dev == "cuda":
+            _, aud_p, _ = ex.forward_with_audit(w, input_ids=ids_p, pixel_values=pix, kv_cache=kv)
+            pos = kv.seq_lens_valid(0)
+            _, aud_d, _ = ex.forward_with_audit(
+                w, input_ids=ids_d, pixel_values=None, kv_cache=kv, pos_offset=pos
+            )
+            sc_p = aud_p["stage_call_counts"]
+            sc_d = aud_d["stage_call_counts"]
+        else:
+            _ = ex.forward(w, input_ids=ids_p, pixel_values=pix, kv_cache=kv)
+            sc_p = dict(ex.last_stage_counts)
+            pos = kv.seq_lens_valid(0)
+            _ = ex.forward(w, input_ids=ids_d, pixel_values=None, kv_cache=kv, pos_offset=pos)
+            sc_d = dict(ex.last_stage_counts)
+    assert sc_p["vision_patch_embed"] == 1
+    assert sc_p["vision_encoder_block"] == 2
+    assert sc_p["multimodal_projector"] == 1
+    assert sc_p["decoder_block"] == 2
+    assert sc_d.get("vision_patch_embed", 0) == 0
+    assert sc_d.get("vision_encoder_block", 0) == 0
+    assert sc_d.get("vision_post_layernorm", 0) == 0
+    assert sc_d.get("multimodal_projector", 0) == 0
+    assert sc_d["text_embedding"] == 1
+    assert sc_d["decoder_block"] == 2

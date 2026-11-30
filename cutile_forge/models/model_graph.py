@@ -1236,6 +1236,10 @@ class UnifiedModelExecutor:
         self.graph = graph
         self._rope_cache: dict[tuple[Any, ...], tuple[torch.Tensor, torch.Tensor]] = {}
         self._tfreq_cache: dict[tuple[Any, ...], torch.Tensor] = {}
+        self.last_stage_counts: dict[str, int] = {}
+
+    def _inc_stage(self, stage_name: str, count: int = 1) -> None:
+        self.last_stage_counts[stage_name] = self.last_stage_counts.get(stage_name, 0) + count
 
     def _rms_norm(
         self,
@@ -1943,6 +1947,7 @@ class UnifiedModelExecutor:
         intermediates: dict[str, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         g = self.graph
+        self.last_stage_counts = {}
         t_cond: torch.Tensor | None = None
         t_mod: torch.Tensor | None = None
         t_emb_raw: torch.Tensor | None = None
@@ -1951,6 +1956,7 @@ class UnifiedModelExecutor:
         if isinstance(g.input_stage, TextEmbeddingStage):
             if input_ids is None:
                 raise ValueError("input_ids required for text model")
+            self._inc_stage("text_embedding")
             hidden = self._embed_tokens(
                 input_ids,
                 weights["embed_tokens"],
@@ -1960,6 +1966,7 @@ class UnifiedModelExecutor:
         elif isinstance(g.input_stage, VisionPatchEmbedStage):
             if pixel_values is None:
                 raise ValueError("pixel_values required for vision model")
+            self._inc_stage("vision_patch_embed")
             hidden = self._run_vision_embed(
                 pixel_values, g.input_stage, weights["vision_embed"], use_cutile=use_cutile
             )
@@ -1967,12 +1974,14 @@ class UnifiedModelExecutor:
             inp_mel = mel_features if mel_features is not None else pixel_values
             if inp_mel is None:
                 raise ValueError("mel_features required for audio model")
+            self._inc_stage("audio_conv_embed")
             hidden = self._run_audio_embed(
                 inp_mel, g.input_stage, weights["audio_embed"], use_cutile=use_cutile
             )
         elif isinstance(g.input_stage, DiffusionPatchEmbedStage):
             if pixel_values is None:
                 raise ValueError("pixel_values (latents) required for diffusion model")
+            self._inc_stage("diffusion_patch_embed")
             dw = weights["diffusion_embed"]
             hidden = self._add_tensors(
                 self._patch_embed_tokens(
@@ -2052,17 +2061,21 @@ class UnifiedModelExecutor:
                     raise ValueError(
                         "Both input_ids and pixel_values required for multimodal model without kv_cache"
                     )
+                self._inc_stage("text_embedding")
                 hidden = self._embed_tokens(input_ids, weights["embed_tokens"], use_cutile)
             else:
                 vs = g.input_stage.vision_stage
+                self._inc_stage("vision_patch_embed")
                 vis_h = self._run_vision_embed(
                     pixel_values, vs, weights["vision_embed"], use_cutile=use_cutile
                 )
                 for vb, vbw in zip(
                     g.input_stage.vision_blocks, weights["vision_blocks"], strict=True
                 ):
+                    self._inc_stage("vision_encoder_block")
                     vis_h = self._run_vit_block(vis_h, vb, vbw, use_cutile)
                 if g.input_stage.vision_post_ln and "vision_norm_w" in weights:
+                    self._inc_stage("vision_post_layernorm")
                     vis_h = self._layer_norm(
                         vis_h,
                         weights["vision_norm_w"],
@@ -2073,6 +2086,7 @@ class UnifiedModelExecutor:
                 if vs.use_cls_token and g.input_stage.select_feature == "patch":
                     vis_h = vis_h[:, 1:, :]
                 proj = weights["projector"]
+                self._inc_stage("multimodal_projector")
                 if g.input_stage.connector_type == "pixel_shuffle_linear":
                     sf = g.input_stage.pixel_shuffle_scale
                     vb_sz, v_seq, v_dim = vis_h.shape
@@ -2100,6 +2114,7 @@ class UnifiedModelExecutor:
                     )
                 if intermediates is not None:
                     intermediates["vision_projected"] = vis_proj.detach()
+                self._inc_stage("text_embedding")
                 txt_h = self._embed_tokens(input_ids, weights["embed_tokens"], use_cutile)
                 img_tok_id = proj.get("image_token_index")
                 if img_tok_id is not None and proj.get("scatter_mode") == "mask":
@@ -2133,6 +2148,7 @@ class UnifiedModelExecutor:
         mid_idx = max(0, (len(g.blocks) // 2) - 1)
         for layer_idx, (blk, bw) in enumerate(zip(g.blocks, weights["blocks"], strict=True)):
             if isinstance(blk, DenseTransformerBlock):
+                self._inc_stage("decoder_block")
                 if blk.norm_type == "layernorm":
                     h_norm = self._layer_norm(
                         hidden, bw["in_norm_w"], bw.get("in_norm_b"), blk.rms_norm_eps, use_cutile
@@ -2217,6 +2233,7 @@ class UnifiedModelExecutor:
                 hidden = self._add_tensors(res_base, mlp_out, use_cutile)
 
             elif isinstance(blk, SparseMoEBlock):
+                self._inc_stage("moe_block")
                 h_norm = self._rms_norm(hidden, bw["in_norm_w"], blk.rms_norm_eps, use_cutile)
                 attn_out = self._causal_attention(
                     h_norm,
@@ -2261,8 +2278,10 @@ class UnifiedModelExecutor:
                 hidden = self._add_tensors(hidden, moe_out.view(bsz_m, seq_m, d_m), use_cutile)
 
             elif isinstance(blk, ViTEncoderBlock):
+                self._inc_stage("vit_encoder_block")
                 hidden = self._run_vit_block(hidden, blk, bw, use_cutile)
             elif isinstance(blk, DiTBlock):
+                self._inc_stage("diffusion_block")
                 if t_cond is None:
                     raise ValueError("DiTBlock requires timestep conditioning")
                 hidden = self._run_dit_block(
@@ -2275,6 +2294,7 @@ class UnifiedModelExecutor:
                     class_labels=class_labels,
                 )
             elif isinstance(blk, PixArtBlock):
+                self._inc_stage("diffusion_block")
                 if t_mod is None:
                     raise ValueError("PixArtBlock requires timestep modulation `t_mod`")
                 hidden = self._run_pixart_block(hidden, t_mod, cap_hidden, blk, bw, use_cutile)
@@ -2288,6 +2308,7 @@ class UnifiedModelExecutor:
         if intermediates is not None:
             intermediates["last_block"] = hidden.detach()
 
+        self._inc_stage("output_stage")
         if isinstance(g.output_stage, LMHeadStage):
             if g.output_stage.norm_type == "layernorm":
                 hidden = self._layer_norm(
@@ -2501,7 +2522,9 @@ class UnifiedModelExecutor:
             enforce=True,
         ) as sess:
             out = self.forward(weights, intermediates=inter, **fwd_kwargs)
-        return out, sess.metadata.to_dict(), (inter or {})
+        audit_dict = sess.metadata.to_dict()
+        audit_dict["stage_call_counts"] = dict(self.last_stage_counts)
+        return out, audit_dict, (inter or {})
 
     def reference_forward(
         self,

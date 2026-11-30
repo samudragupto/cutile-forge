@@ -37,6 +37,7 @@ from cutile_forge.models.contracts import (
     NativeDispatchViolationError,
     UnsupportedArchitectureFeatureError,
     WeightMappingContract,
+    compute_cosine_fp64,
 )
 from cutile_forge.models.model_graph import (
     AudioConvEmbedStage,
@@ -113,6 +114,7 @@ __all__ = [
     "VisionProjectionStage",
     "WeightMappingContract",
     "build_model_graph",
+    "compute_cosine_fp64",
     "compute_scaled_rope_freqs",
     "detect_checkpoint_format",
     "extract_deepseek_moe_checkpoint",
