@@ -1,0 +1,47 @@
+{
+  "campaign_phase": "phase26",
+  "target_version": "v4.2.0-candidate",
+  "frozen_before_qualification": true,
+  "single_gpu_scope": true,
+  "phase27_distributed_status": "BLOCKED: hardware",
+  "dispatch_gates": {
+    "forbidden_aten_compute_ops_max": 0,
+    "untracked_fallback_ops_max": 0,
+    "allow_fallback_default": false,
+    "fallback_marks_native_execution_false": true,
+    "min_cutile_kernel_launches": 1,
+    "metadata_ops_activation_compute_forbidden": true,
+    "cuda_graph_capture_and_replay_required_paths": [
+      "llama_3_2_1b_fp16_runtime",
+      "mistral_7b_gptq_runtime",
+      "qwen2_5_0_5b_fp16_runtime",
+      "gemma_2b_fp16_runtime",
+      "phi3_mini_fp16_runtime"
+    ]
+  },
+  "numerical_parity_gates": {
+    "fp16_decoder_final_cosine_min": 0.995,
+    "fp16_decoder_intermediate_cosine_min": 0.995,
+    "fp16_moe_final_cosine_min": 0.995,
+    "fp16_moe_intermediate_cosine_min": 0.995,
+    "int4_gptq_final_cosine_min": 0.99,
+    "vision_final_cosine_min": 0.995,
+    "vision_intermediate_cosine_min": 0.995,
+    "audio_encoder_cosine_min": 0.995,
+    "audio_decoder_logits_cosine_min": 0.995,
+    "audio_greedy_token_match_min_ratio": 0.9,
+    "multimodal_prefill_cosine_min": 0.995,
+    "multimodal_cached_decode_cosine_min": 0.995,
+    "diffusion_single_step_cosine_min": 0.995,
+    "diffusion_multistep_denoised_cosine_min": 0.99,
+    "paged_decode_cross_page_cosine_min": 0.999,
+    "paged_decode_cross_page_max_abs_diff": 0.05
+  },
+  "regression_non_regression_gates": {
+    "regress_full_min_pass": 3,
+    "regress_full_max_fail": 5,
+    "cpu_suite_failures_max": 0,
+    "gpu_suite_failures_max": 0,
+    "mixtral_routing_host_syncs_per_step_max": 0.0
+  }
+}

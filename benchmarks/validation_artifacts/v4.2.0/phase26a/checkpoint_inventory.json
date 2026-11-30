@@ -1,0 +1,264 @@
+{
+  "decoder_only": [
+    {
+      "repo": "unsloth/Llama-3.2-1B-Instruct",
+      "commit_sha": "5a8abab4a5d6f164389b1079fb721cfab8d7126c",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--unsloth--Llama-3.2-1B-Instruct/snapshots/5a8abab4a5d6f164389b1079fb721cfab8d7126c",
+      "safetensors_mb": 2357.14,
+      "model_type": "llama",
+      "architectures": [
+        "LlamaForCausalLM"
+      ],
+      "hidden_size": 2048,
+      "num_hidden_layers": 16,
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "mistral-7b-gptq",
+      "commit_sha": "local",
+      "snapshot_path": "/home/arrhat/models/mistral_7b_4bit",
+      "safetensors_mb": 3966.01,
+      "model_type": "mistral",
+      "architectures": [
+        "MistralForCausalLM"
+      ],
+      "hidden_size": 4096,
+      "num_hidden_layers": 32,
+      "quant_method": "gptq",
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "Qwen/Qwen2.5-0.5B",
+      "commit_sha": "060db6499f32faf8b98477b0a26969ef7d8b9987",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--Qwen--Qwen2.5-0.5B/snapshots/060db6499f32faf8b98477b0a26969ef7d8b9987",
+      "safetensors_mb": 942.32,
+      "model_type": "qwen2",
+      "architectures": [
+        "Qwen2ForCausalLM"
+      ],
+      "hidden_size": 896,
+      "num_hidden_layers": 24,
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "unsloth/gemma-2b-it",
+      "commit_sha": "5ae754dee0b5cbf7f7fb39a7731aefa6b7987c2d",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--unsloth--gemma-2b-it/snapshots/5ae754dee0b5cbf7f7fb39a7731aefa6b7987c2d",
+      "safetensors_mb": 4780.16,
+      "model_type": "gemma",
+      "architectures": [
+        "GemmaForCausalLM"
+      ],
+      "hidden_size": 2048,
+      "num_hidden_layers": 18,
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "microsoft/Phi-3-mini-4k-instruct",
+      "commit_sha": "f39ac1d28e925b323eae81227eaba4464caced4e",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--microsoft--Phi-3-mini-4k-instruct/snapshots/f39ac1d28e925b323eae81227eaba4464caced4e",
+      "safetensors_mb": 7288.15,
+      "model_type": "phi3",
+      "architectures": [
+        "Phi3ForCausalLM"
+      ],
+      "hidden_size": 3072,
+      "num_hidden_layers": 32,
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "microsoft/phi-1_5",
+      "commit_sha": "77aa61eeac94fbf33d492b9f2744c98b42d5b5eb",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--microsoft--phi-1_5/snapshots/77aa61eeac94fbf33d492b9f2744c98b42d5b5eb",
+      "safetensors_mb": 2705.17,
+      "model_type": "phi",
+      "architectures": [
+        "PhiForCausalLM"
+      ],
+      "hidden_size": 2048,
+      "num_hidden_layers": 24,
+      "trust_remote_code": false,
+      "local_files_only": true
+    }
+  ],
+  "moe": [
+    {
+      "repo": "mixtral-8x7b-gptq",
+      "commit_sha": "local",
+      "snapshot_path": "/var/tmp/arrhat_models/mixtral_8x7b_4bit",
+      "safetensors_mb": 22708.46,
+      "model_type": "mixtral",
+      "architectures": [
+        "MixtralForCausalLM"
+      ],
+      "hidden_size": 4096,
+      "num_hidden_layers": 32,
+      "quant_method": "gptq",
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "estrogen/DeepSeekMoE-3B",
+      "commit_sha": "28fdddc9d9710108746153ea6b04c1e36f22ccc3",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--estrogen--DeepSeekMoE-3B/snapshots/28fdddc9d9710108746153ea6b04c1e36f22ccc3",
+      "safetensors_mb": 5597.82,
+      "model_type": "deepseek_v2",
+      "architectures": [
+        "DeepseekV2ForCausalLM"
+      ],
+      "hidden_size": 1280,
+      "num_hidden_layers": 12,
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4",
+      "commit_sha": "81b132adfae58e03b96ae1ed1f0d578d0cc4d09a",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--Qwen--Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4/snapshots/81b132adfae58e03b96ae1ed1f0d578d0cc4d09a",
+      "safetensors_mb": 8024.7,
+      "model_type": "qwen2_moe",
+      "architectures": [
+        "Qwen2MoeForCausalLM"
+      ],
+      "hidden_size": 2048,
+      "num_hidden_layers": 24,
+      "trust_remote_code": false,
+      "local_files_only": true
+    }
+  ],
+  "vision": [
+    {
+      "repo": "google/vit-base-patch16-224",
+      "commit_sha": "3f49326eb077187dfe1c2a2bb15fbd74e6ab91e3",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--google--vit-base-patch16-224/snapshots/3f49326eb077187dfe1c2a2bb15fbd74e6ab91e3",
+      "safetensors_mb": 330.25,
+      "model_type": "vit",
+      "architectures": [
+        "ViTForImageClassification"
+      ],
+      "hidden_size": 768,
+      "num_hidden_layers": 12,
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "google/siglip-base-patch16-224",
+      "commit_sha": "7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--google--siglip-base-patch16-224/snapshots/7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed",
+      "safetensors_mb": 775.02,
+      "model_type": "siglip",
+      "architectures": [
+        "SiglipModel"
+      ],
+      "hidden_size": 768,
+      "num_hidden_layers": null,
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "openai/clip-vit-base-patch32",
+      "commit_sha": "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--openai--clip-vit-base-patch32/snapshots/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268",
+      "safetensors_mb": 0.0,
+      "model_type": "clip",
+      "architectures": [
+        "CLIPModel"
+      ],
+      "hidden_size": 512,
+      "num_hidden_layers": 12,
+      "trust_remote_code": false,
+      "local_files_only": true
+    }
+  ],
+  "audio_seq2seq": [
+    {
+      "repo": "openai/whisper-tiny",
+      "commit_sha": "169d4a4341b33bc18d8881c4b69c2e104e1cc0af",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--openai--whisper-tiny/snapshots/169d4a4341b33bc18d8881c4b69c2e104e1cc0af",
+      "safetensors_mb": 144.06,
+      "model_type": "whisper",
+      "architectures": [
+        "WhisperForConditionalGeneration"
+      ],
+      "hidden_size": 384,
+      "num_hidden_layers": 4,
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "facebook/s2t-small-librispeech-asr",
+      "commit_sha": "256e91a603c013ae09aa1e4c09cfc3f8acdf8d19",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--facebook--s2t-small-librispeech-asr/snapshots/256e91a603c013ae09aa1e4c09cfc3f8acdf8d19",
+      "safetensors_mb": 112.71,
+      "model_type": "speech_to_text",
+      "architectures": [
+        "Speech2TextForConditionalGeneration"
+      ],
+      "hidden_size": 256,
+      "num_hidden_layers": 12,
+      "trust_remote_code": false,
+      "local_files_only": true
+    }
+  ],
+  "multimodal": [
+    {
+      "repo": "llava-hf/llava-1.5-7b-hf",
+      "commit_sha": "b234b804b114d9e37bb655e11cbbb5f5e971b7a9",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--llava-hf--llava-1.5-7b-hf/snapshots/b234b804b114d9e37bb655e11cbbb5f5e971b7a9",
+      "safetensors_mb": 13472.51,
+      "model_type": "llava",
+      "architectures": [
+        "LlavaForConditionalGeneration"
+      ],
+      "hidden_size": null,
+      "num_hidden_layers": null,
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "HuggingFaceTB/SmolVLM-256M-Instruct",
+      "commit_sha": "d039ab0d4b9311b617e8ffec1d06c8464364aeb3",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--HuggingFaceTB--SmolVLM-256M-Instruct/snapshots/d039ab0d4b9311b617e8ffec1d06c8464364aeb3",
+      "safetensors_mb": 489.26,
+      "model_type": "idefics3",
+      "architectures": [
+        "Idefics3ForConditionalGeneration"
+      ],
+      "hidden_size": 576,
+      "num_hidden_layers": 30,
+      "trust_remote_code": false,
+      "local_files_only": true
+    }
+  ],
+  "diffusion": [
+    {
+      "repo": "facebook/DiT-XL-2-256",
+      "commit_sha": "eab87f77abd5aef071a632f08807fbaab0b704d0",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--facebook--DiT-XL-2-256/snapshots/eab87f77abd5aef071a632f08807fbaab0b704d0",
+      "safetensors_mb": 0.0,
+      "model_type": "Transformer2DModel",
+      "architectures": [],
+      "hidden_size": null,
+      "num_hidden_layers": 28,
+      "trust_remote_code": false,
+      "local_files_only": true
+    },
+    {
+      "repo": "PixArt-alpha/PixArt-Sigma-XL-2-256x256",
+      "commit_sha": "495cb1bafac48d71ca96761409c5fd7e48354df2",
+      "snapshot_path": "/var/tmp/arrhat_models/hf_cache/hub/models--PixArt-alpha--PixArt-Sigma-XL-2-256x256/snapshots/495cb1bafac48d71ca96761409c5fd7e48354df2",
+      "safetensors_mb": 2330.3,
+      "model_type": "Transformer2DModel",
+      "architectures": [],
+      "hidden_size": null,
+      "num_hidden_layers": 28,
+      "trust_remote_code": false,
+      "local_files_only": true
+    }
+  ]
+}
