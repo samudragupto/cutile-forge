@@ -1,6 +1,6 @@
 # Phase 25 Held-Out Q/K/V & Precision Oracle (Seeds 1001..1016)
 
-- Commit: `33883957b45741d1a8835375e0a171f8575f3baf`
+- Commit: `e43cda76e830824fd079707644cf47bd3307db66`
 - All frozen oracle checks passed: **True**
 
 | Metric | Worst-case Observed | Frozen Budget | Pass |

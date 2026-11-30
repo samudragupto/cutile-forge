@@ -1,7 +1,7 @@
 {
   "hostname": "prashant-lab",
-  "os": "Linux 7.0.0-43-generic",
-  "kernel": "#43~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Sat Oct 31 06:52:47 UTC 2",
+  "os": "Linux 7.0.0-44-generic",
+  "kernel": "#44~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Tue Nov 10 20:33:11 UTC 2",
   "cpu_model": "Intel(R) Core(TM) Ultra 9 285K",
   "ram_gb": 62.26,
   "gpu_name": "NVIDIA GeForce RTX 5090",

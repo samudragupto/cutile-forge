@@ -1,5 +1,5 @@
 {
-  "commit": "33883957b45741d1a8835375e0a171f8575f3baf",
+  "commit": "e43cda76e830824fd079707644cf47bd3307db66",
   "models": {
     "qwen2.5-0.5b": {
       "unified_executor_prefill_forbidden": {},
@@ -53,7 +53,10 @@
     },
     "mixtral-8x7b-gptq": {
       "cached_decode_forbidden": {},
-      "forbidden_total": 0
+      "forbidden_total": 0,
+      "host_sync_aten_ops": {},
+      "routing_host_syncs_per_step": 0,
+      "cuda_sync_debug_error_clean": true
     }
   }
 }

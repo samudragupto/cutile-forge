@@ -1,6 +1,6 @@
 # Regression Collection Report (`tier=full`)
 
-- **Commit:** `33883957b45741d1a8835375e0a171f8575f3baf` | **Hardware:** `NVIDIA GeForce RTX 5090 (sm_120)` | **Contended:** `False`
+- **Commit:** `e43cda76e830824fd079707644cf47bd3307db66` | **Hardware:** `NVIDIA GeForce RTX 5090 (sm_120)` | **Contended:** `False`
 
 | Category | Model | Reference | Layers | Status | Key Parity / PPL Metrics | Notes |
 |---|---|---|---:|---|---|---|

@@ -1,24 +1,26 @@
 {
-  "commit": "33883957b45741d1a8835375e0a171f8575f3baf",
+  "commit": "e43cda76e830824fd079707644cf47bd3307db66",
   "mistral": {
-    "prefill_512_ms": 53.824,
-    "c1_ttft_ms": 6.29,
-    "c1_tok_s": 251.28,
+    "prefill_512_ms": 53.151,
+    "c1_ttft_ms": 6.24,
+    "c1_tok_s": 251.32,
     "c1_itl_p50_ms": 3.98,
-    "c4_tok_s": 912.39,
-    "c16_tok_s": 3373.41,
+    "c4_tok_s": 914.84,
+    "c16_tok_s": 3341.6,
     "mistral_vram_mb": 8616.6
   },
   "qwen": {
-    "prefill_512_ms": 4.135,
-    "c1_tok_s": 828.03,
+    "prefill_512_ms": 4.145,
+    "c1_tok_s": 828.3,
     "graph_fallback_count": 0
   },
   "mixtral": {
-    "c1_tok_s": 139.68
+    "c1_tok_s": 138.71,
+    "routing_host_syncs_per_step": 0,
+    "cuda_sync_debug_error_clean": true
   },
   "kv_32l_32k": {
-    "32l_32k_fp8_ms_per_step": 3.8226,
+    "32l_32k_fp8_ms_per_step": 3.8204,
     "fp8_bytes_per_token": 2056.0
   },
   "gates": {
@@ -32,6 +34,7 @@
     "qwen_prefill_512": true,
     "qwen_c1_tok_s": true,
     "mixtral_c1_tok_s": true,
+    "mixtral_routing_host_syncs_per_step": true,
     "kv_32l_32k_fp8_ms": true,
     "fp8_bytes_per_token": true
   },

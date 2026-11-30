@@ -1,13 +1,13 @@
 {
-  "commit": "33883957b45741d1a8835375e0a171f8575f3baf",
+  "commit": "e43cda76e830824fd079707644cf47bd3307db66",
   "models": {
     "qwen2.5-0.5b": {
       "kv_dtypes": {
         "fp16": {
           "greedy_tokens_vs_fp16": "32/32",
           "bytes_per_token_per_layer": 512.0,
-          "decode_tok_s": 798.04,
-          "prefill_ms": 3.82,
+          "decode_tok_s": 799.82,
+          "prefill_ms": 3.83,
           "peak_allocated_mb": 1533.49,
           "peak_reserved_mb": 1776.0,
           "graph_fallback_count": 0
@@ -15,8 +15,8 @@
         "bf16": {
           "greedy_tokens_vs_fp16": "32/32",
           "bytes_per_token_per_layer": 512.0,
-          "decode_tok_s": 795.93,
-          "prefill_ms": 3.81,
+          "decode_tok_s": 796.32,
+          "prefill_ms": 3.83,
           "peak_allocated_mb": 1533.55,
           "peak_reserved_mb": 1776.0,
           "graph_fallback_count": 0
@@ -24,8 +24,8 @@
         "fp8_e4m3fn": {
           "greedy_tokens_vs_fp16": "32/32",
           "bytes_per_token_per_layer": 264.0,
-          "decode_tok_s": 790.57,
-          "prefill_ms": 4.0,
+          "decode_tok_s": 791.68,
+          "prefill_ms": 3.99,
           "peak_allocated_mb": 1539.68,
           "peak_reserved_mb": 1778.0,
           "graph_fallback_count": 0
@@ -34,9 +34,9 @@
       "prefix_cache": {
         "prompt_tokens": 1040,
         "matched_prefix_tokens": 1024,
-        "cold_ttft_ms": 10.76,
-        "warm_ttft_ms": 4.99,
-        "warm_ttft_ratio": 0.4638,
+        "cold_ttft_ms": 10.72,
+        "warm_ttft_ms": 4.75,
+        "warm_ttft_ratio": 0.4431,
         "cold_vs_warm_greedy_match_pct": 100.0,
         "cross_tenant_hits": 0,
         "hit_rate": 0.0
@@ -47,15 +47,15 @@
         "fp16": {
           "greedy_tokens_vs_fp16": "32/32",
           "bytes_per_token_per_layer": 4096.0,
-          "decode_tok_s": 229.36,
-          "prefill_ms": 24.15,
+          "decode_tok_s": 229.33,
+          "prefill_ms": 23.91,
           "peak_allocated_mb": 4605.32,
           "graph_fallback_count": 0
         },
         "bf16": {
           "greedy_tokens_vs_fp16": "32/32",
           "bytes_per_token_per_layer": 4096.0,
-          "decode_tok_s": 227.89,
+          "decode_tok_s": 227.98,
           "prefill_ms": 23.96,
           "peak_allocated_mb": 4605.32,
           "graph_fallback_count": 0
@@ -63,8 +63,8 @@
         "fp8_e4m3fn": {
           "greedy_tokens_vs_fp16": "32/32",
           "bytes_per_token_per_layer": 2056.0,
-          "decode_tok_s": 216.73,
-          "prefill_ms": 23.87,
+          "decode_tok_s": 216.8,
+          "prefill_ms": 23.91,
           "peak_allocated_mb": 4669.57,
           "graph_fallback_count": 0
         }
@@ -72,9 +72,9 @@
       "prefix_cache": {
         "prompt_tokens": 544,
         "matched_prefix_tokens": 528,
-        "cold_ttft_ms": 58.51,
-        "warm_ttft_ms": 7.14,
-        "warm_ttft_ratio": 0.122,
+        "cold_ttft_ms": 58.42,
+        "warm_ttft_ms": 6.94,
+        "warm_ttft_ratio": 0.1188,
         "cold_vs_warm_greedy_match_pct": 100.0
       }
     }

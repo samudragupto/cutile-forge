@@ -1,0 +1,173 @@
+{
+  "commit": "be94efdcb5581711a31a5d08852673791508ec50",
+  "prompt_idx": 2,
+  "prompt_len_with_bos": 13,
+  "autoregressive_256_tokens_matched": "256/256",
+  "autoregressive_mismatch_steps": [],
+  "canonical_198_prefix_source": "v3.9.0 (6fca871) P2 canonical 198-token prefix",
+  "canonical_198_4way_mismatches": {
+    "cu_kv_vs_cu_nokv": {
+      "mismatch_steps": [],
+      "details": []
+    },
+    "cu_kv_vs_pt_kv": {
+      "mismatch_steps": [
+        51,
+        57,
+        62
+      ],
+      "details": [
+        {
+          "step": 51,
+          "abs_pos": 63,
+          "cu_kv_argmax": 297,
+          "pt_kv_argmax": 28725,
+          "cu_kv_margin": 0.0,
+          "pt_kv_margin": 0.015625,
+          "competing_gap_a": 0.0,
+          "competing_gap_b": 0.015625,
+          "max_abs_logit_diff": 0.195312,
+          "diagnostic_near_tie": true
+        },
+        {
+          "step": 57,
+          "abs_pos": 69,
+          "cu_kv_argmax": 12108,
+          "pt_kv_argmax": 2572,
+          "cu_kv_margin": 0.0625,
+          "pt_kv_margin": 0.0,
+          "competing_gap_a": 0.0625,
+          "competing_gap_b": 0.0,
+          "max_abs_logit_diff": 0.109375,
+          "diagnostic_near_tie": true
+        },
+        {
+          "step": 62,
+          "abs_pos": 74,
+          "cu_kv_argmax": 652,
+          "pt_kv_argmax": 706,
+          "cu_kv_margin": 0.046875,
+          "pt_kv_margin": 0.046875,
+          "competing_gap_a": 0.046875,
+          "competing_gap_b": 0.046875,
+          "max_abs_logit_diff": 0.109375,
+          "diagnostic_near_tie": true
+        }
+      ]
+    },
+    "cu_kv_vs_pt_nokv": {
+      "mismatch_steps": [
+        62
+      ],
+      "details": [
+        {
+          "step": 62,
+          "abs_pos": 74,
+          "cu_kv_argmax": 652,
+          "pt_nokv_argmax": 706,
+          "cu_kv_margin": 0.046875,
+          "pt_nokv_margin": 0.046875,
+          "competing_gap_a": 0.046875,
+          "competing_gap_b": 0.046875,
+          "max_abs_logit_diff": 0.09375,
+          "diagnostic_near_tie": true
+        }
+      ]
+    },
+    "cu_nokv_vs_pt_nokv": {
+      "mismatch_steps": [
+        62
+      ],
+      "details": [
+        {
+          "step": 62,
+          "abs_pos": 74,
+          "cu_nokv_argmax": 652,
+          "pt_nokv_argmax": 706,
+          "cu_nokv_margin": 0.046875,
+          "pt_nokv_margin": 0.046875,
+          "competing_gap_a": 0.046875,
+          "competing_gap_b": 0.046875,
+          "max_abs_logit_diff": 0.101562,
+          "diagnostic_near_tie": true
+        }
+      ]
+    },
+    "pt_kv_vs_pt_nokv": {
+      "mismatch_steps": [
+        51,
+        57
+      ],
+      "details": [
+        {
+          "step": 51,
+          "abs_pos": 63,
+          "pt_kv_argmax": 28725,
+          "pt_nokv_argmax": 297,
+          "pt_kv_margin": 0.015625,
+          "pt_nokv_margin": 0.0,
+          "competing_gap_a": 0.015625,
+          "competing_gap_b": 0.0,
+          "max_abs_logit_diff": 0.03125,
+          "diagnostic_near_tie": true
+        },
+        {
+          "step": 57,
+          "abs_pos": 69,
+          "pt_kv_argmax": 2572,
+          "pt_nokv_argmax": 12108,
+          "pt_kv_margin": 0.0,
+          "pt_nokv_margin": 0.015625,
+          "competing_gap_a": 0.0,
+          "competing_gap_b": 0.015625,
+          "max_abs_logit_diff": 0.023438,
+          "diagnostic_near_tie": true
+        }
+      ]
+    }
+  },
+  "substantive_non_tie_mismatches": 0,
+  "step_185_abs_pos_197": {
+    "cu_kv": {
+      "argmax": 28725,
+      "top1_topk": 28725,
+      "top2_topk": 28723,
+      "top1_logit": 22.5,
+      "top2_logit": 22.4375,
+      "margin": 0.0625
+    },
+    "cu_nokv": {
+      "argmax": 28725,
+      "top1_topk": 28725,
+      "top2_topk": 28723,
+      "top1_logit": 22.5,
+      "top2_logit": 22.42188,
+      "margin": 0.078125
+    },
+    "pt_kv": {
+      "argmax": 28725,
+      "top1_topk": 28725,
+      "top2_topk": 28723,
+      "top1_logit": 22.48438,
+      "top2_logit": 22.40625,
+      "margin": 0.078125
+    },
+    "pt_nokv": {
+      "argmax": 28725,
+      "top1_topk": 28725,
+      "top2_topk": 28723,
+      "top1_logit": 22.48438,
+      "top2_logit": 22.42188,
+      "margin": 0.0625
+    }
+  },
+  "step_185_4way_agree_on_28725": true,
+  "historical_reference_phase25a": {
+    "v3_9_0_step185_mismatch": [
+      185
+    ],
+    "v4_0_0_step185_mismatch": []
+  },
+  "causal_note": "v3.9.0 (6fca871) reproduced the substantive step-185 P2 divergence (28723 vs 28725); v4.0.0 (ed53d3b) and the final v4.1.0 runtime did not reproduce it (256/256 rollout match, and all 4 canonical replay paths select 28725 at step 185; any step 51/57/62 flips are diagnostic FP16 exact/near ties). Phase 25 does not claim to have fixed that historical v3.9.0 mismatch or attribute its root cause to FP16 accumulation.",
+  "all_passed": true
+}

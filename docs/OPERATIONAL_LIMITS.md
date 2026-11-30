@@ -1,4 +1,4 @@
-# Operational Limits, Known Failure Modes & Unsupported Configurations (`CuTileForge v3.6.0`)
+# Operational Limits, Known Failure Modes & Unsupported Configurations (`CuTileForge v4.1.0`)
 
 All limits below trace directly to verified artifacts under [`benchmarks/validation_artifacts/`](../benchmarks/validation_artifacts/). Metrics are reported strictly with provenance labels; unvalidated or hardware-blocked targets are explicitly excluded from verified claims.
 
@@ -6,17 +6,17 @@ All limits below trace directly to verified artifacts under [`benchmarks/validat
 
 ## 1. Strict Numerical & 256-Token Greedy Parity Limits
 
-Even when all transformer/encoder operators execute natively on CuTile FP16 (`0` PyTorch compute fallbacks and cosine similarity $\ge 0.999979$), FP16 accumulation ordering across 24–80 layers causes strict tolerance misses relative to upstream PyTorch/HF/Diffusers FP16/FP32 references:
+Even when all transformer/encoder operators execute natively on CuTile FP16 (`0` PyTorch compute fallbacks and cosine similarity $\ge 0.999979$), FP16 accumulation ordering across 24–80 layers causes strict tolerance misses relative to upstream PyTorch/HF/Diffusers FP16/FP32 references (latest full regression on `v4.1.0` `e43cda7`: **`3 PASS / 5 FAIL`** in [`v4.1.0/phase25_regression/regress_full.json`](../benchmarks/validation_artifacts/v4.1.0/phase25_regression/regress_full.json), with `Mistral-7B`, `LLaVA-1.5`, and `DiT-XL/2` `PASS`):
 
-| Model / Architecture | Artifact | Measured Difference | Strict Gate Miss |
+| Model / Architecture | Artifact | Measured Difference | Strict Gate Miss / Status |
 |---|---|---|---|
-| `Mistral-7B-v0.1-GPTQ` (32L) | `v3.5.0/phase18_regression/regress_full.json` | `cos=1.000000`, `ppl=5.1475 vs 5.1473`, `max_diff=0.0244` | `greedy=4/5` prompts (`99.84%` tokens over 256 tok) |
-| `Qwen/Qwen2.5-0.5B` (24L) | `v3.5.0/phase18_regression/regress_full.json` | `cos=0.999997`, `ppl=12.9381 vs 12.9413`, `max_diff=0.0366` | `greedy=4/5` prompts (`99.92%` tokens over 256 tok) |
-| `Mixtral-8x7B-GPTQ` (32L) | `v3.5.0/phase18_regression/regress_full.json` | `cos=0.999994`, `ppl=4.3437 vs 4.3447`, `max_diff=0.0547` | `greedy=0/5` prompts (`99.22%` tokens; top-k router ties) |
-| `Llama-2-70B-GPTQ` (80L PCIe) | `v3.5.0/phase18_regression/regress_full.json` | `cos=0.999998`, `ppl=4.8154 vs 4.8143`, `max_diff=0.0254` | `greedy=4/5` prompts (`99.92%` tokens over 256 tok) |
-| `SigLIP ViT-B/16` (12L) | `v3.5.0/phase18_regression/regress_full.json` | `emb_cos_sim=0.999979` | `max_abs_diff=0.1250` (gate `< 0.05`) |
-| `Whisper-Tiny` Encoder (4L) | `v3.5.0/phase18_regression/regress_full.json` | `emb_cos_sim=0.999991` | `max_abs_diff=0.52344` (gate `< 0.1`) |
-| `DiT-XL/2-256` (28L Diffusion) | `v3.5.0/phase18_regression/regress_full.json` | `output_cos_sim=0.997016` | `cos < 0.9999`, `max_abs_diff=0.05908 > 0.05` |
+| `Mistral-7B-v0.1-GPTQ` (32L) | `v4.1.0/phase25_regression/regress_full.json` | `cos=1.000000`, `ppl=5.1475 vs 5.1473`, `max_diff=0.0244` | **`PASS`** (`greedy=5/5`, `100.0%` tokens) |
+| `Qwen/Qwen2.5-0.5B` (24L) | `v4.1.0/phase25_regression/regress_full.json` | `cos=0.999997`, `ppl=12.938 vs 12.941`, `max_diff=0.0366` | `greedy=4/5` prompts (`99.9%` tokens, uncached executor) |
+| `Mixtral-8x7B-GPTQ` (32L) | `v4.1.0/phase25_regression/regress_full.json` | `cos=0.999996`, `ppl=4.342 vs 4.343`, `max_diff=0.0664` | `greedy=3/5` prompts (`99.8%` tokens; top-k router ties) |
+| `Llama-2-70B-GPTQ` (80L PCIe) | `v4.1.0/phase25_regression/regress_full.json` | `cos=0.999998`, `ppl=4.815 vs 4.814`, `max_diff=0.0254` | `greedy=4/5` prompts (`99.9%` tokens over 256 tok) |
+| `SigLIP ViT-B/16` (12L) | `v4.1.0/phase25_regression/regress_full.json` | `emb_cos_sim=0.999979` | `max_abs_diff=0.1250` (gate `< 0.05`) |
+| `Whisper-Tiny` Encoder (4L) | `v4.1.0/phase25_regression/regress_full.json` | `emb_cos_sim=0.999996` | `max_abs_diff=0.3135` (gate `< 0.1`) |
+| `DiT-XL/2-256` (28L Diffusion) | `v4.1.0/phase25_regression/regress_full.json` | `cos=0.999999`, `max_abs_diff=0.0044` | **`PASS`** |
 
 Additionally, in multi-layer FP16 MoE models (`deepseek_moe`), near-tied router logits (`~3.7e-5` difference, smaller than FP16 machine epsilon `9.77e-4`) can flip top-k expert selection on individual tokens between PyTorch FP32 reference and native CuTile FP16 execution.
 
@@ -26,9 +26,9 @@ Additionally, in multi-layer FP16 MoE models (`deepseek_moe`), near-tied router 
 
 Source: [`benchmarks/validation_artifacts/v3.1.0/phase14c_long_context/manifest.json`](../benchmarks/validation_artifacts/v3.1.0/phase14c_long_context/manifest.json).
 
-- **64K context (`65,536` tokens) on `Mistral-7B-v0.1`:** **`UNSUPPORTED`** (and explicitly rejected with `ValueError` in `NativeModelRuntime` / `HTTP 400`). Exceeds `max_position_embeddings=32768`; similarly `Qwen/Qwen2.5-0.5B` (`32,768`) rejects `64K`/`128K` with `ValueError`. By contrast, `unsloth/Llama-3.2-1B-Instruct` (`max_position_embeddings=131,072`, Llama-3 scaled RoPE) executes **32K, 64K, and 128K** (`131,072` tokens, `8,016.9 MB` peak VRAM) via chunked prefill + bucketed CUDA Graphs on a single RTX 5090 and rejects `> 131,072` (`Phase 25 v4.1.0-candidate`).
-- **Context `8,192`–`32,768` on `Mistral-7B-v0.1-GPTQ` (`sliding_window=4096`):** Memory, KV paging (`0` evictions), `DynamicBlockPool` sliding-window reclamation (`4,175.63 ms` 32K chunked prefill, `130.50 tok/s` decode, `9,022.1 MB` peak VRAM in `Phase 25`), and decode complete cleanly up to `32,768` tokens, **but** note historical `Phase 14` global perplexity drift above `8K` under unclipped reference mismatch (`tail_ppl=602.0` at 8K FP16, `9,572` at 16K, `12,157` at 32K vs `1.0118` at 4K).
-- **Large MoE single-GPU KV ceiling (`Mixtral-8x7B-GPTQ`):** `24,039.5 MB` weights leave bounded KV + activation headroom inside `32 GB` VRAM (ceiling `<= 32,768`; concurrent multi-request burst beyond configured `gpu_budget_bytes` raises `KVCapacityError` -> `HTTP 503`).
+- **64K context (`65,536` tokens) on `Mistral-7B-v0.1`:** **`UNSUPPORTED`** (and explicitly rejected with `ValueError` in `NativeModelRuntime` / `HTTP 400`). Exceeds `max_position_embeddings=32768`; similarly `Qwen/Qwen2.5-0.5B` (`32,768`) passes `32K` (`prompt=32,760`, `decode_appended=8`, `max_abs_position=32,767`) and rejects `64K`/`128K` with `ValueError`. By contrast, `unsloth/Llama-3.2-1B-Instruct` (`max_position_embeddings=131,072`, Llama-3 scaled RoPE) executes **32K, 64K, and 128K** (`prompt_tokens=131,064`, `decode_tokens_appended=8`, `max_abs_position=131,071`, `8,016.9 MB` peak VRAM) via chunked prefill + bucketed CUDA Graphs on a single RTX 5090 and rejects over-limit init, prefill, and cached decode (both CUDA Graph and eager) at `131,072` and smaller configured `max_seq_len` caps (`v4.1.0/phase25_qual/long_context.json`).
+- **Context `8,192`–`32,768` on `Mistral-7B-v0.1-GPTQ` (`sliding_window=4096`):** Memory, KV paging (`0` evictions), `DynamicBlockPool` sliding-window reclamation (`prompt=32,760`, `decode_appended=8`, `max_abs_position=32,767`, `4,177.62 ms` prefill, `131.33 tok/s` decode, `9,023.0 MB` peak VRAM in `v4.1.0`), and cached-decode limit checks complete cleanly up to `32,768` tokens, **but** note historical `Phase 14` global perplexity drift above `8K` under unclipped reference mismatch (`tail_ppl=602.0` at 8K FP16, `9,572` at 16K, `12,157` at 32K vs `1.0118` at 4K).
+- **Large MoE single-GPU long-context ceiling (`Mixtral-8x7B-GPTQ`):** **`UNVALIDATED`**. Only standard short-prompt (`<= 4096`) decode and P2 replay paths are validated on a single 32 GB RTX 5090 (`24 GB` weights leave tight KV headroom); any arithmetic ceiling estimate is explicitly unvalidated, and bursts exceeding configured `gpu_budget_bytes` raise `KVCapacityError` (`HTTP 503`).
 - **80-layer `Llama-2-70B-GPTQ` on 32 GB RTX 5090:** Requires Stage -1 PCIe streaming (`55` layers HBM + `25` layers pinned DDR5), limiting single-stream decode to `3.88–3.89 tok/s` (`v3.5.0/phase18_regression/regress_full.json`).
 
 ---
@@ -60,4 +60,4 @@ Source: [`docs/EXTERNAL_ENGINE_COMPARISON.md`](EXTERNAL_ENGINE_COMPARISON.md).
 - **Physical Multi-GPU, NCCL & Distributed Paged KV:** **`BLOCKED: hardware`**. This workstation has 1 physical GPU (`nvidia-smi -L` -> `GPU 0: NVIDIA GeForce RTX 5090`). Loopback `LoopbackCommTransport` tests establish mathematical sharding equivalence **only** (`SIMULATED`) and cannot measure inter-GPU bandwidth or scaling.
 - **Independent Reproduction:** **`PENDING_INDEPENDENT_RUN`** (`benchmarks/repro_kit/expected_ranges.json` has not yet been executed by an operator other than the agent).
 - **Local Container Daemon Check:** **`BLOCKED`** (`no sudo` / user not in `docker` group: `permission denied while trying to connect to the docker API at unix:///var/run/docker.sock`). GHCR image builds run via [`.github/workflows/docker.yml`](../.github/workflows/docker.yml) on GitHub runners instead.
-- **HTTP Serving Boundaries:** Designed for trusted / localhost (`127.0.0.1`) or Bearer-key-protected single-node deployment. Excessive prompts / malformed payloads return `HTTP 400/422`; excess concurrency (`> max_concurrent_requests`) returns `HTTP 429` (`v3.1.0/phase14g_reliability/manifest.json`).
+- **HTTP Serving, Tenant Isolation & Prefix Reuse Boundaries:** Cross-request HTTP prefix caching requires trusted server-side per-tenant identity via `tenant_api_keys` / `--tenant-api-key TENANT=KEY` (`hmac.compare_digest` bearer-token verification); client-supplied `X-Tenant-ID`/`X-User-ID` headers are ignored (`0` cross-tenant spoof hits verified in `v4.1.0/phase25_qual/serving_tenant_and_reclaim_audit.json`). When trusted per-tenant server identity is unavailable (`api_key=None` or single shared `api_key`), cross-request prefix reuse is **disabled by default** on HTTP endpoints. `/v1/chat/completions` returns `Connection: close` for `127.0.0.1` loopback C=64 throughput (`89.35%` in `v4.1.0`; reverse-proxy/TLS behavior not measured here), while `/health` and `/metrics` remain keep-alive. Excessive prompts/context raise `HTTP 400`, schema errors `HTTP 422`, excess concurrency `HTTP 429`, and KV pool exhaustion `HTTP 503`.

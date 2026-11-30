@@ -1,0 +1,112 @@
+{
+  "head_sha": "be94efdcb5581711a31a5d08852673791508ec50",
+  "head_runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+  "all_runtime_trees_match_head": true,
+  "all_passed": true,
+  "artifacts": [
+    {
+      "artifact": "pytest_cpu_full",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/pytest_cpu_full.txt",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "pytest_gpu_full",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/pytest_gpu_full.txt",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "repro_after_fix",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25b/repro_after_fix.txt",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "oracle_and_precision",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/oracle_and_precision.json",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "serving_tenant_and_reclaim",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/serving_tenant_and_reclaim_audit.json",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "memory_and_prefix",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/memory_and_prefix.json",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "long_context",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/long_context.json",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "mixtral_p2_replay_final",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/mixtral_p2_replay_final.json",
+      "tested_source_sha": "be94efdcb5581711a31a5d08852673791508ec50",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "cached_models_audit",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/cached_models_audit.json",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "frozen_nonregression",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/frozen_nonregression.json",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "reconciled_15_frozen_gates",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/reconciled_15_frozen_gates.json",
+      "tested_source_sha": "be94efdcb5581711a31a5d08852673791508ec50",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "phase25_serving_c64",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_serving/manifest.json",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    },
+    {
+      "artifact": "phase25_regress_tier_full",
+      "path": "benchmarks/validation_artifacts/v4.1.0/phase25_regression/regress_full.json",
+      "tested_source_sha": "e43cda76e830824fd079707644cf47bd3307db66",
+      "runtime_tree_sha": "54d8554f2433b7d9c9cc263a1a16cf3b1626ea87",
+      "runtime_tree_matches_head": true,
+      "passed": true
+    }
+  ]
+}

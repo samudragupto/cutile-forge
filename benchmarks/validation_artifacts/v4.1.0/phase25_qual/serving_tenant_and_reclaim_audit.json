@@ -1,0 +1,36 @@
+{
+  "commit": "e43cda76e830824fd079707644cf47bd3307db66",
+  "http_audit": {
+    "dynamic_batcher_http": {
+      "unauth_rejected_401": true,
+      "tenant_a_same_output": true,
+      "tenant_b_header_spoof_hits": 0,
+      "tenant_a_warm_hits": 1,
+      "metrics_prefix_reuse_enabled": true
+    },
+    "default_disabled_modes": {
+      "unauthenticated": {
+        "prefix_reuse_enabled": false,
+        "prefix_cache_hits": 0,
+        "entries_cached": 0
+      },
+      "shared_api_key": {
+        "prefix_reuse_enabled": false,
+        "prefix_cache_hits": 0,
+        "entries_cached": 0
+      }
+    },
+    "scheduler_block_radix_http": {
+      "tenant_b_header_spoof_block_hits": 0,
+      "tenant_a_warm_block_hits": 3
+    }
+  },
+  "gpu_active_reference_safety": {
+    "shared_block_state_during_req_a_cancel": "shared",
+    "shared_block_ref_count_for_active_req_b": 1,
+    "req_b_bit_exact_under_pressure": true,
+    "final_free_blocks": 4,
+    "total_blocks": 4
+  },
+  "all_passed": true
+}

@@ -1,45 +1,45 @@
-[Phase 16 Baseline | IN-PROCESS | C= 1] agg=238.23 tok/s [228.24..238.55] | TTFT p50=17.67ms | ITL p50=3.98ms | batch=1
-[Phase 16 Baseline | IN-PROCESS | C= 4] agg=778.12 tok/s [732.43..778.79] | TTFT p50=69.96ms | ITL p50=4.11ms | batch=4
-[Phase 16 Baseline | IN-PROCESS | C=16] agg=2848.07 tok/s [2683.32..2849.10] | TTFT p50=82.02ms | ITL p50=4.41ms | batch=16
-[Phase 16 Baseline | IN-PROCESS | C=64] agg=3296.61 tok/s [3295.82..3297.38] | TTFT p50=135.42ms | ITL p50=17.57ms | batch=64
-[Phase 16 Baseline] HTTP server booted in 12676.9 ms
-[Phase 16 Run 0 | http_nonstream | C= 1] agg=231.86 tok/s (97.3% of in-proc) [229.07..233.81] | TTFT p50/p99=276.0/279.2ms | ITL p50/p99=4.3/4.4ms | qwait=0.04ms | batch=1.00
-[Phase 16 Run 0 | http_nonstream | C= 4] agg=759.78 tok/s (97.6% of in-proc) [758.95..760.65] | TTFT p50/p99=336.5/336.9ms | ITL p50/p99=5.3/5.3ms | qwait=0.04ms | batch=4.00
-[Phase 16 Run 0 | http_nonstream | C=16] agg=2696.10 tok/s (94.7% of in-proc) [2590.59..2699.65] | TTFT p50/p99=378.3/394.5ms | ITL p50/p99=5.9/6.2ms | qwait=0.15ms | batch=15.84
-[Phase 16 Run 0 | http_nonstream | C=64] agg=2936.92 tok/s (89.1% of in-proc) [2897.07..2942.31] | TTFT p50/p99=1385.2/1408.1ms | ITL p50/p99=21.6/22.0ms | qwait=0.99ms | batch=62.06
-[Phase 16 Run 0 | http_stream    | C= 1] agg=234.24 tok/s (98.3% of in-proc) [233.25..234.45] | TTFT p50/p99=21.0/21.1ms | ITL p50/p99=4.0/4.2ms | qwait=0.03ms | batch=1.00
-[Phase 16 Run 0 | http_stream    | C= 4] agg=757.57 tok/s (97.4% of in-proc) [757.44..757.64] | TTFT p50/p99=75.5/76.0ms | ITL p50/p99=4.2/4.4ms | qwait=0.05ms | batch=4.00
-[Phase 16 Run 0 | http_stream    | C=16] agg=2641.66 tok/s (92.8% of in-proc) [2565.81..2657.63] | TTFT p50/p99=98.5/115.0ms | ITL p50/p99=4.5/4.7ms | qwait=0.16ms | batch=15.84
-[Phase 16 Run 0 | http_stream    | C=64] agg=2961.15 tok/s (89.8% of in-proc) [2941.62..2972.06] | TTFT p50/p99=149.2/253.9ms | ITL p50/p99=17.8/19.9ms | qwait=0.86ms | batch=60.84
+[Phase 16 Baseline | IN-PROCESS | C= 1] agg=237.79 tok/s [225.15..238.46] | TTFT p50=17.65ms | ITL p50=3.99ms | batch=1
+[Phase 16 Baseline | IN-PROCESS | C= 4] agg=776.72 tok/s [743.65..777.24] | TTFT p50=70.16ms | ITL p50=4.12ms | batch=4
+[Phase 16 Baseline | IN-PROCESS | C=16] agg=2842.28 tok/s [2722.75..2842.77] | TTFT p50=82.26ms | ITL p50=4.41ms | batch=16
+[Phase 16 Baseline | IN-PROCESS | C=64] agg=3297.39 tok/s [3296.79..3297.59] | TTFT p50=135.63ms | ITL p50=17.56ms | batch=64
+[Phase 16 Baseline] HTTP server booted in 10382.0 ms
+[Phase 16 Run 0 | http_nonstream | C= 1] agg=234.48 tok/s (98.6% of in-proc) [234.38..234.52] | TTFT p50/p99=272.9/273.0ms | ITL p50/p99=4.3/4.3ms | qwait=0.04ms | batch=1.00
+[Phase 16 Run 0 | http_nonstream | C= 4] agg=759.85 tok/s (97.8% of in-proc) [759.45..760.57] | TTFT p50/p99=336.5/336.8ms | ITL p50/p99=5.3/5.3ms | qwait=0.04ms | batch=4.00
+[Phase 16 Run 0 | http_nonstream | C=16] agg=2709.84 tok/s (95.3% of in-proc) [2709.61..2714.25] | TTFT p50/p99=375.9/377.3ms | ITL p50/p99=5.9/5.9ms | qwait=0.06ms | batch=16.00
+[Phase 16 Run 0 | http_nonstream | C=64] agg=2940.79 tok/s (89.2% of in-proc) [2896.40..2941.01] | TTFT p50/p99=1385.1/1409.0ms | ITL p50/p99=21.6/22.0ms | qwait=0.90ms | batch=62.06
+[Phase 16 Run 0 | http_stream    | C= 1] agg=233.16 tok/s (98.0% of in-proc) [232.65..234.18] | TTFT p50/p99=21.1/21.6ms | ITL p50/p99=4.0/4.2ms | qwait=0.03ms | batch=1.00
+[Phase 16 Run 0 | http_stream    | C= 4] agg=758.16 tok/s (97.6% of in-proc) [757.10..759.19] | TTFT p50/p99=75.5/76.1ms | ITL p50/p99=4.2/4.3ms | qwait=0.05ms | batch=4.00
+[Phase 16 Run 0 | http_stream    | C=16] agg=2662.86 tok/s (93.7% of in-proc) [2574.60..2674.36] | TTFT p50/p99=95.2/113.1ms | ITL p50/p99=4.5/4.7ms | qwait=0.16ms | batch=15.84
+[Phase 16 Run 0 | http_stream    | C=64] agg=2985.39 tok/s (90.5% of in-proc) [2967.00..2992.27] | TTFT p50/p99=141.9/251.0ms | ITL p50/p99=17.7/106.2ms | qwait=0.74ms | batch=60.24
 [Phase 16 Run 0 | ISOLATION] C=4: 4/4 | C=16: 16/16
 [Phase 16 Run 0 | DISCONNECT] inflight_after=0, active_kv_slots=0, disconnects_delta=1
-[Phase 16 Baseline] HTTP server booted in 11380.2 ms
-[Phase 16 Run 1 | http_nonstream | C= 1] agg=234.18 tok/s (98.3% of in-proc) [233.68..234.39] | TTFT p50/p99=273.2/273.8ms | ITL p50/p99=4.3/4.3ms | qwait=0.04ms | batch=1.00
-[Phase 16 Run 1 | http_nonstream | C= 4] agg=760.43 tok/s (97.7% of in-proc) [758.72..760.49] | TTFT p50/p99=336.3/337.0ms | ITL p50/p99=5.2/5.3ms | qwait=0.04ms | batch=4.00
-[Phase 16 Run 1 | http_nonstream | C=16] agg=2711.08 tok/s (95.2% of in-proc) [2706.67..2718.46] | TTFT p50/p99=375.6/377.7ms | ITL p50/p99=5.9/5.9ms | qwait=0.06ms | batch=16.00
-[Phase 16 Run 1 | http_nonstream | C=64] agg=2937.10 tok/s (89.1% of in-proc) [2894.33..3008.09] | TTFT p50/p99=1376.3/1409.8ms | ITL p50/p99=21.5/22.0ms | qwait=0.75ms | batch=61.45
-[Phase 16 Run 1 | http_stream    | C= 1] agg=234.14 tok/s (98.3% of in-proc) [233.95..234.15] | TTFT p50/p99=21.1/21.3ms | ITL p50/p99=4.0/4.2ms | qwait=0.04ms | batch=1.00
-[Phase 16 Run 1 | http_stream    | C= 4] agg=757.36 tok/s (97.3% of in-proc) [757.05..757.49] | TTFT p50/p99=75.4/75.9ms | ITL p50/p99=4.2/4.4ms | qwait=0.05ms | batch=4.00
-[Phase 16 Run 1 | http_stream    | C=16] agg=2579.12 tok/s (90.6% of in-proc) [2563.89..2680.26] | TTFT p50/p99=111.5/113.1ms | ITL p50/p99=4.5/4.7ms | qwait=0.24ms | batch=15.68
-[Phase 16 Run 1 | http_stream    | C=64] agg=2990.44 tok/s (90.7% of in-proc) [2984.03..3009.60] | TTFT p50/p99=141.9/248.6ms | ITL p50/p99=17.7/101.3ms | qwait=0.74ms | batch=60.24
+[Phase 16 Baseline] HTTP server booted in 10331.0 ms
+[Phase 16 Run 1 | http_nonstream | C= 1] agg=234.20 tok/s (98.5% of in-proc) [230.88..234.51] | TTFT p50/p99=273.2/277.1ms | ITL p50/p99=4.3/4.3ms | qwait=0.03ms | batch=1.00
+[Phase 16 Run 1 | http_nonstream | C= 4] agg=759.70 tok/s (97.8% of in-proc) [759.27..760.18] | TTFT p50/p99=336.5/336.9ms | ITL p50/p99=5.3/5.3ms | qwait=0.04ms | batch=4.00
+[Phase 16 Run 1 | http_nonstream | C=16] agg=2681.13 tok/s (94.3% of in-proc) [2656.73..2712.84] | TTFT p50/p99=380.1/384.8ms | ITL p50/p99=5.9/6.0ms | qwait=0.06ms | batch=16.00
+[Phase 16 Run 1 | http_nonstream | C=64] agg=2946.19 tok/s (89.3% of in-proc) [2879.35..2981.45] | TTFT p50/p99=1372.6/1417.2ms | ITL p50/p99=21.4/22.1ms | qwait=0.98ms | batch=62.06
+[Phase 16 Run 1 | http_stream    | C= 1] agg=234.00 tok/s (98.4% of in-proc) [232.92..234.06] | TTFT p50/p99=21.0/21.1ms | ITL p50/p99=4.0/4.2ms | qwait=0.04ms | batch=1.00
+[Phase 16 Run 1 | http_stream    | C= 4] agg=757.63 tok/s (97.5% of in-proc) [757.07..758.18] | TTFT p50/p99=75.6/75.9ms | ITL p50/p99=4.2/4.3ms | qwait=0.05ms | batch=4.00
+[Phase 16 Run 1 | http_stream    | C=16] agg=2635.38 tok/s (92.7% of in-proc) [2574.09..2678.71] | TTFT p50/p99=98.0/103.3ms | ITL p50/p99=4.6/5.0ms | qwait=0.08ms | batch=16.00
+[Phase 16 Run 1 | http_stream    | C=64] agg=2937.75 tok/s (89.1% of in-proc) [2921.05..3000.04] | TTFT p50/p99=153.2/260.5ms | ITL p50/p99=17.8/22.8ms | qwait=0.84ms | batch=60.84
 [Phase 16 Run 1 | ISOLATION] C=4: 4/4 | C=16: 16/16
 [Phase 16 Run 1 | DISCONNECT] inflight_after=0, active_kv_slots=0, disconnects_delta=1
-[Phase 16 Baseline] HTTP server booted in 12366.1 ms
-[Phase 16 Run 2 | http_nonstream | C= 1] agg=233.88 tok/s (98.2% of in-proc) [228.79..234.28] | TTFT p50/p99=273.6/279.6ms | ITL p50/p99=4.3/4.4ms | qwait=0.04ms | batch=1.00
-[Phase 16 Run 2 | http_nonstream | C= 4] agg=759.65 tok/s (97.6% of in-proc) [757.90..760.53] | TTFT p50/p99=336.6/337.4ms | ITL p50/p99=5.3/5.3ms | qwait=0.04ms | batch=4.00
-[Phase 16 Run 2 | http_nonstream | C=16] agg=2690.72 tok/s (94.5% of in-proc) [2690.39..2698.39] | TTFT p50/p99=378.3/379.9ms | ITL p50/p99=5.9/5.9ms | qwait=0.06ms | batch=16.00
-[Phase 16 Run 2 | http_nonstream | C=64] agg=2892.34 tok/s (87.7% of in-proc) [2888.04..2926.90] | TTFT p50/p99=1394.5/1414.7ms | ITL p50/p99=21.8/22.1ms | qwait=0.98ms | batch=57.44
-[Phase 16 Run 2 | http_stream    | C= 1] agg=234.06 tok/s (98.2% of in-proc) [231.68..234.41] | TTFT p50/p99=21.2/21.4ms | ITL p50/p99=4.0/4.2ms | qwait=0.04ms | batch=1.00
-[Phase 16 Run 2 | http_stream    | C= 4] agg=757.27 tok/s (97.3% of in-proc) [757.00..757.92] | TTFT p50/p99=75.7/75.9ms | ITL p50/p99=4.2/4.3ms | qwait=0.05ms | batch=4.00
-[Phase 16 Run 2 | http_stream    | C=16] agg=2679.06 tok/s (94.1% of in-proc) [2508.41..2691.18] | TTFT p50/p99=94.6/119.5ms | ITL p50/p99=4.5/4.7ms | qwait=0.17ms | batch=15.84
-[Phase 16 Run 2 | http_stream    | C=64] agg=2953.02 tok/s (89.6% of in-proc) [2910.86..2985.10] | TTFT p50/p99=241.2/262.8ms | ITL p50/p99=17.8/19.8ms | qwait=0.98ms | batch=61.45
+[Phase 16 Baseline] HTTP server booted in 10325.5 ms
+[Phase 16 Run 2 | http_nonstream | C= 1] agg=234.55 tok/s (98.6% of in-proc) [230.93..234.67] | TTFT p50/p99=272.8/277.0ms | ITL p50/p99=4.3/4.3ms | qwait=0.03ms | batch=1.00
+[Phase 16 Run 2 | http_nonstream | C= 4] agg=759.35 tok/s (97.8% of in-proc) [758.45..759.75] | TTFT p50/p99=336.7/337.2ms | ITL p50/p99=5.3/5.3ms | qwait=0.04ms | batch=4.00
+[Phase 16 Run 2 | http_nonstream | C=16] agg=2664.75 tok/s (93.8% of in-proc) [2652.51..2710.57] | TTFT p50/p99=382.4/385.4ms | ITL p50/p99=6.0/6.0ms | qwait=0.06ms | batch=16.00
+[Phase 16 Run 2 | http_nonstream | C=64] agg=2949.53 tok/s (89.5% of in-proc) [2898.00..2988.59] | TTFT p50/p99=1371.0/1407.8ms | ITL p50/p99=21.4/22.0ms | qwait=0.75ms | batch=61.45
+[Phase 16 Run 2 | http_stream    | C= 1] agg=234.11 tok/s (98.5% of in-proc) [232.01..234.33] | TTFT p50/p99=21.0/21.1ms | ITL p50/p99=4.0/4.2ms | qwait=0.04ms | batch=1.00
+[Phase 16 Run 2 | http_stream    | C= 4] agg=758.36 tok/s (97.6% of in-proc) [756.72..759.01] | TTFT p50/p99=75.3/76.3ms | ITL p50/p99=4.2/4.3ms | qwait=0.05ms | batch=4.00
+[Phase 16 Run 2 | http_stream    | C=16] agg=2562.59 tok/s (90.2% of in-proc) [2562.13..2690.29] | TTFT p50/p99=113.6/115.0ms | ITL p50/p99=4.5/4.7ms | qwait=0.25ms | batch=15.68
+[Phase 16 Run 2 | http_stream    | C=64] agg=2990.48 tok/s (90.7% of in-proc) [2987.25..2991.62] | TTFT p50/p99=144.4/248.8ms | ITL p50/p99=17.6/106.0ms | qwait=0.74ms | batch=60.24
 [Phase 16 Run 2 | ISOLATION] C=4: 4/4 | C=16: 16/16
 [Phase 16 Run 2 | DISCONNECT] inflight_after=0, active_kv_slots=0, disconnects_delta=1
-[REPRO SUMMARY http_nonstream_c1 ] tok/s=233.88 [231.86..234.18] (CV=0.54%, 98.2% in-proc) | TTFT p99 med=279.2ms | ITL p99 med=4.4ms
-[REPRO SUMMARY http_nonstream_c4 ] tok/s=759.78 [759.65..760.43] (CV=0.05%, 97.6% in-proc) | TTFT p99 med=337.0ms | ITL p99 med=5.3ms
-[REPRO SUMMARY http_nonstream_c16] tok/s=2696.10 [2690.72..2711.08] (CV=0.39%, 94.7% in-proc) | TTFT p99 med=379.9ms | ITL p99 med=5.9ms
-[REPRO SUMMARY http_nonstream_c64] tok/s=2936.92 [2892.34..2937.10] (CV=0.88%, 89.1% in-proc) | TTFT p99 med=1409.8ms | ITL p99 med=22.0ms
-[REPRO SUMMARY http_stream_c1    ] tok/s=234.14 [234.06..234.24] (CV=0.04%, 98.3% in-proc) | TTFT p99 med=21.3ms | ITL p99 med=4.2ms
-[REPRO SUMMARY http_stream_c4    ] tok/s=757.36 [757.27..757.57] (CV=0.02%, 97.3% in-proc) | TTFT p99 med=75.9ms | ITL p99 med=4.4ms
-[REPRO SUMMARY http_stream_c16   ] tok/s=2641.66 [2579.12..2679.06] (CV=1.92%, 92.8% in-proc) | TTFT p99 med=115.0ms | ITL p99 med=4.7ms
-[REPRO SUMMARY http_stream_c64   ] tok/s=2961.15 [2953.02..2990.44] (CV=0.66%, 89.8% in-proc) | TTFT p99 med=253.9ms | ITL p99 med=19.9ms
+[REPRO SUMMARY http_nonstream_c1 ] tok/s=234.48 [234.20..234.55] (CV=0.08%, 98.6% in-proc) | TTFT p99 med=277.0ms | ITL p99 med=4.3ms
+[REPRO SUMMARY http_nonstream_c4 ] tok/s=759.70 [759.35..759.85] (CV=0.03%, 97.8% in-proc) | TTFT p99 med=336.9ms | ITL p99 med=5.3ms
+[REPRO SUMMARY http_nonstream_c16] tok/s=2681.13 [2664.75..2709.84] (CV=0.85%, 94.3% in-proc) | TTFT p99 med=384.8ms | ITL p99 med=6.0ms
+[REPRO SUMMARY http_nonstream_c64] tok/s=2946.19 [2940.79..2949.53] (CV=0.15%, 89.3% in-proc) | TTFT p99 med=1409.0ms | ITL p99 med=22.0ms
+[REPRO SUMMARY http_stream_c1    ] tok/s=234.00 [233.16..234.11] (CV=0.22%, 98.4% in-proc) | TTFT p99 med=21.1ms | ITL p99 med=4.2ms
+[REPRO SUMMARY http_stream_c4    ] tok/s=758.16 [757.63..758.36] (CV=0.05%, 97.6% in-proc) | TTFT p99 med=76.1ms | ITL p99 med=4.3ms
+[REPRO SUMMARY http_stream_c16   ] tok/s=2635.38 [2562.59..2662.86] (CV=1.98%, 92.7% in-proc) | TTFT p99 med=113.1ms | ITL p99 med=4.7ms
+[REPRO SUMMARY http_stream_c64   ] tok/s=2985.39 [2937.75..2990.48] (CV=0.98%, 90.5% in-proc) | TTFT p99 med=251.0ms | ITL p99 med=106.0ms
