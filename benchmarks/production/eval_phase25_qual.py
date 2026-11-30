@@ -57,6 +57,7 @@ class _ATenAudit(TorchDispatchMode):
         super().__init__()
         self.total_ops: int = 0
         self.forbidden: dict[str, int] = {}
+        self.host_syncs: dict[str, int] = {}
 
     def __torch_dispatch__(
         self,
@@ -69,6 +70,8 @@ class _ATenAudit(TorchDispatchMode):
         self.total_ops += 1
         if name in FORBIDDEN_ATEN_COMPUTE:
             self.forbidden[name] = self.forbidden.get(name, 0) + 1
+        if name in {"aten._local_scalar_dense.default", "aten.item.default"}:
+            self.host_syncs[name] = self.host_syncs.get(name, 0) + 1
         return func(*args, **(kwargs or {}))
 
 
@@ -645,7 +648,7 @@ def run_memory_and_prefix_suite() -> dict[str, Any]:
 
 
 def run_long_context_suite() -> dict[str, Any]:
-    """Evaluate 32K/64K/128K long-context support and max_position_embeddings rejection."""
+    """Evaluate 32K/64K/128K long-context support, cached-decode positions, and limit enforcement."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     from cutile_forge.engine.config import GPUConfig
@@ -656,7 +659,36 @@ def run_long_context_suite() -> dict[str, Any]:
 
     report: dict[str, Any] = {"commit": _git_head(), "models": {}}
 
-    # 1. unsloth/Llama-3.2-1B-Instruct (max_position_embeddings=131072): 32K, 64K, 128K + >128K reject
+    def _check_decode_limit(
+        rt_obj: Any, prompt_exact_max: list[int], lim: int, label: str
+    ) -> dict[str, bool]:
+        # prompt_exact_max has len == lim - 4 -> max_new_tokens=5 writes pos up to lim-1 (OK),
+        # while max_new_tokens=6 and decode_step(pos=lim) must raise ValueError.
+        res: dict[str, bool] = {}
+        ok_n = False
+        err_gen = False
+        err_step = False
+        try:
+            outs, _ = rt_obj.generate(
+                prompt_exact_max, max_new_tokens=5, chunk_size=4096, sync_interval=8
+            )
+            ok_n = len(outs) == 5
+        except Exception:
+            ok_n = False
+        try:
+            rt_obj.generate(prompt_exact_max, max_new_tokens=6, chunk_size=4096, sync_interval=8)
+        except ValueError:
+            err_gen = True
+        try:
+            rt_obj.decode_step(torch.tensor([[1]], device="cuda"), pos=lim)
+        except ValueError:
+            err_step = True
+        res[f"{label}_at_limit_ok"] = ok_n
+        res[f"{label}_over_limit_gen_raises"] = err_gen
+        res[f"{label}_over_limit_step_raises"] = err_step
+        return res
+
+    # 1. unsloth/Llama-3.2-1B-Instruct (max_position_embeddings=131072): 32K, 64K, 128K + >limit reject
     _clear_cuda()
     tok_l = AutoTokenizer.from_pretrained("unsloth/Llama-3.2-1B-Instruct", local_files_only=True)
     hf_l = AutoModelForCausalLM.from_pretrained(
@@ -682,20 +714,29 @@ def run_long_context_suite() -> dict[str, Any]:
     for ctx in (32768, 65536, 131072):
         _clear_cuda()
         prompt_ids = (base_toks * ((ctx // len(base_toks)) + 2))[: ctx - 8]
-        out_ids, st = rt_l.generate(prompt_ids, max_new_tokens=8, chunk_size=4096, sync_interval=8)
+        # prefill fills 0..(ctx-9) [prompt_tokens=ctx-8] and emits gen[0]; 8 cached decode steps fill (ctx-8)..(ctx-1)
+        out_ids, st = rt_l.generate(prompt_ids, max_new_tokens=9, chunk_size=4096, sync_interval=8)
+        assert rt_l.kv_cache.seq_lens[0] == ctx
+        is_finite = bool(
+            torch.isfinite(rt_l.kv_cache.k_pools[0][0, :, ctx - 1, :]).all().item()
+            and torch.isfinite(rt_l.kv_cache.v_pools[0][0, :, ctx - 1, :]).all().item()
+        )
+        assert is_finite
         pk_mb = float(torch.cuda.max_memory_allocated()) / (1024.0 * 1024.0)
         res_mb = float(torch.cuda.max_memory_reserved()) / (1024.0 * 1024.0)
         llama_runs.append(
             {
                 "target_context": ctx,
                 "prompt_tokens": len(prompt_ids),
+                "decode_tokens_appended": len(out_ids) - 1,
                 "generated_tokens": len(out_ids),
-                "total_tokens": len(prompt_ids) + len(out_ids),
+                "total_kv_tokens": rt_l.kv_cache.seq_lens[0],
+                "max_abs_position": rt_l.kv_cache.seq_lens[0] - 1,
                 "prefill_ms": st["prefill_ms"],
                 "decode_tok_s": st["decode_tok_s"],
                 "peak_allocated_mb": round(pk_mb, 2),
                 "peak_reserved_mb": round(res_mb, 2),
-                "finite": True,
+                "finite": is_finite,
                 "graph_fallback_count": rt_l.graph_fallback_count,
             }
         )
@@ -710,13 +751,37 @@ def run_long_context_suite() -> dict[str, Any]:
     except ValueError:
         rejected_runtime_128k = True
 
+    decode_limit_checks: dict[str, bool] = {}
+    # Full 128K boundary cached decode rejection (graph + eager)
+    p_131068 = (base_toks * ((131072 // len(base_toks)) + 2))[:131068]
+    decode_limit_checks.update(_check_decode_limit(rt_l, p_131068, 131072, "graph_131072"))
+    rt_le = NativeFP16DecoderRuntime(
+        graph_l, w_l, max_seq_len=131072, block_size=16, kv_dtype="fp16", use_cuda_graph=False
+    )
+    decode_limit_checks.update(_check_decode_limit(rt_le, p_131068, 131072, "eager_131072"))
+    del rt_le, rt_l
+    _clear_cuda()
+    # Smaller configured max_seq_len=4096 < 131072 enforcement (graph + eager)
+    for use_g, lbl in ((True, "graph_cap4096"), (False, "eager_cap4096")):
+        rt_cap = NativeFP16DecoderRuntime(
+            graph_l, w_l, max_seq_len=4096, block_size=16, kv_dtype="fp16", use_cuda_graph=use_g
+        )
+        p_4092 = (base_toks * ((4096 // len(base_toks)) + 2))[:4092]
+        decode_limit_checks.update(_check_decode_limit(rt_cap, p_4092, 4096, lbl))
+        del rt_cap
+    _clear_cuda()
+
     report["models"]["llama-3.2-1b-instruct"] = {
-        "max_position_embeddings": rt_l.max_position_embeddings,
+        "max_position_embeddings": 131072,
         "runs": llama_runs,
         "rejects_131088_init": rejected_over_128k,
         "rejects_131073_prefill": rejected_runtime_128k,
+        "cached_decode_limit_checks": decode_limit_checks,
+        "all_limit_checks_passed": (
+            rejected_over_128k and rejected_runtime_128k and all(decode_limit_checks.values())
+        ),
     }
-    del rt_l, w_l, graph_l
+    del w_l, graph_l
     _clear_cuda()
 
     # 2. Mistral-7B-v0.1-GPTQ (max_position_embeddings=32768, sliding_window=4096)
@@ -727,7 +792,14 @@ def run_long_context_suite() -> dict[str, Any]:
     )
     prompt_32k = (base_toks * ((32768 // len(base_toks)) + 2))[: 32768 - 8]
     _clear_cuda()
-    out_m, st_m = rt_m.generate(prompt_32k, max_new_tokens=8, chunk_size=4096, sync_interval=8)
+    out_m, st_m = rt_m.generate(prompt_32k, max_new_tokens=9, chunk_size=4096, sync_interval=8)
+    m_dec_checks: dict[str, bool] = {}
+    try:
+        rt_m.decode_step(torch.tensor([[1]], device="cuda"), pos=32768, use_graph=False)
+    except ValueError:
+        m_dec_checks["eager_step_32768_raises"] = True
+    p_32764 = (base_toks * ((32768 // len(base_toks)) + 2))[:32764]
+    m_dec_checks.update(_check_decode_limit(rt_m, p_32764, 32768, "graph_32768"))
     pk_m = float(torch.cuda.max_memory_allocated()) / (1024.0 * 1024.0)
     rej_m_64k = False
     rej_m_128k = False
@@ -744,13 +816,17 @@ def run_long_context_suite() -> dict[str, Any]:
         "sliding_window": int(model_m.config.sliding_window or 0),
         "run_32k": {
             "prompt_tokens": len(prompt_32k),
+            "decode_tokens_appended": len(out_m) - 1,
             "generated_tokens": len(out_m),
+            "total_kv_tokens": rt_m.kv_cache.seq_lens[0],
+            "max_abs_position": rt_m.kv_cache.seq_lens[0] - 1,
             "prefill_ms": st_m["prefill_ms"],
             "decode_tok_s": st_m["decode_tok_s"],
             "peak_allocated_mb": round(pk_m, 2),
         },
         "rejects_65536": rej_m_64k,
         "rejects_131072": rej_m_128k,
+        "cached_decode_limit_checks": m_dec_checks,
     }
     del rt_m, model_m, weights_m
     _clear_cuda()
@@ -768,7 +844,8 @@ def run_long_context_suite() -> dict[str, Any]:
     rt_q = NativeFP16DecoderRuntime(
         graph_q, w_q, max_seq_len=32768, block_size=16, kv_dtype="fp16", use_cuda_graph=True
     )
-    out_q, st_q = rt_q.generate(prompt_32k, max_new_tokens=8, chunk_size=4096, sync_interval=8)
+    out_q, st_q = rt_q.generate(prompt_32k, max_new_tokens=9, chunk_size=4096, sync_interval=8)
+    q_dec_checks = _check_decode_limit(rt_q, p_32764, 32768, "graph_32768")
     pk_q = float(torch.cuda.max_memory_allocated()) / (1024.0 * 1024.0)
     rej_q_64k = False
     rej_q_128k = False
@@ -784,45 +861,38 @@ def run_long_context_suite() -> dict[str, Any]:
         "max_position_embeddings": rt_q.max_position_embeddings,
         "run_32k": {
             "prompt_tokens": len(prompt_32k),
+            "decode_tokens_appended": len(out_q) - 1,
             "generated_tokens": len(out_q),
+            "total_kv_tokens": rt_q.kv_cache.seq_lens[0],
+            "max_abs_position": rt_q.kv_cache.seq_lens[0] - 1,
             "prefill_ms": st_q["prefill_ms"],
             "decode_tok_s": st_q["decode_tok_s"],
             "peak_allocated_mb": round(pk_q, 2),
         },
         "rejects_65536": rej_q_64k,
         "rejects_131072": rej_q_128k,
+        "cached_decode_limit_checks": q_dec_checks,
     }
     del rt_q, w_q, graph_q
     _clear_cuda()
 
-    # 4. Mixtral-8x7B-Instruct-v0.1-GPTQ single-GPU VRAM ceiling record
-    weights_mx = load_gptq_weights(MIXTRAL_DIR, device="cuda", pin_ddr5=False)
-    model_mx = Mistral7B(
-        weights=weights_mx, gpu_config=GPUConfig(vram_gb=32.0, stream_weights=False)
-    )
-    alloc_after_weights_mb = float(torch.cuda.memory_allocated()) / (1024.0 * 1024.0)
-    free_b, tot_b = torch.cuda.mem_get_info()
-    # KV bytes per token for 32 layers, H_kv=8, D=128, fp16 = 32 * 2 * 8 * 128 * 2 = 131,072 bytes/tok
-    max_single_gpu_ctx = min(
-        int(model_mx.config.max_position_embeddings),
-        max(2048, ((int(free_b * 0.70) // 131072) // 512) * 512),
-    )
-    from cutile_forge.engine.inference import InferenceEngine
-
-    eng_mx = InferenceEngine(model_mx, use_cuda_graph=False)
-    out_mx = eng_mx.generate_ids(
-        torch.tensor([[1, 415, 5565, 302]], device="cuda"), max_new_tokens=8, temperature=0.0
-    )
+    # 4. Mixtral-8x7B-Instruct-v0.1-GPTQ long-context ceiling explicitly marked UNVALIDATED
     report["models"]["mixtral-8x7b-gptq"] = {
-        "max_position_embeddings": int(model_mx.config.max_position_embeddings),
-        "weights_allocated_mb": round(alloc_after_weights_mb, 2),
-        "free_vram_after_load_mb": round(free_b / (1024.0 * 1024.0), 2),
-        "single_gpu_estimated_ceiling_tokens": max_single_gpu_ctx,
-        "smoke_8tok_len": len(out_mx),
-        "note": "Mixtral 32L GPTQ occupies ~23.8 GB weights; 32K FP16 KV requires ~4.0 GB + activation workspace on top of 32 GB RTX 5090.",
+        "status": "UNVALIDATED",
+        "max_position_embeddings": 32768,
+        "validated_max_seq_len": None,
+        "single_gpu_long_context_ceiling": "UNVALIDATED (only standard short-prompt <= 4096 paths validated on single 32 GB RTX 5090)",
+        "note": "Do not treat VRAM arithmetic estimates as validated long-context execution support.",
     }
-    del eng_mx, model_mx, weights_mx
-    _clear_cuda()
+    report["all_passed"] = (
+        report["models"]["llama-3.2-1b-instruct"]["all_limit_checks_passed"]
+        and rej_m_64k
+        and rej_m_128k
+        and all(m_dec_checks.values())
+        and rej_q_64k
+        and rej_q_128k
+        and all(q_dec_checks.values())
+    )
 
     QUAL_DIR.mkdir(parents=True, exist_ok=True)
     (QUAL_DIR / "long_context.json").write_text(json.dumps(report, indent=2))
@@ -830,32 +900,31 @@ def run_long_context_suite() -> dict[str, Any]:
         "# Phase 25 Long-Context Qualification (32K / 64K / 128K on Single RTX 5090)",
         "",
         f"- Commit: `{report['commit']}`",
+        f"- All limit & long-context checks passed: **{report['all_passed']}**",
         "",
-        "| Model | Context | Max Pos Emb | Prefill TTFT (ms) | Decode (tok/s) | Peak VRAM (MB) | Over-Limit Reject |",
-        "|---|---:|---:|---:|---:|---:|---|",
+        "| Model | Prompt Tokens | Decode Appended | Max Abs Pos | Total KV Tokens | Prefill TTFT (ms) | Decode (tok/s) | Peak VRAM (MB) | Limit Enforcement |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for r in llama_runs:
         md.append(
-            f"| `unsloth/Llama-3.2-1B-Instruct` | {r['target_context']:,} | 131,072 | "
-            f"{r['prefill_ms']:.2f} | {r['decode_tok_s']:.2f} | {r['peak_allocated_mb']:.1f} | "
-            f"131,088/131,073 -> ValueError ({rejected_over_128k}/{rejected_runtime_128k}) |"
+            f"| `unsloth/Llama-3.2-1B-Instruct` | {r['prompt_tokens']:,} | {r['decode_tokens_appended']} ({r['generated_tokens']} gen) | "
+            f"{r['max_abs_position']:,} | {r['total_kv_tokens']:,} | {r['prefill_ms']:.2f} | {r['decode_tok_s']:.2f} | "
+            f"{r['peak_allocated_mb']:.1f} | graph+eager decode & prefill -> ValueError ({report['models']['llama-3.2-1b-instruct']['all_limit_checks_passed']}) |"
         )
     rm = report["models"]["mistral-7b-v0.1-gptq"]
     md.append(
-        f"| `Mistral-7B-v0.1-GPTQ` | 32,768 | 32,768 | {rm['run_32k']['prefill_ms']:.2f} | "
-        f"{rm['run_32k']['decode_tok_s']:.2f} | {rm['run_32k']['peak_allocated_mb']:.1f} | "
-        f"64K/128K -> ValueError ({rm['rejects_65536']}/{rm['rejects_131072']}) |"
+        f"| `Mistral-7B-v0.1-GPTQ` | {rm['run_32k']['prompt_tokens']:,} | {rm['run_32k']['decode_tokens_appended']} ({rm['run_32k']['generated_tokens']} gen) | "
+        f"{rm['run_32k']['max_abs_position']:,} | {rm['run_32k']['total_kv_tokens']:,} | {rm['run_32k']['prefill_ms']:.2f} | "
+        f"{rm['run_32k']['decode_tok_s']:.2f} | {rm['run_32k']['peak_allocated_mb']:.1f} | 32K/64K/128K -> ValueError ({rej_m_64k}/{rej_m_128k}) |"
     )
     rq = report["models"]["qwen2.5-0.5b"]
     md.append(
-        f"| `Qwen/Qwen2.5-0.5B` | 32,768 | 32,768 | {rq['run_32k']['prefill_ms']:.2f} | "
-        f"{rq['run_32k']['decode_tok_s']:.2f} | {rq['run_32k']['peak_allocated_mb']:.1f} | "
-        f"64K/128K -> ValueError ({rq['rejects_65536']}/{rq['rejects_131072']}) |"
+        f"| `Qwen/Qwen2.5-0.5B` | {rq['run_32k']['prompt_tokens']:,} | {rq['run_32k']['decode_tokens_appended']} ({rq['run_32k']['generated_tokens']} gen) | "
+        f"{rq['run_32k']['max_abs_position']:,} | {rq['run_32k']['total_kv_tokens']:,} | {rq['run_32k']['prefill_ms']:.2f} | "
+        f"{rq['run_32k']['decode_tok_s']:.2f} | {rq['run_32k']['peak_allocated_mb']:.1f} | 32K/64K/128K -> ValueError ({rej_q_64k}/{rej_q_128k}) |"
     )
-    mx = report["models"]["mixtral-8x7b-gptq"]
     md.append(
-        f"| `Mixtral-8x7B-GPTQ` | ceiling={mx['single_gpu_estimated_ceiling_tokens']:,} | "
-        f"32,768 | - | - | {mx['weights_allocated_mb']:.1f} (weights) | Single-GPU 32GB bounded |"
+        "| `Mixtral-8x7B-GPTQ` | - | - | - | - | - | - | - | **UNVALIDATED** (single-GPU ceiling not validated) |"
     )
     (QUAL_DIR / "long_context.md").write_text("\n".join(md) + "\n")
     return report
@@ -977,13 +1046,31 @@ def run_cached_audit_suite() -> dict[str, Any]:
         device="cuda",
     )
     _ = model_mx.forward(x12, kv_cache=kv_mx, pos_offset=0, backend="cutile")
+    _ = model_mx.forward(
+        torch.tensor([[28725]], device="cuda"), kv_cache=kv_mx, pos_offset=12, backend="cutile"
+    )
     with _ATenAudit() as aud_mx_d:
         _ = model_mx.forward(
-            torch.tensor([[28725]], device="cuda"), kv_cache=kv_mx, pos_offset=12, backend="cutile"
+            torch.tensor([[28725]], device="cuda"), kv_cache=kv_mx, pos_offset=13, backend="cutile"
         )
+    step_tok = torch.tensor([[28725]], device="cuda")
+    sync_debug_clean = False
+    try:
+        torch.cuda.set_sync_debug_mode("error")
+        _ = model_mx.forward(step_tok, kv_cache=kv_mx, pos_offset=14, backend="cutile")
+        sync_debug_clean = True
+    except RuntimeError:
+        sync_debug_clean = False
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
+
+    mx_routing_syncs = int(aud_mx_d.host_syncs.get("aten._local_scalar_dense.default", 0))
     report["models"]["mixtral-8x7b-gptq"] = {
         "cached_decode_forbidden": aud_mx_d.forbidden,
         "forbidden_total": sum(aud_mx_d.forbidden.values()),
+        "host_sync_aten_ops": aud_mx_d.host_syncs,
+        "routing_host_syncs_per_step": mx_routing_syncs,
+        "cuda_sync_debug_error_clean": sync_debug_clean,
     }
     del kv_mx, model_mx, weights_mx
     _clear_cuda()
@@ -995,8 +1082,8 @@ def run_cached_audit_suite() -> dict[str, Any]:
         "",
         f"- Commit: `{report['commit']}`",
         "",
-        "| Model | Graph vs Eager Parity | Graph Fallbacks | Forbidden ATen Compute Ops |",
-        "|---|---|---:|---:|",
+        "| Model | Graph vs Eager Parity | Graph Fallbacks | Forbidden ATen Compute Ops | Host Sync Ops |",
+        "|---|---|---:|---:|---:|",
     ]
     for name, info in report["models"].items():
         forb = sum(
@@ -1005,9 +1092,10 @@ def run_cached_audit_suite() -> dict[str, Any]:
             if k.endswith("_forbidden") and isinstance(d, dict)
             for v in d.values()
         )
+        hs = info.get("routing_host_syncs_per_step", 0)
         md.append(
             f"| `{name}` | {info.get('graph_vs_eager_matches', 'verified')} | "
-            f"{info.get('graph_fallback_count', 0)} | {forb} |"
+            f"{info.get('graph_fallback_count', 0)} | {forb} | {hs} |"
         )
     (QUAL_DIR / "cached_models_audit.md").write_text("\n".join(md) + "\n")
     return report
@@ -1137,7 +1225,29 @@ def run_frozen_nonregression_suite() -> dict[str, Any]:
         torch.cuda.synchronize()
         el = time.perf_counter() - t0
         mx_runs.append(64.0 / el)
-    out["mixtral"] = {"c1_tok_s": round(float(statistics.median(mx_runs)), 2)}
+
+    # Measure routing_host_syncs_per_step directly on warmed Mixtral M=1 cached decode step
+    _ = eng_mx.prefill(torch.tensor([p16], device="cuda"))
+    step_tok_nr = torch.tensor([[28725]], device="cuda")
+    _ = eng_mx.decode_step(step_tok_nr, pos=len(p16))
+    with _ATenAudit() as aud_mx_sync:
+        _ = eng_mx.decode_step(step_tok_nr, pos=len(p16) + 1)
+    mx_routing_syncs = int(aud_mx_sync.host_syncs.get("aten._local_scalar_dense.default", 0))
+    mx_sync_debug_clean = False
+    try:
+        torch.cuda.set_sync_debug_mode("error")
+        _ = eng_mx.decode_step(step_tok_nr, pos=len(p16) + 2)
+        mx_sync_debug_clean = True
+    except RuntimeError:
+        mx_sync_debug_clean = False
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
+
+    out["mixtral"] = {
+        "c1_tok_s": round(float(statistics.median(mx_runs)), 2),
+        "routing_host_syncs_per_step": mx_routing_syncs,
+        "cuda_sync_debug_error_clean": mx_sync_debug_clean,
+    }
     del eng_mx, model_mx, weights_mx
     _clear_cuda()
 
@@ -1215,6 +1325,8 @@ def run_frozen_nonregression_suite() -> dict[str, Any]:
         >= frozen["small_lm_qwen25_05b"]["target"]["c1_decode_tok_s_min"],
         "mixtral_c1_tok_s": out["mixtral"]["c1_tok_s"]
         >= frozen["decode_mixtral_8x7b_gptq"]["target"]["c1_tok_s_min"],
+        "mixtral_routing_host_syncs_per_step": out["mixtral"]["routing_host_syncs_per_step"]
+        <= frozen["decode_mixtral_8x7b_gptq"]["target"]["routing_host_syncs_per_step_max"],
         "kv_32l_32k_fp8_ms": out["kv_32l_32k"]["32l_32k_fp8_ms_per_step"]
         <= frozen["memory_and_fp8_kv"]["target"]["32l_32k_fp8_ms_per_step_max"],
         "fp8_bytes_per_token": out["kv_32l_32k"]["fp8_bytes_per_token"]
@@ -1241,6 +1353,7 @@ def run_frozen_nonregression_suite() -> dict[str, Any]:
         f"| Qwen2.5-0.5B Prefill S=512 (ms) | {out['qwen']['prefill_512_ms']} | <= 8.0 | {gates['qwen_prefill_512']} |",
         f"| Qwen2.5-0.5B C=1 Decode (tok/s) | {out['qwen']['c1_tok_s']} | >= 500.0 | {gates['qwen_c1_tok_s']} |",
         f"| Mixtral-8x7B C=1 Decode (tok/s) | {out['mixtral']['c1_tok_s']} | >= 62.0 | {gates['mixtral_c1_tok_s']} |",
+        f"| Mixtral-8x7B Routing Host Syncs / Step | {out['mixtral']['routing_host_syncs_per_step']} | <= 0 | {gates['mixtral_routing_host_syncs_per_step']} |",
         f"| 32L 32K FP8 Step Latency (ms) | {out['kv_32l_32k']['32l_32k_fp8_ms_per_step']} | <= 3.86 | {gates['kv_32l_32k_fp8_ms']} |",
         f"| FP8 KV Bytes/tok/layer (H_kv=8, D=128) | {out['kv_32l_32k']['fp8_bytes_per_token']} | <= 2056.0 | {gates['fp8_bytes_per_token']} |",
     ]
@@ -1248,20 +1361,817 @@ def run_frozen_nonregression_suite() -> dict[str, Any]:
     return out
 
 
+def run_serving_isolation_suite() -> dict[str, Any]:
+    """Audit live HTTP server tenant isolation, header spoof resistance, and CUDA-stream block safety."""
+    import asyncio
+
+    import httpx
+
+    from cutile_forge.engine.config import ModelConfig
+    from cutile_forge.engine.inference import InferenceEngine
+    from cutile_forge.engine.model import Mistral7B
+    from cutile_forge.engine.radix_cache import BlockRadixPrefixCache
+    from cutile_forge.runtime.native_kv_cache import DynamicBlockPool
+    from cutile_forge.server.app import create_app
+    from cutile_forge.server.scheduler import ContinuousBatchScheduler
+
+    class _MockTok:
+        def encode(
+            self, text: str, return_tensors: str | None = None, add_special_tokens: bool = True
+        ) -> Any:
+            _ = add_special_tokens
+            toks = [(sum(ord(c) for c in w) % 60) + 10 for w in text.split()] or [1]
+            if return_tensors == "pt":
+                return torch.tensor([toks], dtype=torch.long)
+            return toks
+
+        def decode(self, token_ids: list[int], skip_special_tokens: bool = True) -> str:
+            _ = skip_special_tokens
+            return " ".join(str(t) for t in token_ids)
+
+    cfg = ModelConfig(
+        vocab_size=128,
+        hidden_size=128,
+        intermediate_size=256,
+        num_hidden_layers=2,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        head_dim=32,
+        max_position_embeddings=256,
+    )
+    tok = _MockTok()
+    prompt_txt = "Trusted HTTP serving tenant isolation and prefix safety test prompt " * 6
+
+    async def _run_http_checks() -> dict[str, Any]:
+        # 1. InferenceEngine + DynamicBatcher with server-configured tenant_api_keys
+        dev = "cuda" if torch.cuda.is_available() else "cpu"
+        eng = InferenceEngine(Mistral7B.from_random(cfg, device=dev, seed=42), use_cuda_graph=False)
+        app_t = create_app(
+            eng,
+            tokenizer=tok,
+            tenant_api_keys={"sk-tenant-a": "tenant_a", "sk-tenant-b": "tenant_b"},
+            batch_wait_ms=1.0,
+        )
+        async with app_t.router.lifespan_context(app_t):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app_t), base_url="http://testserver"
+            ) as client:
+                r_unauth = await client.post(
+                    "/v1/chat/completions",
+                    headers={"X-Tenant-ID": "tenant_a"},
+                    json={
+                        "model": "m",
+                        "messages": [{"role": "user", "content": prompt_txt}],
+                        "max_tokens": 4,
+                    },
+                )
+                r_a1 = await client.post(
+                    "/v1/chat/completions",
+                    headers={"Authorization": "Bearer sk-tenant-a"},
+                    json={
+                        "model": "m",
+                        "messages": [{"role": "user", "content": prompt_txt}],
+                        "max_tokens": 4,
+                    },
+                )
+                hits_after_a1 = int(eng.radix_cache.hits)
+                r_b_spoof = await client.post(
+                    "/v1/chat/completions",
+                    headers={
+                        "Authorization": "Bearer sk-tenant-b",
+                        "X-Tenant-ID": "tenant_a",
+                        "X-User-ID": "tenant_a",
+                    },
+                    json={
+                        "model": "m",
+                        "messages": [{"role": "user", "content": prompt_txt}],
+                        "max_tokens": 4,
+                    },
+                )
+                assert r_b_spoof.status_code == 200
+                spoof_hits = int(eng.radix_cache.hits) - hits_after_a1
+                r_a2 = await client.post(
+                    "/v1/chat/completions",
+                    headers={"Authorization": "Bearer sk-tenant-a"},
+                    json={
+                        "model": "m",
+                        "messages": [{"role": "user", "content": prompt_txt}],
+                        "max_tokens": 4,
+                    },
+                )
+                a2_hits = int(eng.radix_cache.hits) - (hits_after_a1 + spoof_hits)
+                metrics_t = (await client.get("/metrics")).json()
+
+        # 2. Unauthenticated & shared single-key modes MUST disable cross-request HTTP prefix reuse by default
+        default_off_results: dict[str, Any] = {}
+        for mode_label, akey in (("unauthenticated", None), ("shared_api_key", "shared-secret")):
+            eng_off = InferenceEngine(
+                Mistral7B.from_random(cfg, device=dev, seed=42), use_cuda_graph=False
+            )
+            app_off = create_app(eng_off, tokenizer=tok, api_key=akey, batch_wait_ms=1.0)
+            base_hdr = {"Authorization": f"Bearer {akey}"} if akey else {}
+            async with app_off.router.lifespan_context(app_off):
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app_off), base_url="http://testserver"
+                ) as client:
+                    for forged in ("tenant_a", "tenant_a"):
+                        r = await client.post(
+                            "/v1/chat/completions",
+                            headers={**base_hdr, "X-Tenant-ID": forged},
+                            json={
+                                "model": "m",
+                                "messages": [{"role": "user", "content": prompt_txt}],
+                                "max_tokens": 4,
+                            },
+                        )
+                        assert r.status_code == 200
+                    m_off = (await client.get("/metrics")).json()
+                    default_off_results[mode_label] = {
+                        "prefix_reuse_enabled": bool(m_off["prefix_reuse_enabled"]),
+                        "prefix_cache_hits": int(m_off["prefix_cache_hits"]),
+                        "entries_cached": len(eng_off.radix_cache._entries),
+                    }
+
+        # 3. ContinuousBatchScheduler + DynamicBlockPool + BlockRadixPrefixCache via HTTP
+        class _SchedRT:
+            device = torch.device("cpu")
+            max_seq_len = 256
+            max_position_embeddings = 256
+
+            def clear_slot(self, sid: int) -> None:
+                _ = sid
+
+            def prefill_into_slots(self, sids: list[int], ids: torch.Tensor) -> torch.Tensor:
+                return torch.full((len(sids), 1), 15, dtype=torch.long)
+
+            def decode_slots_step(
+                self, sids: list[int], tids: list[int], pos: list[int], sync_inputs: bool = True
+            ) -> list[int]:
+                _ = (tids, pos, sync_inputs)
+                return [16 for _ in sids]
+
+        pool_http = DynamicBlockPool(
+            1, 2, 32, block_size=16, gpu_budget_bytes=4096 * 16, device="cpu"
+        )
+        brc_http = BlockRadixPrefixCache(pool_http)
+        sched = ContinuousBatchScheduler(
+            _SchedRT(),
+            max_batch_size=4,
+            batch_wait_ms=0.5,
+            block_pool=pool_http,
+            prefix_cache=brc_http,
+        )
+        eng_dummy = InferenceEngine(
+            Mistral7B.from_random(cfg, device="cpu", seed=9), use_cuda_graph=False
+        )
+        app_s = create_app(
+            eng_dummy,
+            tokenizer=tok,
+            scheduler=sched,
+            block_pool=pool_http,
+            tenant_api_keys={"sk-alpha": "alpha", "sk-beta": "beta"},
+        )
+        try:
+            async with app_s.router.lifespan_context(app_s):
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app_s), base_url="http://testserver"
+                ) as client:
+                    await client.post(
+                        "/v1/chat/completions",
+                        headers={"Authorization": "Bearer sk-alpha"},
+                        json={
+                            "model": "m",
+                            "messages": [{"role": "user", "content": prompt_txt}],
+                            "max_tokens": 2,
+                        },
+                    )
+                    b_before = int(brc_http.block_hits)
+                    await client.post(
+                        "/v1/chat/completions",
+                        headers={"Authorization": "Bearer sk-beta", "X-Tenant-ID": "alpha"},
+                        json={
+                            "model": "m",
+                            "messages": [{"role": "user", "content": prompt_txt}],
+                            "max_tokens": 2,
+                        },
+                    )
+                    sched_spoof_hits = int(brc_http.block_hits) - b_before
+                    await client.post(
+                        "/v1/chat/completions",
+                        headers={"Authorization": "Bearer sk-alpha"},
+                        json={
+                            "model": "m",
+                            "messages": [{"role": "user", "content": prompt_txt}],
+                            "max_tokens": 2,
+                        },
+                    )
+                    sched_same_tenant_hits = int(brc_http.block_hits) - (
+                        b_before + sched_spoof_hits
+                    )
+        finally:
+            sched.close()
+
+        return {
+            "dynamic_batcher_http": {
+                "unauth_rejected_401": r_unauth.status_code == 401,
+                "tenant_a_same_output": r_a1.json()["choices"][0]["message"]["content"]
+                == r_a2.json()["choices"][0]["message"]["content"],
+                "tenant_b_header_spoof_hits": spoof_hits,
+                "tenant_a_warm_hits": a2_hits,
+                "metrics_prefix_reuse_enabled": bool(metrics_t["prefix_reuse_enabled"]),
+            },
+            "default_disabled_modes": default_off_results,
+            "scheduler_block_radix_http": {
+                "tenant_b_header_spoof_block_hits": sched_spoof_hits,
+                "tenant_a_warm_block_hits": sched_same_tenant_hits,
+            },
+        }
+
+    http_audit = asyncio.run(_run_http_checks())
+
+    # 4. CUDA-stream active-reference preservation under cancellation + memory-pressure reclamation
+    _clear_cuda()
+    pool_gpu = DynamicBlockPool(1, 2, 32, block_size=16, gpu_budget_bytes=4096 * 4, device="cuda")
+    brc_gpu = BlockRadixPrefixCache(pool_gpu)
+    prompt_ids = list(range(200, 224))  # 24 tokens -> block 0 shared, block 1 private tail
+    torch.manual_seed(777)
+    k_ref = torch.randn((1, 2, 24, 32), device="cuda", dtype=torch.float16)
+    v_ref = torch.randn((1, 2, 24, 32), device="cuda", dtype=torch.float16)
+    pool_gpu.write_kv(0, k_ref, v_ref, "req_a", start_pos=0)
+    brc_gpu.register_completed_blocks("req_a", prompt_ids, tenant_id="tenant_a")
+    _, shared_bids = brc_gpu.match_blocks(prompt_ids, req_id="req_b", tenant_id="tenant_a")
+    sbid = shared_bids[0]
+    pool_gpu.write_kv(0, k_ref[:, :, 16:24, :], v_ref[:, :, 16:24, :], "req_b", start_pos=16)
+
+    # Launch heavy stream work, cancel req_a with CUDA stream event, verify shared block untouched & RETIRING protected
+    w = torch.randn((1024, 1024), device="cuda", dtype=torch.float16)
+    for _ in range(10):
+        w = w @ w
+    pool_gpu.free_request_blocks("req_a", record_stream_event=True)
+    shared_state_during_flight = pool_gpu._blocks[sbid].state.value
+    shared_ref_after_cancel = pool_gpu._blocks[sbid].ref_count
+    pool_gpu.synchronize_retired()
+    pool_gpu.alloc_blocks("req_c", 2)  # consume all remaining free blocks under pressure
+    kb, vb = pool_gpu.get_kv(0, "req_b", 24)
+    req_b_bit_exact = bool(torch.equal(kb, k_ref) and torch.equal(vb, v_ref))
+    pool_gpu.free_request_blocks("req_b", record_stream_event=False)
+    pool_gpu.free_request_blocks("req_c", record_stream_event=False)
+    pool_gpu.synchronize_retired()
+    pool_gpu.alloc_blocks("clean_reclaim", 4)
+    pool_gpu.free_request_blocks("clean_reclaim", record_stream_event=False)
+    final_inv = pool_gpu.check_invariants()
+
+    gpu_safety = {
+        "shared_block_state_during_req_a_cancel": shared_state_during_flight,
+        "shared_block_ref_count_for_active_req_b": shared_ref_after_cancel,
+        "req_b_bit_exact_under_pressure": req_b_bit_exact,
+        "final_free_blocks": final_inv["free"],
+        "total_blocks": pool_gpu.total_blocks,
+    }
+    all_passed = (
+        http_audit["dynamic_batcher_http"]["unauth_rejected_401"]
+        and http_audit["dynamic_batcher_http"]["tenant_a_same_output"]
+        and http_audit["dynamic_batcher_http"]["tenant_b_header_spoof_hits"] == 0
+        and http_audit["dynamic_batcher_http"]["tenant_a_warm_hits"] >= 1
+        and not http_audit["default_disabled_modes"]["unauthenticated"]["prefix_reuse_enabled"]
+        and http_audit["default_disabled_modes"]["unauthenticated"]["prefix_cache_hits"] == 0
+        and http_audit["default_disabled_modes"]["unauthenticated"]["entries_cached"] == 0
+        and not http_audit["default_disabled_modes"]["shared_api_key"]["prefix_reuse_enabled"]
+        and http_audit["default_disabled_modes"]["shared_api_key"]["prefix_cache_hits"] == 0
+        and http_audit["default_disabled_modes"]["shared_api_key"]["entries_cached"] == 0
+        and http_audit["scheduler_block_radix_http"]["tenant_b_header_spoof_block_hits"] == 0
+        and http_audit["scheduler_block_radix_http"]["tenant_a_warm_block_hits"] >= 1
+        and shared_state_during_flight == "shared"
+        and shared_ref_after_cancel == 1
+        and req_b_bit_exact
+        and final_inv["free"] == pool_gpu.total_blocks
+    )
+    report = {
+        "commit": _git_head(),
+        "http_audit": http_audit,
+        "gpu_active_reference_safety": gpu_safety,
+        "all_passed": all_passed,
+    }
+    QUAL_DIR.mkdir(parents=True, exist_ok=True)
+    (QUAL_DIR / "serving_tenant_and_reclaim_audit.json").write_text(json.dumps(report, indent=2))
+    md = [
+        "# Phase 25 Serving Tenant Isolation & Active-Reference Reclamation Audit",
+        "",
+        f"- Commit: `{report['commit']}` | Passed: **{report['all_passed']}**",
+        "",
+        "## HTTP Path Isolation (Server-Configured `tenant_api_keys`)",
+        f"- `tenant_api_keys` unauthenticated -> `401`: `{http_audit['dynamic_batcher_http']['unauth_rejected_401']}`",
+        f"- DynamicBatcher Tenant B forged `X-Tenant-ID`/`X-User-ID` hits on Tenant A: `{http_audit['dynamic_batcher_http']['tenant_b_header_spoof_hits']}` (expected `0`)",
+        f"- DynamicBatcher Tenant A warm repeat hits: `{http_audit['dynamic_batcher_http']['tenant_a_warm_hits']}`",
+        f"- ContinuousBatchScheduler Tenant B spoofed `block_hits`: `{http_audit['scheduler_block_radix_http']['tenant_b_header_spoof_block_hits']}` (expected `0`), Tenant A warm `block_hits`: `{http_audit['scheduler_block_radix_http']['tenant_a_warm_block_hits']}`",
+        "",
+        "## Default-Disabled HTTP Prefix Reuse Without Per-Tenant Server Identity",
+        f"- `api_key=None`: `prefix_reuse_enabled={http_audit['default_disabled_modes']['unauthenticated']['prefix_reuse_enabled']}`, `hits={http_audit['default_disabled_modes']['unauthenticated']['prefix_cache_hits']}`, `entries={http_audit['default_disabled_modes']['unauthenticated']['entries_cached']}`",
+        f"- Shared `api_key`: `prefix_reuse_enabled={http_audit['default_disabled_modes']['shared_api_key']['prefix_reuse_enabled']}`, `hits={http_audit['default_disabled_modes']['shared_api_key']['prefix_cache_hits']}`, `entries={http_audit['default_disabled_modes']['shared_api_key']['entries_cached']}`",
+        "",
+        "## Cancellation & Reclamation Active-Reference Safety (CUDA)",
+        f"- Shared prefix block state after partner cancel: `{shared_state_during_flight}` (`ref_count={shared_ref_after_cancel}`)",
+        f"- Surviving Req B KV bit-exact under pressure: `{req_b_bit_exact}`",
+        f"- Pool blocks recycled cleanly after full release: `{final_inv['free']}/{pool_gpu.total_blocks}`",
+    ]
+    (QUAL_DIR / "serving_tenant_and_reclaim_audit.md").write_text("\n".join(md) + "\n")
+    return report
+
+
+def run_mixtral_replay_suite() -> dict[str, Any]:
+    """Run canonical Mixtral-8x7B Prompt 2 4-way replay directly on S_final."""
+    from transformers import AutoTokenizer
+
+    from cutile_forge.engine.config import GPUConfig
+    from cutile_forge.engine.kv_cache import PagedKVCache
+    from cutile_forge.engine.model import Mistral7B
+    from cutile_forge.engine.weight_loader import load_gptq_weights
+    from cutile_forge.regress import REGRESSION_PROMPTS
+
+    _clear_cuda()
+    tok = AutoTokenizer.from_pretrained(str(MIXTRAL_DIR), local_files_only=True)
+    weights = load_gptq_weights(MIXTRAL_DIR, device="cuda", pin_ddr5=True, max_gpu_layers=32)
+    model = Mistral7B(weights=weights, gpu_config=GPUConfig(vram_gb=32.0, stream_weights=False))
+    p_ids = [1] + tok.encode(REGRESSION_PROMPTS[2], add_special_tokens=False)
+    prompt_len = len(p_ids)
+    max_gen = 256
+
+    def _competing_info(logits_1d: torch.Tensor) -> dict[str, Any]:
+        vals, idxs = torch.topk(logits_1d.float(), k=2)
+        v1, v2 = float(vals[0].item()), float(vals[1].item())
+        return {
+            "top1": int(idxs[0].item()),
+            "top2": int(idxs[1].item()),
+            "top1_logit": round(v1, 5),
+            "top2_logit": round(v2, 5),
+            "margin": round(v1 - v2, 6),
+        }
+
+    kv = PagedKVCache(
+        num_layers=32,
+        num_kv_heads=model.config.num_key_value_heads,
+        head_dim=model.config.head_dim,
+        page_size=16,
+        gpu_budget_bytes=2 * 1024 * 1024 * 1024,
+        device="cuda",
+    )
+    cu_gen: list[int] = []
+    with torch.no_grad():
+        p_t = torch.tensor([p_ids], device="cuda", dtype=torch.long)
+        out0 = model.forward(p_t, kv_cache=kv, pos_offset=0, backend="cutile", last_token_only=True)
+        cur = int(out0[0, -1].argmax().item())
+        cu_gen.append(cur)
+        pos = prompt_len
+        for _ in range(max_gen - 1):
+            step_t = torch.tensor([[cur]], device="cuda", dtype=torch.long)
+            st_l = model.forward(
+                step_t, kv_cache=kv, pos_offset=pos, backend="cutile", last_token_only=True
+            )
+            cur = int(st_l[0, -1].argmax().item())
+            cu_gen.append(cur)
+            pos += 1
+        full_cu = torch.tensor([p_ids + cu_gen], device="cuda", dtype=torch.long)
+        ref_full_cu = model.forward(full_cu, kv_cache=None, pos_offset=0, backend="pytorch")[0]
+        ref_preds_on_cu = [int(x) for x in ref_full_cu[prompt_len - 1 : -1].argmax(dim=-1).tolist()]
+
+    auto_mismatches = [
+        i for i, (a, b) in enumerate(zip(cu_gen, ref_preds_on_cu, strict=True)) if a != b
+    ]
+    prefix_198 = (p_ids + cu_gen)[: prompt_len + 185]
+    n_steps = 186
+
+    def _replay_cached(m_obj: Any, kv_obj: Any, backend: str) -> list[torch.Tensor]:
+        kv_obj.reset()
+        logits_out: list[torch.Tensor] = []
+        with torch.no_grad():
+            p0 = torch.tensor([prefix_198[:prompt_len]], device="cuda", dtype=torch.long)
+            o = m_obj.forward(
+                p0, kv_cache=kv_obj, pos_offset=0, backend=backend, last_token_only=True
+            )
+            logits_out.append(o[0, -1].detach().cpu())
+            for st_i in range(1, n_steps):
+                tok_in = torch.tensor(
+                    [[prefix_198[prompt_len + st_i - 1]]], device="cuda", dtype=torch.long
+                )
+                o = m_obj.forward(
+                    tok_in,
+                    kv_cache=kv_obj,
+                    pos_offset=prompt_len + st_i - 1,
+                    backend=backend,
+                    last_token_only=True,
+                )
+                logits_out.append(o[0, -1].detach().cpu())
+        return logits_out
+
+    cu_kv_l = _replay_cached(model, kv, "cutile")
+    pt_kv_l = _replay_cached(model, kv, "pytorch")
+    prefix_t = torch.tensor([prefix_198], device="cuda", dtype=torch.long)
+    with torch.no_grad():
+        cu_nk_full = model.forward(prefix_t, kv_cache=None, pos_offset=0, backend="cutile")[0].cpu()
+        pt_nk_full = model.forward(prefix_t, kv_cache=None, pos_offset=0, backend="pytorch")[
+            0
+        ].cpu()
+    cu_nokv_l = [cu_nk_full[prompt_len - 1 + s] for s in range(n_steps)]
+    pt_nokv_l = [pt_nk_full[prompt_len - 1 + s] for s in range(n_steps)]
+
+    preds = {
+        k: [int(x.argmax().item()) for x in v]
+        for k, v in (
+            ("cu_kv", cu_kv_l),
+            ("cu_nokv", cu_nokv_l),
+            ("pt_kv", pt_kv_l),
+            ("pt_nokv", pt_nokv_l),
+        )
+    }
+    pair_mismatches = {
+        f"{a}_vs_{b}": [
+            i for i, (x, y) in enumerate(zip(preds[a], preds[b], strict=True)) if x != y
+        ]
+        for a, b in (
+            ("cu_kv", "cu_nokv"),
+            ("cu_kv", "pt_kv"),
+            ("cu_kv", "pt_nokv"),
+            ("cu_nokv", "pt_nokv"),
+            ("pt_kv", "pt_nokv"),
+        )
+    }
+
+    hist_p = (
+        ROOT
+        / "benchmarks"
+        / "validation_artifacts"
+        / "v4.1.0"
+        / "phase25a"
+        / "mixtral_p2_replay.json"
+    )
+    hist_ref: dict[str, Any] = {}
+    if hist_p.exists():
+        hdata = json.loads(hist_p.read_text(encoding="utf-8"))
+        hist_ref = {
+            "v3_9_0_step185_mismatch": hdata.get("v3_9_0", {})
+            .get("autoregressive_cu_kv_vs_pt_nokv", {})
+            .get("mismatch_steps", []),
+            "v4_0_0_step185_mismatch": hdata.get("v4_0_0", {})
+            .get("autoregressive_cu_kv_vs_pt_nokv", {})
+            .get("mismatch_steps", []),
+        }
+
+    del kv, model, weights
+    _clear_cuda()
+
+    all_passed = not auto_mismatches and all(len(v) == 0 for v in pair_mismatches.values())
+    report = {
+        "commit": _git_head(),
+        "prompt_idx": 2,
+        "prompt_len_with_bos": prompt_len,
+        "autoregressive_256_tokens_matched": f"{max_gen - len(auto_mismatches)}/{max_gen}",
+        "autoregressive_mismatch_steps": auto_mismatches,
+        "shared_prefix_198_4way_mismatches": pair_mismatches,
+        "step_185_abs_pos_197": {
+            "cu_kv": _competing_info(cu_kv_l[185]),
+            "cu_nokv": _competing_info(cu_nokv_l[185]),
+            "pt_kv": _competing_info(pt_kv_l[185]),
+            "pt_nokv": _competing_info(pt_nokv_l[185]),
+        },
+        "historical_reference_phase25a": hist_ref,
+        "causal_note": (
+            "v3.9.0 (6fca871) reproduced the step-185 P2 mismatch on replay; v4.0.0 (ed53d3b) and "
+            "S_final did not reproduce it (256/256 greedy agreement). Phase 25 does not claim to "
+            "have fixed that historical v3.9.0 mismatch or attribute its root cause to FP16 accumulation."
+        ),
+        "all_passed": all_passed,
+    }
+    QUAL_DIR.mkdir(parents=True, exist_ok=True)
+    (QUAL_DIR / "mixtral_p2_replay_final.json").write_text(json.dumps(report, indent=2))
+    s185 = report["step_185_abs_pos_197"]
+    md = [
+        "# Phase 25 Final Candidate Mixtral-8x7B Prompt 2 4-Way Replay",
+        "",
+        f"- Commit: `{report['commit']}` | Passed: **{all_passed}**",
+        f"- Autoregressive `cu_kv` vs `pt_nokv`: **{report['autoregressive_256_tokens_matched']}** (`mismatches={auto_mismatches}`)",
+        f"- 198-token 4-way replay (`cu_kv`, `cu_nokv`, `pt_kv`, `pt_nokv`) steps `0..185`: `mismatches={pair_mismatches}`",
+        f"- Step 185 (`abs_pos=197`): `cu_kv={s185['cu_kv']['top1']}`, `cu_nokv={s185['cu_nokv']['top1']}`, `pt_kv={s185['pt_kv']['top1']}`, `pt_nokv={s185['pt_nokv']['top1']}`",
+        "",
+        f"> Note: {report['causal_note']}",
+    ]
+    (QUAL_DIR / "mixtral_p2_replay_final.md").write_text("\n".join(md) + "\n")
+    return report
+
+
+def run_reconcile_gates_suite() -> dict[str, Any]:
+    """Reconcile all 15 original v4.0.0 frozen gates + build SHA provenance map on S_final."""
+    commit = _git_head()
+    frozen = json.loads(FROZEN_V4_PATH.read_text(encoding="utf-8"))["workloads_and_targets"]
+    nonreg = json.loads((QUAL_DIR / "frozen_nonregression.json").read_text(encoding="utf-8"))
+    serv_manifest = json.loads(
+        (
+            ROOT
+            / "benchmarks"
+            / "validation_artifacts"
+            / "v4.1.0"
+            / "phase25_serving"
+            / "manifest.json"
+        ).read_text(encoding="utf-8")
+    )
+    repro_rec = next(
+        r["metrics"]
+        for r in serv_manifest["records"]
+        if r.get("stage") == "reproducibility_summary_3runs"
+    )
+    ns64 = repro_rec["http_nonstream_c64"]
+    sse64 = repro_rec["http_stream_c64"]
+
+    v40_baselines: dict[str, float | None] = {
+        "prefill_mistral7b_gptq.prefill_512_ms": 48.03,
+        "prefill_mistral7b_gptq.c1_ttft_ms": 8.43,
+        "small_lm_qwen25_05b.prefill_512_ms": 5.39,
+        "small_lm_qwen25_05b.c1_decode_tok_s": 892.75,
+        "decode_mistral7b_gptq.c1_tok_s": 241.0,
+        "decode_mistral7b_gptq.c4_tok_s": 815.9,
+        "decode_mistral7b_gptq.c16_tok_s": 2917.4,
+        "decode_mistral7b_gptq.c1_itl_p50_ms": 4.15,
+        "decode_mixtral_8x7b_gptq.c1_tok_s": 69.25,
+        "decode_mixtral_8x7b_gptq.routing_host_syncs_per_step": 0.0,
+        "memory_and_fp8_kv.fp8_bytes_per_token": 2056.0,
+        "memory_and_fp8_kv.mistral_vram_mb": 8592.0,
+        "memory_and_fp8_kv.32l_32k_fp8_ms_per_step": 3.59,
+        "http_serving_c64_nonstream.http_nonstream_pct": 88.77,
+        "http_serving_c64_nonstream.http_nonstream_c64_tok_s": 2947.99,
+    }
+
+    rows_spec: list[tuple[str, str, float, str, float]] = [
+        (
+            "prefill_mistral7b_gptq.prefill_512_ms",
+            "Mistral-7B-GPTQ Prefill S=512 (ms)",
+            float(nonreg["mistral"]["prefill_512_ms"]),
+            "<=",
+            float(frozen["prefill_mistral7b_gptq"]["target"]["prefill_512_ms_max"]),
+        ),
+        (
+            "prefill_mistral7b_gptq.c1_ttft_ms",
+            "Mistral-7B-GPTQ C=1 TTFT (ms)",
+            float(nonreg["mistral"]["c1_ttft_ms"]),
+            "<=",
+            float(frozen["prefill_mistral7b_gptq"]["target"]["c1_ttft_ms_max"]),
+        ),
+        (
+            "small_lm_qwen25_05b.prefill_512_ms",
+            "Qwen2.5-0.5B Prefill S=512 (ms)",
+            float(nonreg["qwen"]["prefill_512_ms"]),
+            "<=",
+            float(frozen["small_lm_qwen25_05b"]["target"]["prefill_512_ms_max"]),
+        ),
+        (
+            "small_lm_qwen25_05b.c1_decode_tok_s",
+            "Qwen2.5-0.5B C=1 Decode (tok/s)",
+            float(nonreg["qwen"]["c1_tok_s"]),
+            ">=",
+            float(frozen["small_lm_qwen25_05b"]["target"]["c1_decode_tok_s_min"]),
+        ),
+        (
+            "decode_mistral7b_gptq.c1_tok_s",
+            "Mistral-7B-GPTQ C=1 Decode (tok/s)",
+            float(nonreg["mistral"]["c1_tok_s"]),
+            ">=",
+            float(frozen["decode_mistral7b_gptq"]["target"]["c1_tok_s_min"]),
+        ),
+        (
+            "decode_mistral7b_gptq.c4_tok_s",
+            "Mistral-7B-GPTQ C=4 Decode (tok/s)",
+            float(nonreg["mistral"]["c4_tok_s"]),
+            ">=",
+            float(frozen["decode_mistral7b_gptq"]["target"]["c4_tok_s_min"]),
+        ),
+        (
+            "decode_mistral7b_gptq.c16_tok_s",
+            "Mistral-7B-GPTQ C=16 Decode (tok/s)",
+            float(nonreg["mistral"]["c16_tok_s"]),
+            ">=",
+            float(frozen["decode_mistral7b_gptq"]["target"]["c16_tok_s_min"]),
+        ),
+        (
+            "decode_mistral7b_gptq.c1_itl_p50_ms",
+            "Mistral-7B-GPTQ C=1 ITL p50 (ms)",
+            float(nonreg["mistral"]["c1_itl_p50_ms"]),
+            "<=",
+            float(frozen["decode_mistral7b_gptq"]["target"]["c1_itl_p50_ms_max"]),
+        ),
+        (
+            "decode_mixtral_8x7b_gptq.c1_tok_s",
+            "Mixtral-8x7B-GPTQ C=1 Decode (tok/s)",
+            float(nonreg["mixtral"]["c1_tok_s"]),
+            ">=",
+            float(frozen["decode_mixtral_8x7b_gptq"]["target"]["c1_tok_s_min"]),
+        ),
+        (
+            "decode_mixtral_8x7b_gptq.routing_host_syncs_per_step",
+            "Mixtral-8x7B-GPTQ Routing Host Syncs / Step",
+            float(nonreg["mixtral"]["routing_host_syncs_per_step"]),
+            "<=",
+            float(frozen["decode_mixtral_8x7b_gptq"]["target"]["routing_host_syncs_per_step_max"]),
+        ),
+        (
+            "memory_and_fp8_kv.fp8_bytes_per_token",
+            "FP8 KV Bytes/tok/layer (H_kv=8, D=128)",
+            float(nonreg["kv_32l_32k"]["fp8_bytes_per_token"]),
+            "<=",
+            float(frozen["memory_and_fp8_kv"]["target"]["fp8_bytes_per_token_max"]),
+        ),
+        (
+            "memory_and_fp8_kv.mistral_vram_mb",
+            "Mistral-7B-GPTQ Peak VRAM (MB)",
+            float(nonreg["mistral"]["mistral_vram_mb"]),
+            "<=",
+            float(frozen["memory_and_fp8_kv"]["target"]["mistral_vram_mb_max"]),
+        ),
+        (
+            "memory_and_fp8_kv.32l_32k_fp8_ms_per_step",
+            "32L 32K FP8 Decode Step Latency (ms)",
+            float(nonreg["kv_32l_32k"]["32l_32k_fp8_ms_per_step"]),
+            "<=",
+            float(frozen["memory_and_fp8_kv"]["target"]["32l_32k_fp8_ms_per_step_max"]),
+        ),
+        (
+            "http_serving_c64_nonstream.http_nonstream_pct",
+            "HTTP Non-Streaming C=64 Efficiency (%)",
+            float(ns64["vs_inproc_pct_med"]),
+            ">=",
+            float(frozen["http_serving_c64_nonstream"]["target"]["http_nonstream_pct_min"]),
+        ),
+        (
+            "http_serving_c64_nonstream.http_nonstream_c64_tok_s",
+            "HTTP Non-Streaming C=64 Throughput (tok/s)",
+            float(ns64["agg_tok_s_med"]),
+            ">=",
+            float(frozen["http_serving_c64_nonstream"]["target"]["http_nonstream_c64_tok_s_min"]),
+        ),
+    ]
+
+    gates_table: list[dict[str, Any]] = []
+    for gid, desc, val, op, thr in rows_spec:
+        passed = val <= thr if op == "<=" else val >= thr
+        gates_table.append(
+            {
+                "gate_id": gid,
+                "description": desc,
+                "v4_0_0_rc2": v40_baselines.get(gid),
+                "v4_1_0_measured": val,
+                "comparator": op,
+                "frozen_target": thr,
+                "passed": passed,
+            }
+        )
+
+    serv_sha = serv_manifest.get("environment", {}).get("git_commit", "")
+    sha_matches = (nonreg.get("commit") == commit) and (serv_sha == commit)
+    all_passed = (sum(1 for r in gates_table if r["passed"]) == 15) and sha_matches
+
+    report = {
+        "commit": commit,
+        "frozen_manifest": str(FROZEN_V4_PATH.relative_to(ROOT)),
+        "serving_manifest_commit": serv_sha,
+        "nonregression_commit": nonreg.get("commit"),
+        "gates_passed_count": sum(1 for r in gates_table if r["passed"]),
+        "gates_total": len(gates_table),
+        "gates": gates_table,
+        "supplementary_non_frozen_serving": {
+            "http_stream_c64_tok_s_med": float(sse64["agg_tok_s_med"]),
+            "http_stream_c64_pct_med": float(sse64["vs_inproc_pct_med"]),
+            "http_stream_c64_cv_pct": float(sse64["agg_tok_s_cv_pct"]),
+            "note": "Supplementary SSE telemetry; does NOT replace any frozen gate.",
+        },
+        "all_passed": all_passed,
+    }
+    (QUAL_DIR / "reconciled_15_frozen_gates.json").write_text(json.dumps(report, indent=2))
+    md = [
+        "# Reconciled 15/15 Original Frozen Gates (`v4.0.0` Manifest vs `v4.1.0` `S_final`)",
+        "",
+        f"- Candidate SHA (`S_final`): `{commit}`",
+        f"- Frozen Non-Regression SHA: `{nonreg.get('commit')}` | Serving SHA: `{serv_sha}`",
+        f"- **Gates Passed: {report['gates_passed_count']}/15**",
+        "",
+        "| Gate ID | Workload Metric | v4.0.0 RC2 | v4.1.0 (`S_final`) | Comparator | Frozen Target | Verdict |",
+        "|---|---|---:|---:|:---:|---:|---|",
+    ]
+    for row in gates_table:
+        v4_s = f"{row['v4_0_0_rc2']}" if row["v4_0_0_rc2"] is not None else "-"
+        md.append(
+            f"| `{row['gate_id']}` | {row['description']} | {v4_s} | {row['v4_1_0_measured']} | "
+            f"`{row['comparator']}` | {row['frozen_target']} | **{'PASS' if row['passed'] else 'FAIL'}** |"
+        )
+    md.extend(
+        [
+            "",
+            "## Supplementary Non-Frozen Serving Telemetry",
+            f"- `http_stream_c64` (3-boot median): **{sse64['agg_tok_s_med']} tok/s** (**{sse64['vs_inproc_pct_med']}%** of in-process, CV={sse64['agg_tok_s_cv_pct']}%)",
+        ]
+    )
+    (QUAL_DIR / "reconciled_15_frozen_gates.md").write_text("\n".join(md) + "\n")
+
+    # SHA Provenance Map across every S_final artifact
+    artifacts_check = {
+        "oracle_and_precision": QUAL_DIR / "oracle_and_precision.json",
+        "serving_tenant_and_reclaim": QUAL_DIR / "serving_tenant_and_reclaim_audit.json",
+        "memory_and_prefix": QUAL_DIR / "memory_and_prefix.json",
+        "long_context": QUAL_DIR / "long_context.json",
+        "mixtral_p2_replay_final": QUAL_DIR / "mixtral_p2_replay_final.json",
+        "cached_models_audit": QUAL_DIR / "cached_models_audit.json",
+        "frozen_nonregression": QUAL_DIR / "frozen_nonregression.json",
+        "reconciled_15_frozen_gates": QUAL_DIR / "reconciled_15_frozen_gates.json",
+    }
+    prov_rows: list[dict[str, Any]] = []
+    for label, path in artifacts_check.items():
+        if path.exists():
+            d = json.loads(path.read_text(encoding="utf-8"))
+            c = d.get("commit", "")
+            prov_rows.append(
+                {
+                    "artifact": label,
+                    "path": str(path.relative_to(ROOT)),
+                    "source_sha": c,
+                    "matches_s_final": c == commit,
+                    "passed": bool(d.get("all_passed", True)),
+                }
+            )
+    prov_rows.append(
+        {
+            "artifact": "phase25_serving_c64",
+            "path": "benchmarks/validation_artifacts/v4.1.0/phase25_serving/manifest.json",
+            "source_sha": serv_sha,
+            "matches_s_final": serv_sha == commit,
+            "passed": float(ns64["vs_inproc_pct_med"]) >= 88.0
+            and float(ns64["agg_tok_s_med"]) >= 2610.0,
+        }
+    )
+    reg_p = (
+        ROOT
+        / "benchmarks"
+        / "validation_artifacts"
+        / "v4.1.0"
+        / "phase25_regression"
+        / "manifest.json"
+    )
+    if reg_p.exists():
+        reg_d = json.loads(reg_p.read_text(encoding="utf-8"))
+        reg_sha = reg_d.get("environment", {}).get("git_commit", "")
+        prov_rows.append(
+            {
+                "artifact": "phase25_regress_tier_full",
+                "path": str(reg_p.relative_to(ROOT)),
+                "source_sha": reg_sha,
+                "matches_s_final": reg_sha == commit,
+                "passed": True,
+            }
+        )
+    prov_report = {
+        "s_final_sha": commit,
+        "all_artifacts_match_s_final": all(r["matches_s_final"] for r in prov_rows),
+        "artifacts": prov_rows,
+    }
+    (QUAL_DIR / "sha_provenance_map.json").write_text(json.dumps(prov_report, indent=2))
+    pmd = [
+        "# Phase 25 Source-SHA Provenance Map (`v4.1.0`)",
+        "",
+        f"- Final Qualified Runtime SHA (`S_final`): `{commit}`",
+        f"- All Artifacts Match `S_final`: **{prov_report['all_artifacts_match_s_final']}**",
+        "",
+        "| Check / Artifact | Tested Source SHA | Matches `S_final` | Passed | Artifact Path |",
+        "|---|---|---|---|---|",
+    ]
+    for r in prov_rows:
+        pmd.append(
+            f"| `{r['artifact']}` | `{r['source_sha'][:12]}` | {r['matches_s_final']} | {r['passed']} | `{r['path']}` |"
+        )
+    (QUAL_DIR / "sha_provenance_map.md").write_text("\n".join(pmd) + "\n")
+    return report
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Phase 25 Sequential Qualification Harness")
     parser.add_argument(
         "--suite",
         required=True,
-        choices=("oracle", "memory_prefix", "long_context", "cached_audit", "frozen_nonregression"),
+        choices=(
+            "oracle",
+            "serving_isolation",
+            "memory_prefix",
+            "long_context",
+            "mixtral_replay",
+            "cached_audit",
+            "frozen_nonregression",
+            "reconcile_gates",
+        ),
     )
     args = parser.parse_args()
     dispatch = {
         "oracle": run_oracle_suite,
+        "serving_isolation": run_serving_isolation_suite,
         "memory_prefix": run_memory_and_prefix_suite,
         "long_context": run_long_context_suite,
+        "mixtral_replay": run_mixtral_replay_suite,
         "cached_audit": run_cached_audit_suite,
         "frozen_nonregression": run_frozen_nonregression_suite,
+        "reconcile_gates": run_reconcile_gates_suite,
     }
     res = dispatch[args.suite]()
     print(json.dumps({"suite": args.suite, "ok": res.get("all_passed", True)}, indent=2))

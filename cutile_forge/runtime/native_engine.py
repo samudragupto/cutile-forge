@@ -1285,11 +1285,13 @@ class NativeModelRuntime:
 
         cur_pos = len(prompt_ids)
         rem_tokens = max(0, max_new_tokens - 1)
+        limit = min(self.max_seq_len, self.max_position_embeddings)
 
         if self.use_cuda_graph and self._all_layers_on_gpu and rem_tokens > 0:
+            self._validate_context_end(cur_pos + 1)
             ws = self._get_or_create_workspace(1)
             # Pre-capture any context buckets we will touch before timing decode
-            end_pos = cur_pos + rem_tokens
+            end_pos = min(limit, cur_pos + rem_tokens)
             if self.graph_strategy == "device_masked":
                 _ = self._capture_full_step_graph(ws, self.max_seq_len)
             else:
@@ -1309,10 +1311,11 @@ class NativeModelRuntime:
             t_dec0 = time.perf_counter()
             steps_done = 0
             while steps_done < rem_tokens:
+                self._validate_context_end(cur_pos + 1)
                 bucket_len = self._select_bucket(cur_pos)
                 graph = ws.graphs_by_bucket[bucket_len]
                 # Chained replay up to bucket boundary or sync_interval without any host sync
-                can_run_in_bucket = max(1, bucket_len - cur_pos)
+                can_run_in_bucket = max(1, min(bucket_len, limit) - cur_pos)
                 chunk = min(eff_sync, rem_tokens - steps_done, can_run_in_bucket)
                 for _ in range(chunk):
                     graph.replay()
@@ -1380,6 +1383,7 @@ class NativeModelRuntime:
         bsz, seq_len = int(ids.shape[0]), int(ids.shape[1])
         if bsz != len(slot_indices):
             raise ValueError(f"slot_indices length {len(slot_indices)} != batch size {bsz}")
+        self._validate_context_end(seq_len)
         needed_cap = max(slot_indices) + 1
         if needed_cap > self.kv_cache.max_batch_size:
             self.kv_cache.ensure_batch_capacity(needed_cap)
@@ -1423,6 +1427,7 @@ class NativeModelRuntime:
         if not (len(active_slots) == len(token_ids) == len(positions)):
             raise ValueError("active_slots, token_ids, and positions must have matching lengths")
         steps = max(1, int(num_steps))
+        self._validate_context_end(max(int(p) for p in positions) + steps)
         if steps == 1:
             one = self.decode_slots_step(
                 active_slots, token_ids, positions, sync_inputs=sync_inputs
@@ -1499,6 +1504,7 @@ class NativeModelRuntime:
             return []
         if not (len(active_slots) == len(token_ids) == len(positions)):
             raise ValueError("active_slots, token_ids, and positions must have matching lengths")
+        self._validate_context_end(max(int(p) for p in positions) + 1)
 
         if self.use_cuda and self._all_layers_on_gpu:
             b_cap = self._batch_bucket_for(max(active_slots) + 1)

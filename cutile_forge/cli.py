@@ -85,6 +85,12 @@ def main() -> None:
     serve_p.add_argument("--port", type=int, default=8000)
     serve_p.add_argument("--target", default="sm_120")
     serve_p.add_argument("--api-key", default=None)
+    serve_p.add_argument(
+        "--tenant-api-key",
+        action="append",
+        default=None,
+        help="Repeatable TENANT_ID=API_KEY pair enabling isolated server-side prefix caching",
+    )
     serve_p.add_argument("--max-concurrent", type=int, default=64)
     serve_p.add_argument("--max-batch-size", type=int, default=64)
     serve_p.add_argument("--batch-wait-ms", type=float, default=2.0)
@@ -229,6 +235,18 @@ def main() -> None:
             engine: Any = _NativeServingAdapter(rt, target=args.target)
         else:
             engine = InferenceEngine(model, target=args.target)
+        tenant_keys: dict[str, str] | None = None
+        if args.tenant_api_key:
+            tenant_keys = {}
+            for spec in args.tenant_api_key:
+                if "=" not in spec:
+                    raise ValueError(
+                        f"Invalid --tenant-api-key {spec!r}; expected TENANT_ID=API_KEY"
+                    )
+                t_id, t_key = spec.split("=", 1)
+                if not t_id or not t_key:
+                    raise ValueError("TENANT_ID and API_KEY in --tenant-api-key must be non-empty")
+                tenant_keys[t_key] = t_id
         app = create_app(
             engine,
             tokenizer=tok,
@@ -236,6 +254,7 @@ def main() -> None:
             max_batch_size=args.max_batch_size,
             batch_wait_ms=args.batch_wait_ms,
             api_key=args.api_key,
+            tenant_api_keys=tenant_keys,
             max_concurrent_requests=args.max_concurrent,
             max_prompt_tokens=args.max_prompt_tokens,
         )

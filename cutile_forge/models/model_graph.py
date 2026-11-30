@@ -1407,6 +1407,13 @@ class UnifiedModelExecutor:
         pos_offset: int = 0,
     ) -> torch.Tensor:
         bsz, seq_len, _ = h.shape
+        hf_cfg = self.graph.metadata.get("hf_config", {})
+        max_pos_emb = hf_cfg.get("max_position_embeddings") if isinstance(hf_cfg, dict) else None
+        if max_pos_emb is not None and pos_offset + seq_len > int(max_pos_emb):
+            raise ValueError(
+                f"Requested position end {pos_offset + seq_len} exceeds "
+                f"max_position_embeddings={int(max_pos_emb)}"
+            )
         q = self._linear(h, bw["wq"], bw.get("bq") if qkv_bias else None, use_cutile)
         k = self._linear(h, bw["wk"], bw.get("bk") if qkv_bias else None, use_cutile)
         v = self._linear(h, bw["wv"], bw.get("bv") if qkv_bias else None, use_cutile)

@@ -768,7 +768,9 @@ class NativeFP16DecoderRuntime:
             }
 
         stride = max(1, sync_interval)
+        limit = min(self.max_seq_len, self.max_position_embeddings)
         if self.use_cuda_graph and self.use_cuda:
+            self._validate_context_end(cur_pos + 1)
             ws = self._get_or_create_workspace(1)
             last_bucket = self._select_bucket(cur_pos)
             _ = self._capture_full_step_graph(ws, last_bucket)
@@ -776,8 +778,9 @@ class NativeFP16DecoderRuntime:
             t_dec0 = time.perf_counter()
             steps_left = rem_tokens
             while steps_left > 0:
+                self._validate_context_end(cur_pos + 1)
                 b_len = self._select_bucket(cur_pos)
-                max_in_bucket = max(1, b_len - cur_pos)
+                max_in_bucket = max(1, min(b_len, limit) - cur_pos)
                 chunk = min(steps_left, stride, max_in_bucket)
                 ws.step_buf.fill_(0)
                 graph = self._capture_full_step_graph(ws, b_len)

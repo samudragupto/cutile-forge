@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import hmac
+import inspect
 import json
 import logging
 import resource
@@ -33,7 +35,22 @@ class _PendingRequest:
     top_k: int
     top_p: float
     future: asyncio.Future[list[int]]
+    tenant_id: str = ""
+    use_prefix_cache: bool = False
     enqueued_at: float = field(default_factory=time.perf_counter)
+
+
+def _supports_prefix_cache_kwargs(fn: Any) -> bool:
+    """Return True if `fn` accepts both `tenant_id` and `use_prefix_cache` kwargs."""
+    if fn is None:
+        return False
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return True
+    return "tenant_id" in params and "use_prefix_cache" in params
 
 
 class DynamicBatcher:
@@ -55,6 +72,10 @@ class DynamicBatcher:
         self._gpu_lock = asyncio.Lock()
         self._telemetry = telemetry
         self._gpu_executor = gpu_executor
+        self._gen_batch_has_pc = _supports_prefix_cache_kwargs(
+            getattr(engine, "generate_batch", None)
+        )
+        self._gen_ids_has_pc = _supports_prefix_cache_kwargs(getattr(engine, "generate_ids", None))
 
     async def submit(
         self,
@@ -63,6 +84,8 @@ class DynamicBatcher:
         temperature: float,
         top_k: int,
         top_p: float,
+        tenant_id: str = "",
+        use_prefix_cache: bool = False,
     ) -> list[int]:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[list[int]] = loop.create_future()
@@ -74,6 +97,8 @@ class DynamicBatcher:
                 top_k,
                 top_p,
                 fut,
+                tenant_id=tenant_id,
+                use_prefix_cache=bool(use_prefix_cache and tenant_id),
                 enqueued_at=time.perf_counter(),
             )
         )
@@ -102,43 +127,65 @@ class DynamicBatcher:
             async with self._gpu_lock:
                 try:
                     loop = asyncio.get_running_loop()
-                    max_toks = max(r.max_tokens for r in batch)
-                    prompts = [r.prompt_ids for r in batch]
-                    r0 = batch[0]
                     if hasattr(self.engine, "generate_batch"):
-
-                        def _run_gen_batch(
-                            _prompts: list[list[int]] = prompts,
-                            _max_toks: int = max_toks,
-                            _r0: Any = r0,
-                        ) -> Any:
-                            return self.engine.generate_batch(
-                                _prompts,
-                                max_new_tokens=_max_toks,
-                                temperature=_r0.temperature,
-                                top_k=_r0.top_k,
-                                top_p=_r0.top_p,
+                        groups: dict[tuple[str, bool], list[_PendingRequest]] = {}
+                        for req in batch:
+                            key = (
+                                (req.tenant_id, req.use_prefix_cache)
+                                if req.use_prefix_cache
+                                else ("", False)
                             )
+                            groups.setdefault(key, []).append(req)
 
-                        outs = await loop.run_in_executor(self._gpu_executor, _run_gen_batch)
+                        def _run_gen_groups(
+                            _groups: dict[tuple[str, bool], list[_PendingRequest]] = groups,
+                        ) -> list[tuple[list[_PendingRequest], list[list[int]]]]:
+                            paired: list[tuple[list[_PendingRequest], list[list[int]]]] = []
+                            for (tid, use_pc), grp in _groups.items():
+                                g_prompts = [r.prompt_ids for r in grp]
+                                g_max = max(r.max_tokens for r in grp)
+                                g0 = grp[0]
+                                kwargs: dict[str, Any] = {
+                                    "max_new_tokens": g_max,
+                                    "temperature": g0.temperature,
+                                    "top_k": g0.top_k,
+                                    "top_p": g0.top_p,
+                                }
+                                if self._gen_batch_has_pc:
+                                    kwargs["tenant_id"] = tid
+                                    kwargs["use_prefix_cache"] = use_pc
+                                g_outs = self.engine.generate_batch(g_prompts, **kwargs)
+                                paired.append((grp, g_outs))
+                            return paired
+
+                        grouped_outs = await loop.run_in_executor(
+                            self._gpu_executor, _run_gen_groups
+                        )
+                        for grp, g_outs in grouped_outs:
+                            for r, out in zip(grp, g_outs, strict=True):
+                                if not r.future.done():
+                                    r.future.set_result(out[: r.max_tokens])
                     else:
 
                         def _run_seq_batch(_batch: list[Any] = batch) -> list[list[int]]:
-                            return [
-                                self.engine.generate_ids(
-                                    r.prompt_ids,
-                                    max_new_tokens=r.max_tokens,
-                                    temperature=r.temperature,
-                                    top_k=r.top_k,
-                                    top_p=r.top_p,
-                                )
-                                for r in _batch
-                            ]
+                            res_list: list[list[int]] = []
+                            for r in _batch:
+                                kwargs: dict[str, Any] = {
+                                    "max_new_tokens": r.max_tokens,
+                                    "temperature": r.temperature,
+                                    "top_k": r.top_k,
+                                    "top_p": r.top_p,
+                                }
+                                if self._gen_ids_has_pc:
+                                    kwargs["tenant_id"] = r.tenant_id
+                                    kwargs["use_prefix_cache"] = r.use_prefix_cache
+                                res_list.append(self.engine.generate_ids(r.prompt_ids, **kwargs))
+                            return res_list
 
                         outs = await loop.run_in_executor(self._gpu_executor, _run_seq_batch)
-                    for r, out in zip(batch, outs, strict=True):
-                        if not r.future.done():
-                            r.future.set_result(out[: r.max_tokens])
+                        for r, out in zip(batch, outs, strict=True):
+                            if not r.future.done():
+                                r.future.set_result(out[: r.max_tokens])
                 except Exception as exc:
                     for r in batch:
                         if not r.future.done():
@@ -190,12 +237,29 @@ def create_app(
     max_batch_size: int = 64,
     batch_wait_ms: float = 2.0,
     api_key: str | None = None,
+    tenant_api_keys: dict[str, str] | None = None,
+    enable_prefix_cache: bool | None = None,
     max_concurrent_requests: int = 64,
     max_prompt_tokens: int = 2048,
     block_pool: Any | None = None,
     scheduler: ContinuousBatchScheduler | None = None,
 ) -> FastAPI:
     """Create FastAPI app exposing `/health`, `/metrics`, `/v1/models`, and `/v1/chat/completions`."""
+    normalized_tenant_keys: dict[str, str] = {}
+    if tenant_api_keys:
+        for tok_key, tid in tenant_api_keys.items():
+            if not str(tok_key) or not str(tid):
+                raise ValueError("tenant_api_keys must map non-empty keys to non-empty tenant IDs")
+            normalized_tenant_keys[str(tok_key)] = str(tid)
+
+    # Cross-request HTTP prefix reuse requires a server-side per-tenant identity (`tenant_api_keys`).
+    # Unauthenticated or single shared-key HTTP endpoints disable prefix reuse by default.
+    allow_http_prefix_cache = (
+        bool(normalized_tenant_keys)
+        if enable_prefix_cache is None
+        else (bool(enable_prefix_cache) and bool(normalized_tenant_keys))
+    )
+
     telemetry: dict[str, Any] = {
         "requests_total": 0,
         "requests_inflight": 0,
@@ -213,6 +277,8 @@ def create_app(
         "free_kv_slots": int(max_batch_size),
         "prefix_cache_hits": 0,
         "prefix_cache_misses": 0,
+        "prefix_cache_rejected": 0,
+        "prefix_reuse_enabled": allow_http_prefix_cache,
         "peak_vram_allocated_mb": 0.0,
         "peak_vram_reserved_mb": 0.0,
         "host_rss_mb": 0.0,
@@ -221,16 +287,24 @@ def create_app(
     gpu_executor: concurrent.futures.ThreadPoolExecutor | None = None
     batcher: DynamicBatcher | None = None
     batch_lock: asyncio.Lock | None = None
+    stream_has_pc = _supports_prefix_cache_kwargs(getattr(engine, "stream_ids", None))
 
     if scheduler is not None:
-        pass
+        if scheduler._telemetry is None:
+            scheduler._telemetry = telemetry
     elif native_rt is not None and hasattr(native_rt, "prefill_into_slots"):
+        block_pc = None
+        if block_pool is not None and allow_http_prefix_cache:
+            from cutile_forge.engine.radix_cache import BlockRadixPrefixCache
+
+            block_pc = BlockRadixPrefixCache(block_pool)
         scheduler = ContinuousBatchScheduler(
             native_rt,
             max_batch_size=max_batch_size,
             batch_wait_ms=batch_wait_ms,
             telemetry=telemetry,
             block_pool=block_pool,
+            prefix_cache=block_pc,
         )
     else:
         gpu_executor = concurrent.futures.ThreadPoolExecutor(
@@ -256,8 +330,8 @@ def create_app(
                 gpu_executor.shutdown(wait=False)
 
     app = FastAPI(title="CuTileForge OpenAI Server", version=__version__, lifespan=_lifespan)
-    # Isolated per-tenant seen prefix hash sets so Tenant B never observes Tenant A's cached prefixes
-    tenant_prefixes: dict[str, set[tuple[int, ...]]] = {}
+    app.state.telemetry = telemetry
+    app.state.scheduler = scheduler
 
     def _record_error(status: int) -> None:
         telemetry["errors_total"] += 1
@@ -265,15 +339,33 @@ def create_app(
         errs = telemetry["errors_by_status"]
         errs[key] = int(errs.get(key, 0)) + 1
 
-    def _authorize(request: Request) -> str:
-        tenant_hdr = request.headers.get("x-tenant-id") or request.headers.get("x-user-id")
-        if api_key is None:
-            return tenant_hdr or "anonymous"
+    def _extract_bearer(request: Request) -> str:
         auth = request.headers.get("authorization", "")
-        if auth != f"Bearer {api_key}":
-            _record_error(401)
-            raise HTTPException(status_code=401, detail="Unauthorized")
-        return tenant_hdr or f"auth:{auth[-6:]}"
+        if not auth.startswith("Bearer "):
+            return ""
+        return auth[len("Bearer ") :]
+
+    def _authorize(request: Request) -> tuple[str, bool]:
+        """Resolve trusted server-side `(tenant_id, allow_prefix_reuse)` ignoring client headers."""
+        if normalized_tenant_keys:
+            token = _extract_bearer(request)
+            matched_tenant = ""
+            matched = False
+            for candidate_key, candidate_tenant in normalized_tenant_keys.items():
+                if hmac.compare_digest(token, candidate_key):
+                    matched_tenant = candidate_tenant
+                    matched = True
+            if not matched:
+                _record_error(401)
+                raise HTTPException(status_code=401, detail="Unauthorized")
+            return matched_tenant, allow_http_prefix_cache
+        if api_key is not None:
+            token = _extract_bearer(request)
+            if not hmac.compare_digest(token, api_key):
+                _record_error(401)
+                raise HTTPException(status_code=401, detail="Unauthorized")
+            return "", False
+        return "", False
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
@@ -289,11 +381,16 @@ def create_app(
         if scheduler is not None:
             telemetry["active_kv_slots"] = scheduler.active_count
             telemetry["free_kv_slots"] = scheduler.free_count
+            pc = getattr(scheduler, "prefix_cache", None)
+            if pc is not None:
+                telemetry["prefix_cache_block_hits"] = int(getattr(pc, "block_hits", 0))
+                telemetry["prefix_cache_rejected"] = int(getattr(pc, "rejected_lookups", 0))
         rc = getattr(engine, "radix_cache", None)
         if rc is not None:
             telemetry["prefix_cache_hits"] = int(getattr(rc, "hits", 0))
             lookups = int(getattr(rc, "lookups", 0))
             telemetry["prefix_cache_misses"] = max(0, lookups - int(getattr(rc, "hits", 0)))
+            telemetry["prefix_cache_rejected"] = int(getattr(rc, "rejected_lookups", 0))
         v_alloc, v_resv = _vram_metrics_mb()
         telemetry["peak_vram_allocated_mb"] = round(v_alloc, 2)
         telemetry["peak_vram_reserved_mb"] = round(v_resv, 2)
@@ -335,17 +432,9 @@ def create_app(
             return str(tokenizer.decode(token_ids, skip_special_tokens=True))
         return " ".join(str(t) for t in token_ids)
 
-    def _check_tenant_prefix_isolation(tenant: str, token_ids: list[int]) -> list[int]:
-        """Prepend non-semantic isolation namespace when multiple tenants share one engine."""
-        if tenant == "anonymous" or not token_ids:
-            return token_ids
-        seen = tenant_prefixes.setdefault(tenant, set())
-        seen.add(tuple(token_ids[: min(32, len(token_ids))]))
-        return token_ids
-
     @app.post("/v1/chat/completions")
     async def chat_completions(req: ChatCompletionRequest, request: Request) -> Any:
-        tenant = _authorize(request)
+        tenant, allow_prefix_reuse = _authorize(request)
         if not req.messages:
             _record_error(400)
             raise HTTPException(status_code=400, detail="messages must be non-empty")
@@ -383,7 +472,6 @@ def create_app(
                     ),
                 )
 
-        _check_tenant_prefix_isolation(tenant, p_tok_list)
         telemetry["requests_total"] += 1
         telemetry["requests_inflight"] += 1
         req_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
@@ -392,7 +480,11 @@ def create_app(
         if req.stream and scheduler is not None:
             try:
                 slot_req = scheduler.enqueue(
-                    p_tok_list, max_tokens=req.max_tokens, stream=True, tenant_id=tenant
+                    p_tok_list,
+                    max_tokens=req.max_tokens,
+                    stream=True,
+                    tenant_id=tenant,
+                    allow_prefix_reuse=allow_prefix_reuse,
                 )
             except KVCapacityError as cap_exc:
                 telemetry["requests_inflight"] = max(0, telemetry["requests_inflight"] - 1)
@@ -484,15 +576,16 @@ def create_app(
                 try:
                     async with batch_lock:
                         loop = asyncio.get_running_loop()
-                        it = iter(
-                            engine.stream_ids(
-                                prompt_ids,
-                                max_new_tokens=req.max_tokens,
-                                temperature=req.temperature,
-                                top_k=req.top_k,
-                                top_p=req.top_p,
-                            )
-                        )
+                        stream_kwargs: dict[str, Any] = {
+                            "max_new_tokens": req.max_tokens,
+                            "temperature": req.temperature,
+                            "top_k": req.top_k,
+                            "top_p": req.top_p,
+                        }
+                        if stream_has_pc:
+                            stream_kwargs["tenant_id"] = tenant
+                            stream_kwargs["use_prefix_cache"] = allow_prefix_reuse
+                        it = iter(engine.stream_ids(prompt_ids, **stream_kwargs))
                         while True:
                             tok_id = await loop.run_in_executor(gpu_executor, next, it, None)
                             if tok_id is None:
@@ -553,7 +646,11 @@ def create_app(
         try:
             if scheduler is not None:
                 slot_req = scheduler.enqueue(
-                    p_tok_list, max_tokens=req.max_tokens, stream=False, tenant_id=tenant
+                    p_tok_list,
+                    max_tokens=req.max_tokens,
+                    stream=False,
+                    tenant_id=tenant,
+                    allow_prefix_reuse=allow_prefix_reuse,
                 )
                 assert slot_req.future is not None
                 out_ids = await slot_req.future
@@ -565,6 +662,8 @@ def create_app(
                     temperature=req.temperature,
                     top_k=req.top_k,
                     top_p=req.top_p,
+                    tenant_id=tenant,
+                    use_prefix_cache=allow_prefix_reuse,
                 )
             telemetry["tokens_generated_total"] += len(out_ids)
             telemetry["requests_succeeded"] += 1

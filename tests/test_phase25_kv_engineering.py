@@ -491,3 +491,320 @@ def test_native_fp16_runtime_prefix_chunked_and_max_pos() -> None:
         out_kv, _ = rt_kv.generate(prompt[:24], max_new_tokens=4)
         assert len(out_kv) == 4
         assert rt_kv.graph_fallback_count == 0
+
+
+def test_http_serving_trusted_tenant_isolation_and_spoof_resistance() -> None:
+    """Verify HTTP prefix isolation relies only on trusted server-side tenant_api_keys."""
+    from cutile_forge.engine.config import ModelConfig
+    from cutile_forge.engine.inference import InferenceEngine
+    from cutile_forge.engine.model import Mistral7B
+
+    class _DummyTokenizer:
+        def encode(
+            self, text: str, return_tensors: str | None = None, add_special_tokens: bool = True
+        ) -> Any:
+            _ = add_special_tokens
+            toks = [(sum(ord(c) for c in w) % 60) + 10 for w in text.split()] or [1]
+            if return_tensors == "pt":
+                return torch.tensor([toks], dtype=torch.long)
+            return toks
+
+        def decode(self, token_ids: list[int], skip_special_tokens: bool = True) -> str:
+            _ = skip_special_tokens
+            return " ".join(str(t) for t in token_ids)
+
+    cfg = ModelConfig(
+        vocab_size=128,
+        hidden_size=128,
+        intermediate_size=256,
+        num_hidden_layers=2,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        head_dim=32,
+        max_position_embeddings=256,
+    )
+    tok = _DummyTokenizer()
+    shared_prompt = "Explain paged KV isolation across mutually untrusted HTTP tenants " * 6
+
+    # 1. InferenceEngine + DynamicBatcher with trusted per-tenant API keys
+    eng_trusted = InferenceEngine(
+        Mistral7B.from_random(cfg, device="cpu", seed=123),
+        use_cuda_graph=False,
+        enable_radix_cache=True,
+    )
+    app_trusted = create_app(
+        eng_trusted,
+        tokenizer=tok,
+        tenant_api_keys={"sk-tenant-a": "tenant_a", "sk-tenant-b": "tenant_b"},
+        max_batch_size=4,
+        batch_wait_ms=1.0,
+    )
+    with TestClient(app_trusted) as client:
+        assert (
+            client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "m",
+                    "messages": [{"role": "user", "content": shared_prompt}],
+                    "max_tokens": 3,
+                },
+            ).status_code
+            == 401
+        )
+
+        r_a1 = client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": "Bearer sk-tenant-a"},
+            json={
+                "model": "m",
+                "messages": [{"role": "user", "content": shared_prompt}],
+                "max_tokens": 3,
+            },
+        )
+        assert r_a1.status_code == 200
+        assert eng_trusted.radix_cache.hits == 0
+
+        # Tenant B forging X-Tenant-ID / X-User-ID: tenant_a must get 0 hits on Tenant A's cache
+        r_b_spoof = client.post(
+            "/v1/chat/completions",
+            headers={
+                "Authorization": "Bearer sk-tenant-b",
+                "X-Tenant-ID": "tenant_a",
+                "X-User-ID": "tenant_a",
+            },
+            json={
+                "model": "m",
+                "messages": [{"role": "user", "content": shared_prompt}],
+                "max_tokens": 3,
+            },
+        )
+        assert r_b_spoof.status_code == 200
+        assert eng_trusted.radix_cache.hits == 0
+
+        # Tenant A repeating the same request gets a warm hit inside Tenant A's own namespace
+        r_a2 = client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": "Bearer sk-tenant-a"},
+            json={
+                "model": "m",
+                "messages": [{"role": "user", "content": shared_prompt}],
+                "max_tokens": 3,
+            },
+        )
+        assert r_a2.status_code == 200
+        assert eng_trusted.radix_cache.hits == 1
+        assert (
+            r_a2.json()["choices"][0]["message"]["content"]
+            == r_a1.json()["choices"][0]["message"]["content"]
+        )
+
+    # 2. Unauthenticated HTTP (api_key=None) & shared single api_key disable cross-request prefix reuse by default
+    for shared_key in (None, "shared-secret"):
+        eng_noshare = InferenceEngine(
+            Mistral7B.from_random(cfg, device="cpu", seed=123),
+            use_cuda_graph=False,
+            enable_radix_cache=True,
+        )
+        app_noshare = create_app(eng_noshare, tokenizer=tok, api_key=shared_key, batch_wait_ms=1.0)
+        hdrs_base = {"Authorization": f"Bearer {shared_key}"} if shared_key else {}
+        with TestClient(app_noshare) as client:
+            for forged in ("tenant_a", "tenant_a", "tenant_b"):
+                resp = client.post(
+                    "/v1/chat/completions",
+                    headers={**hdrs_base, "X-Tenant-ID": forged, "X-User-ID": forged},
+                    json={
+                        "model": "m",
+                        "messages": [{"role": "user", "content": shared_prompt}],
+                        "max_tokens": 3,
+                    },
+                )
+                assert resp.status_code == 200
+            m = client.get("/metrics").json()
+            assert m["prefix_reuse_enabled"] is False
+            assert m["prefix_cache_hits"] == 0
+            assert len(eng_noshare.radix_cache._entries) == 0
+
+    # 3. ContinuousBatchScheduler + BlockRadixPrefixCache with trusted tenant_api_keys vs header spoof
+    pool = DynamicBlockPool(1, 2, 32, block_size=16, gpu_budget_bytes=4096 * 8, device="cpu")
+    rt = _DummySchedRuntime(delay_s=0.002)
+    brc = BlockRadixPrefixCache(pool)
+    sched = ContinuousBatchScheduler(
+        rt, max_batch_size=4, batch_wait_ms=0.5, block_pool=pool, prefix_cache=brc
+    )
+    app_sched = create_app(
+        InferenceEngine(Mistral7B.from_random(cfg, device="cpu", seed=7), use_cuda_graph=False),
+        tokenizer=tok,
+        scheduler=sched,
+        block_pool=pool,
+        tenant_api_keys={"sk-alpha": "alpha", "sk-beta": "beta"},
+    )
+    try:
+        with TestClient(app_sched) as client:
+            assert (
+                client.post(
+                    "/v1/chat/completions",
+                    headers={"Authorization": "Bearer sk-alpha"},
+                    json={
+                        "model": "m",
+                        "messages": [{"role": "user", "content": shared_prompt}],
+                        "max_tokens": 2,
+                    },
+                ).status_code
+                == 200
+            )
+            assert brc.block_hits == 0
+            # Beta forging X-Tenant-ID: alpha gets 0 shared block hits
+            assert (
+                client.post(
+                    "/v1/chat/completions",
+                    headers={"Authorization": "Bearer sk-beta", "X-Tenant-ID": "alpha"},
+                    json={
+                        "model": "m",
+                        "messages": [{"role": "user", "content": shared_prompt}],
+                        "max_tokens": 2,
+                    },
+                ).status_code
+                == 200
+            )
+            assert brc.block_hits == 0
+            # Alpha repeating gets physical block sharing hits
+            assert (
+                client.post(
+                    "/v1/chat/completions",
+                    headers={"Authorization": "Bearer sk-alpha"},
+                    json={
+                        "model": "m",
+                        "messages": [{"role": "user", "content": shared_prompt}],
+                        "max_tokens": 2,
+                    },
+                ).status_code
+                == 200
+            )
+            assert brc.block_hits >= 1
+    finally:
+        sched.close()
+
+
+def test_midflight_cancellation_and_pressure_reclaim_preserve_shared_and_inflight_blocks() -> None:
+    """Verify SHARED ref_count>=1 and in-flight RETIRING blocks are never recycled under pressure."""
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    # 1 layer, 2 kv heads, head_dim 32, block_size 16, fp16 -> 4096 bytes/block, 4 blocks total
+    pool = DynamicBlockPool(1, 2, 32, block_size=16, gpu_budget_bytes=4096 * 4, device=dev)
+    brc = BlockRadixPrefixCache(pool)
+    prompt = list(range(100, 124))  # 24 tokens -> blk 0 (shared 0..15) + blk 1 (private 16..23)
+
+    torch.manual_seed(314)
+    k_shared = torch.randn((1, 2, 24, 32), device=dev, dtype=torch.float16)
+    v_shared = torch.randn((1, 2, 24, 32), device=dev, dtype=torch.float16)
+    pool.write_kv(0, k_shared, v_shared, "req_a", start_pos=0)
+    assert brc.register_completed_blocks("req_a", prompt, tenant_id="t1") == 1
+
+    m_b, shared_ids = brc.match_blocks(prompt, req_id="req_b", tenant_id="t1")
+    assert m_b == 16 and len(shared_ids) == 1
+    shared_bid = shared_ids[0]
+    pool.write_kv(0, k_shared[:, :, 16:24, :], v_shared[:, :, 16:24, :], "req_b", start_pos=16)
+
+    assert pool._blocks[shared_bid].state == BlockState.SHARED
+    assert pool._blocks[shared_bid].ref_count == 2  # req_a + req_b
+
+    # Cancel req_a while req_b is still active, then pressure-allocate remaining free blocks for req_c
+    pool.free_request_blocks("req_a", record_stream_event=torch.cuda.is_available())
+    if dev == "cuda":
+        pool.synchronize_retired()
+    assert pool._blocks[shared_bid].state == BlockState.SHARED
+    assert pool._blocks[shared_bid].ref_count == 1
+    assert pool.check_invariants()["free"] == 2
+
+    # req_c consumes all remaining free blocks; shared_bid for req_b MUST remain untouched
+    pool.alloc_blocks("req_c", 2)
+    with pytest.raises(KVCapacityError):
+        pool.alloc_blocks("req_overflow", 1)
+
+    kb, vb = pool.get_kv(0, "req_b", 24)
+    assert torch.equal(kb, k_shared)
+    assert torch.equal(vb, v_shared)
+    pool.free_request_blocks("req_b", record_stream_event=False)
+    pool.free_request_blocks("req_c", record_stream_event=False)
+    pool.alloc_blocks("clean_reclaim", 4)
+    pool.free_request_blocks("clean_reclaim", record_stream_event=False)
+    assert pool.check_invariants()["free"] == 4
+
+    # In-flight RETIRING CUDA event protection: poll_retired does not free until stream completes
+    if dev == "cuda":
+        pool.alloc_blocks("req_inflight", 2)
+        pool.alloc_blocks("req_room", 2)
+        mat = torch.randn((1024, 1024), device="cuda", dtype=torch.float16)
+        for _ in range(12):
+            mat = mat @ mat
+        pool.free_request_blocks("req_inflight", record_stream_event=True)
+        inv = pool.check_invariants()
+        assert inv["retiring"] + inv["free"] == 2
+        assert inv["owned"] == 2
+        pool.synchronize_retired()
+        pool.free_request_blocks("req_room", record_stream_event=False)
+        assert pool.check_invariants()["free"] == 4
+
+
+def test_cached_decode_enforces_context_limit_eager_and_cudagraph() -> None:
+    """Verify cached decode enforces max_seq_len/max_position_embeddings on both eager & graph."""
+    from cutile_forge.engine.config import ModelConfig
+    from cutile_forge.engine.inference import InferenceEngine
+    from cutile_forge.engine.kv_cache import PagedKVCache
+    from cutile_forge.engine.model import Mistral7B
+    from cutile_forge.models.model_graph import UnifiedModelExecutor
+
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    graph, weights = _make_small_fp16_graph_and_weights(max_position_embeddings=32, dev=dev)
+
+    # 1. UnifiedModelExecutor rejects over-limit decode
+    ex = UnifiedModelExecutor(graph)
+    pkv = PagedKVCache(2, 2, 32, page_size=16, device=dev)
+    p31 = torch.arange(1, 32, device=dev, dtype=torch.long).view(1, 31)
+    _ = ex.forward(weights, input_ids=p31, kv_cache=pkv, pos_offset=0)
+    _ = ex.forward(
+        weights,
+        input_ids=torch.tensor([[5]], device=dev),
+        kv_cache=pkv,
+        pos_offset=31,
+    )
+    with pytest.raises(ValueError, match="max_position_embeddings"):
+        ex.forward(
+            weights,
+            input_ids=torch.tensor([[5]], device=dev),
+            kv_cache=pkv,
+            pos_offset=32,
+        )
+
+    # 2. InferenceEngine rejects over-limit decode_step
+    cfg = ModelConfig(
+        vocab_size=64,
+        hidden_size=128,
+        intermediate_size=256,
+        num_hidden_layers=2,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        head_dim=32,
+        max_position_embeddings=32,
+    )
+    eng = InferenceEngine(Mistral7B.from_random(cfg, device=dev, seed=5), use_cuda_graph=False)
+    eng.prefill(p31)
+    _ = eng.decode_step(torch.tensor([[5]], device=dev), pos=31)
+    with pytest.raises(ValueError, match="max_position_embeddings"):
+        eng.decode_step(torch.tensor([[5]], device=dev), pos=32)
+
+    # 3. NativeFP16DecoderRuntime enforces cached decode limits in eager & CUDA Graph modes
+    if dev == "cuda":
+        for use_g in (False, True):
+            rt = NativeFP16DecoderRuntime(
+                graph, weights, max_seq_len=32, block_size=16, use_cuda_graph=use_g
+            )
+            prompt28 = [((i * 3 + 1) % 64) for i in range(28)]
+            # 28 prompt + 5 generated tokens => prefill writes 0..27, 4 decode steps write 28..31 (max_abs_pos=31)
+            out_exact, _ = rt.generate(prompt28, max_new_tokens=5, sync_interval=16)
+            assert len(out_exact) == 5
+            assert rt.kv_cache.seq_lens[0] == 32
+            with pytest.raises(ValueError, match="exceeds"):
+                rt.decode_step(torch.tensor([[1]], device="cuda"), pos=32, use_graph=use_g)
+            # 28 prompt + 6 generated tokens would attempt decode at pos=32 -> must raise ValueError
+            with pytest.raises(ValueError, match="exceeds"):
+                rt.generate(prompt28, max_new_tokens=6, sync_interval=16)

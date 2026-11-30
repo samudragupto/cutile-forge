@@ -279,6 +279,11 @@ class InferenceEngine:
         backend: str = "cutile",
     ) -> torch.Tensor:
         """Execute a single `(1, 1)` decode step, using CUDA Graphs when eligible."""
+        if pos + int(token_ids.shape[1]) > self.config.max_position_embeddings:
+            raise ValueError(
+                f"Requested position end {pos + int(token_ids.shape[1])} exceeds "
+                f"max_position_embeddings={self.config.max_position_embeddings}"
+            )
         if (
             token_ids.shape == (1, 1)
             and self._can_use_cuda_graph(backend)
@@ -339,23 +344,30 @@ class InferenceEngine:
         self,
         prompt_ids: torch.Tensor,
         backend: str = "cutile",
-        tenant_id: str = "default",
+        tenant_id: str | None = "default",
         model_revision: str = "default",
+        use_prefix_cache: bool | None = None,
     ) -> torch.Tensor:
         """Run prefill for `(1, S)` prompt with isolated RadixPrefixCache reuse."""
         if prompt_ids.ndim == 1:
             prompt_ids = prompt_ids.unsqueeze(0)
         prompt_ids = prompt_ids.to(self.model.device)
+        if int(prompt_ids.shape[1]) > self.config.max_position_embeddings:
+            raise ValueError(
+                f"Prompt length {int(prompt_ids.shape[1])} exceeds "
+                f"max_position_embeddings={self.config.max_position_embeddings}"
+            )
         self.kv_cache.reset()
 
         tok_list: list[int] = [int(t) for t in prompt_ids[0].tolist()]
+        use_pc = self.enable_radix_cache if use_prefix_cache is None else bool(use_prefix_cache)
         cache_kw: dict[str, Any] = {
             "tenant_id": tenant_id,
             "model_revision": model_revision,
             "kv_dtype": self.kv_cache.kv_dtype,
             "sliding_window": self.config.sliding_window,
         }
-        if self.enable_radix_cache and len(tok_list) > 0:
+        if use_pc and len(tok_list) > 0:
             matched_len, cached_kv, cached_logits = self.radix_cache.match_prefix(
                 tok_list, **cache_kw
             )
@@ -389,7 +401,7 @@ class InferenceEngine:
             backend=backend,
             last_token_only=True,
         )
-        if self.enable_radix_cache and len(tok_list) > 0 and self.kv_cache.evictions == 0:
+        if use_pc and len(tok_list) > 0 and self.kv_cache.evictions == 0:
             kv_snap = {
                 l_idx: self.kv_cache.get_kv(l_idx) for l_idx in range(self.config.num_hidden_layers)
             }
@@ -405,6 +417,11 @@ class InferenceEngine:
         backend: str = "cutile",
     ) -> torch.Tensor:
         """Run a single batched `(B, 1)` decode step on GPU with `BatchedKVCache`."""
+        if pos_offset + int(token_ids_batch.shape[1]) > self.config.max_position_embeddings:
+            raise ValueError(
+                f"Requested position end {pos_offset + int(token_ids_batch.shape[1])} exceeds "
+                f"max_position_embeddings={self.config.max_position_embeddings}"
+            )
         return self.model.forward(
             token_ids_batch,
             kv_cache=batch_kv,  # type: ignore[arg-type]
@@ -422,6 +439,8 @@ class InferenceEngine:
         top_k: int = 50,
         top_p: float = 0.9,
         backend: str = "cutile",
+        tenant_id: str | None = "default",
+        use_prefix_cache: bool | None = None,
     ) -> list[list[int]]:
         """Coalesce multiple prompts into a single batched prefill + decode pass."""
         if len(prompt_ids_list) == 1:
@@ -433,6 +452,8 @@ class InferenceEngine:
                     top_k=top_k,
                     top_p=top_p,
                     backend=backend,
+                    tenant_id=tenant_id,
+                    use_prefix_cache=use_prefix_cache,
                 )
             ]
 
@@ -480,6 +501,8 @@ class InferenceEngine:
         top_p: float = 0.9,
         eos_token_id: int | None = None,
         backend: str = "cutile",
+        tenant_id: str | None = "default",
+        use_prefix_cache: bool | None = None,
     ) -> list[int]:
         """Generate token IDs autoregressively from `prompt_ids` of shape `(1, S)`."""
         if prompt_ids.ndim == 1:
@@ -488,7 +511,12 @@ class InferenceEngine:
         reset_peak_vram()
 
         t_pre0 = time.perf_counter()
-        logits = self.prefill(prompt_ids, backend=backend)
+        logits = self.prefill(
+            prompt_ids,
+            backend=backend,
+            tenant_id=tenant_id,
+            use_prefix_cache=use_prefix_cache,
+        )
         if self.model.device.type == "cuda":
             torch.cuda.synchronize()
         prefill_ms = (time.perf_counter() - t_pre0) * 1000.0
@@ -539,15 +567,18 @@ class InferenceEngine:
         top_p: float = 0.9,
         eos_token_id: int | None = None,
         backend: str = "cutile",
+        tenant_id: str | None = "default",
+        use_prefix_cache: bool | None = None,
     ) -> Iterator[int]:
         """Yield generated token IDs one by one."""
         if prompt_ids.ndim == 1:
             prompt_ids = prompt_ids.unsqueeze(0)
         prompt_ids = prompt_ids.to(self.model.device)
-        self.kv_cache.reset()
-
-        logits = self.model.forward(
-            prompt_ids, kv_cache=self.kv_cache, pos_offset=0, backend=backend
+        logits = self.prefill(
+            prompt_ids,
+            backend=backend,
+            tenant_id=tenant_id,
+            use_prefix_cache=use_prefix_cache,
         )
         next_tok = sample_tokens(
             logits[:, -1, :], temperature=temperature, top_k=top_k, top_p=top_p

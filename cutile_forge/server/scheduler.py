@@ -27,6 +27,7 @@ class ScheduledRequest:
     future: asyncio.Future[list[int]] | None = None
     stream: bool = True
     tenant_id: str = "default"
+    allow_prefix_reuse: bool = False
     req_key: str = ""
     bypass_count: int = 0
     tokens_acc: list[int] = field(default_factory=list)
@@ -55,6 +56,7 @@ class ContinuousBatchScheduler:
         block_pool: DynamicBlockPool | None = None,
         max_bypass_count: int = 4,
         sliding_window: int = 0,
+        prefix_cache: Any | None = None,
     ) -> None:
         self.runtime = runtime
         self.max_batch_size = max(1, int(max_batch_size))
@@ -63,6 +65,7 @@ class ContinuousBatchScheduler:
         self.block_pool = block_pool
         self.max_bypass_count = max(1, int(max_bypass_count))
         self.sliding_window = max(0, int(sliding_window))
+        self.prefix_cache = prefix_cache
         self._req_counter = itertools.count(1)
 
         self._lock = threading.Lock()
@@ -77,6 +80,8 @@ class ContinuousBatchScheduler:
         if self._telemetry is not None:
             self._telemetry.setdefault("active_kv_slots", 0)
             self._telemetry.setdefault("free_kv_slots", self.max_batch_size)
+            self._telemetry.setdefault("prefix_cache_hits", 0)
+            self._telemetry.setdefault("prefix_cache_misses", 0)
 
         self._thread = threading.Thread(
             target=self._worker_loop, name="cutile-continuous-batcher", daemon=True
@@ -99,6 +104,7 @@ class ContinuousBatchScheduler:
         max_tokens: int,
         stream: bool = True,
         tenant_id: str = "default",
+        allow_prefix_reuse: bool = False,
     ) -> ScheduledRequest:
         """Enqueue a prompt onto the continuous batching GPU loop."""
         ids = [int(x) for x in prompt_ids]
@@ -133,6 +139,7 @@ class ContinuousBatchScheduler:
             future=fut,
             stream=stream,
             tenant_id=tenant_id,
+            allow_prefix_reuse=bool(allow_prefix_reuse and tenant_id),
             req_key=req_key,
         )
         with self._lock:
@@ -295,9 +302,35 @@ class ContinuousBatchScheduler:
                             (len(req.prompt_ids) + self.block_pool.block_size - 1)
                             // self.block_pool.block_size,
                         )
+                        shared_blks: list[int] = []
+                        if (
+                            self.prefix_cache is not None
+                            and req.allow_prefix_reuse
+                            and req.tenant_id
+                        ):
+                            _, shared_blks = self.prefix_cache.match_blocks(
+                                req.prompt_ids,
+                                req_id=req.req_key,
+                                tenant_id=req.tenant_id,
+                            )
+                            if self._telemetry is not None:
+                                if shared_blks:
+                                    self._telemetry["prefix_cache_hits"] = (
+                                        int(self._telemetry.get("prefix_cache_hits", 0)) + 1
+                                    )
+                                else:
+                                    self._telemetry["prefix_cache_misses"] = (
+                                        int(self._telemetry.get("prefix_cache_misses", 0)) + 1
+                                    )
+                        rem_blks = max(0, need_blks - len(shared_blks))
                         try:
-                            self.block_pool.alloc_blocks(req.req_key, need_blks)
+                            if rem_blks > 0:
+                                self.block_pool.alloc_blocks(req.req_key, rem_blks)
                         except KVCapacityError:
+                            if shared_blks:
+                                self.block_pool.free_request_blocks(
+                                    req.req_key, record_stream_event=False
+                                )
                             if not new_pending and req.bypass_count >= self.max_bypass_count:
                                 head_blocked = True
                             new_pending.append(req)
@@ -367,6 +400,16 @@ class ContinuousBatchScheduler:
                                     self.runtime.clear_slot(sid)
                                 heapq.heappush(self._free_slots, sid)
                             continue
+                        if (
+                            self.block_pool is not None
+                            and self.prefix_cache is not None
+                            and req.allow_prefix_reuse
+                            and req.tenant_id
+                        ):
+                            with self._lock:
+                                self.prefix_cache.register_completed_blocks(
+                                    req.req_key, req.prompt_ids, tenant_id=req.tenant_id
+                                )
                         self._deliver_token(req, tok0)
                         if req.max_tokens <= 1:
                             self._deliver_done(req)
