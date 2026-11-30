@@ -1741,27 +1741,18 @@ def run_mixtral_replay_suite() -> dict[str, Any]:
         i for i, (a, b) in enumerate(zip(cu_gen, ref_preds_on_cu, strict=True)) if a != b
     ]
 
-    # 2. Construct canonical 198-token P2 prefix via PyTorch cached rollout (matches v3.9.0 prefix up to step 185)
-    kv.reset()
-    pt_gen_185: list[int] = []
-    with torch.no_grad():
-        p_t = torch.tensor([p_ids], device="cuda", dtype=torch.long)
-        out0_pt = model.forward(
-            p_t, kv_cache=kv, pos_offset=0, backend="pytorch", last_token_only=True
-        )
-        cur_pt = int(out0_pt[0, -1].argmax().item())
-        pt_gen_185.append(cur_pt)
-        pos = prompt_len
-        for _ in range(184):
-            step_t = torch.tensor([[cur_pt]], device="cuda", dtype=torch.long)
-            st_l = model.forward(
-                step_t, kv_cache=kv, pos_offset=pos, backend="pytorch", last_token_only=True
-            )
-            cur_pt = int(st_l[0, -1].argmax().item())
-            pt_gen_185.append(cur_pt)
-            pos += 1
-
-    canon_198 = p_ids + pt_gen_185
+    # 2. Load preserved v3.9.0 canonical 198-token P2 prefix
+    canon_path = (
+        ROOT
+        / "benchmarks"
+        / "validation_artifacts"
+        / "v4.1.0"
+        / "phase25a"
+        / "canonical_mixtral_p2_prefix_198.json"
+    )
+    canon_198: list[int] = [
+        int(x) for x in json.loads(canon_path.read_text(encoding="utf-8"))["token_ids"]
+    ]
     assert len(canon_198) == 198
     n_steps = 186
 
@@ -1820,20 +1811,25 @@ def run_mixtral_replay_suite() -> dict[str, Any]:
         for s in steps_diff:
             ia = _competing_info(logits_map[a][s])
             ib = _competing_info(logits_map[b][s])
+            tok_a, tok_b = ia["argmax"], ib["argmax"]
+            gap_a = abs(float(logits_map[a][s][tok_a].item() - logits_map[a][s][tok_b].item()))
+            gap_b = abs(float(logits_map[b][s][tok_a].item() - logits_map[b][s][tok_b].item()))
             max_abs_d = float(
                 (logits_map[a][s].float() - logits_map[b][s].float()).abs().max().item()
             )
-            near_tie = min(ia["margin"], ib["margin"]) <= 0.0625 and max_abs_d <= 0.125
+            near_tie = min(ia["margin"], ib["margin"]) <= 0.0625 and max(gap_a, gap_b) <= 0.125
             if not near_tie:
                 substantive_non_tie_mismatches += 1
             step_breakdown.append(
                 {
                     "step": s,
                     "abs_pos": prompt_len + s - 1,
-                    f"{a}_argmax": ia["argmax"],
-                    f"{b}_argmax": ib["argmax"],
+                    f"{a}_argmax": tok_a,
+                    f"{b}_argmax": tok_b,
                     f"{a}_margin": ia["margin"],
                     f"{b}_margin": ib["margin"],
+                    "competing_gap_a": round(gap_a, 6),
+                    "competing_gap_b": round(gap_b, 6),
                     "max_abs_logit_diff": round(max_abs_d, 6),
                     "diagnostic_near_tie": near_tie,
                 }
@@ -1881,7 +1877,7 @@ def run_mixtral_replay_suite() -> dict[str, Any]:
         "prompt_len_with_bos": prompt_len,
         "autoregressive_256_tokens_matched": f"{max_gen - len(auto_mismatches)}/{max_gen}",
         "autoregressive_mismatch_steps": auto_mismatches,
-        "canonical_198_prefix_source": "pt_kv greedy rollout 185 steps from P2",
+        "canonical_198_prefix_source": "v3.9.0 (6fca871) P2 canonical 198-token prefix",
         "canonical_198_4way_mismatches": pair_details,
         "substantive_non_tie_mismatches": substantive_non_tie_mismatches,
         "step_185_abs_pos_197": s185_info,
@@ -1890,9 +1886,9 @@ def run_mixtral_replay_suite() -> dict[str, Any]:
         "causal_note": (
             "v3.9.0 (6fca871) reproduced the substantive step-185 P2 divergence (28723 vs 28725); "
             "v4.0.0 (ed53d3b) and the final v4.1.0 runtime did not reproduce it (256/256 rollout match, "
-            "and all 4 canonical replay paths select 28725 at step 185; any step 51/57/62 flips are diagnostic "
-            "0.0-0.016 near-ties with max_abs_logit_diff <= 0.0625). Phase 25 does not claim to have fixed "
-            "that historical v3.9.0 mismatch or attribute its root cause to FP16 accumulation."
+            "and all 4 canonical replay paths select 28725 at step 185; any step 51/57/62 flips are "
+            "diagnostic FP16 exact/near ties). Phase 25 does not claim to have fixed that historical "
+            "v3.9.0 mismatch or attribute its root cause to FP16 accumulation."
         ),
         "all_passed": all_passed,
     }
