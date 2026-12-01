@@ -105,13 +105,24 @@
 
 ---
 
-## 4. Proposed Acceptance Thresholds Addendum (`thresholds_addendum.json`)
+- **Pre-Conditions 1 & 2 Commit:** `226b114335bbb53f8e59f42aba443df710705cd7` ([`PHASE25E_PREFIX_CACHE_CORRECTION.md`](../benchmarks/validation_artifacts/v4.1.0/PHASE25E_PREFIX_CACHE_CORRECTION.md), [`heldout_grep_audit.md`](heldout_grep_audit.md))
+- **Disclosed & Approved HTTP Workload Deviation:**
+  - Pre-registered raw workload [`shared_prefix_workload.json`](workloads/shared_prefix_workload.json) (`sha256:96262991ed7e45f6c78ad7680673b6595ce9e9598f5d3cd1aea2c09cf5a51168`) specifies a `1024`-token shared prefix (`64 × 16`).
+  - Through shipped HTTP `_format_prompt` (`user: <content>\nassistant:`), [`effective_http_workloads_manifest.json`](baseline_v500/effective_http_workloads_manifest.json) (`sha256:449a42bb2c3af104241c4491485fa93149a770e935a07657e496370abd38dcd7`) yields **`1061` effective tokens** with a **`1030`-token common prefix** (diverging at token index `1030`). Both files remain untouched on disk, and the effective HTTP manifest is approved as the workload of record for HTTP gates.
+  - Because KV block size is **`16` tokens**, the expected reusable prefix is `floor(1030 / 16) =` **`64` full blocks (`1024` tokens)**; **all 29B hit assertions MUST check for `64` physical shared blocks (`1024` tokens)** per warm hit, NOT `1030` tokens (trailing tokens `[1024..1029]` share block `64` with diverging suffix tokens `[1030..1039]`).
 
-All original `5437ff7` gates remain unchanged. The addendum adds:
-1. **Relative Active-Decode ITL p99 Improvement (`mixed_length_trace`, `N=7` paired runs):**
-   - `>= 35.0%` paired reduction vs shipped `v5.0.0` `pc=True` (`CI95_low > 5.0%`, clearing `2 × baseline_CV = 2.35%` by >2×), **AND**
-   - `>= 25.0%` paired reduction vs 29B unchunked (`enable_prefix_cache=True, enable_chunked_prefill=False`), with `CI95_low > max(0.0%, 2 × unchunked_CV%)`, in addition to `active_decode_itl_p99_ms <= 20.0 ms`.
-2. **Dual-Baseline Shared-Prefix Requirement (`shared_prefix_workload`, `N=7`):** `>= 25.0%` TTFT p50 reduction and `>= 15.0%` throughput gain (`95% CI` excludes zero) must hold against **both** shipped `v5.0.0` `pc=True` AND `v5.0.0` `pc=False` (mean and median).
+## 4. Acceptance Thresholds Addendum (`thresholds_addendum.json`)
+
+All original `5437ff7` gates remain unchanged. The addendum (`v1.1`) specifies:
+1. **Binding Estimators & Definitions (`N = 7` paired Student-$t$, `df = 6`):**
+   - **Binding `active_decode_itl_p99` estimator:** **Pooled per-token 99th percentile** (`np.percentile(..., 99)`) across all active-decode inter-token intervals (`token_idx >= 2`, after TTFT) pooled across all completed requests in run $k$ (matches `eval_phase29_v500_baseline.py` line 368; not p99 of per-request p99s).
+   - **Unambiguous `"CV%"` definition:** The **between-run coefficient of variation (`100.0 * sample_sd / sample_mean`, `ddof = 1` over the `N = 7` run-level scalars)** of the **paired control or baseline series** (`v5.0.0 pc=True` mixed-trace ITL p99 `baseline_CV% = 1.1761%` -> `2 × CV% = 2.3522%`; or `29B unchunked pc=True` `control_CV%` when gating 29C vs 29B).
+   - **Relative Active-Decode ITL p99 Improvement (`mixed_length_trace`):**
+     - `>= 35.0%` vs shipped `v5.0.0 pc=True` (`CI95_low > 5.0%`). *Independent basis:* reduces >40 ms prefill stalls into the ~25–27 ms human-perceptible smooth interactive streaming regime prior to the `<= 20.0 ms` ceiling, while separating signal from baseline jitter by **`~29.8×` `baseline_CV%` (`1.1761%`)**.
+     - `>= 25.0%` vs 29B unchunked (`CI95_low > max(0.0%, 2 × control_CV%)`) plus `<= 20.0 ms`. *Independent basis:* isolates the **29C** chunked-prefill scheduler (`chunk_size = 256` bounding GPU prefill slice `6x–8x` below 1540–2053-token prefills -> `>= 1.33×` end-to-end ITL p99 gain over unchunked 29B).
+2. **Dual-Baseline Shared-Prefix Requirement & Power/MDE Rule (`shared_prefix_workload`, `N = 7`):**
+   - `>= 25.0%` TTFT p50 reduction and `>= 15.0%` throughput gain (`95% CI` excludes zero) must hold against **both** shipped `v5.0.0 pc=True` AND `v5.0.0 pc=False` (mean and median).
+   - Because `v5.0.0` shared-prefix `pc=False` control has `CV = 31.68%` (`SD = 901.73 tok/s`, driven by `R7 = 810.77 tok/s`), statistical power at `N = 7` (`df = 6`) is low; reports MUST publish **80%-power minimum detectable effect $\text{MDE}_{80\%} = (t_{0.975,6} + t_{0.80,6}) \cdot \text{SD}(d)/\sqrt{7} \approx 1.267 \cdot \text{SD}(d)$** and achieved post-hoc power (alongside `R1..R6` sensitivity), and must NEVER report a non-significant interval vs `pc=False` as "no effect."
 3. **Cold-Path Overhead Limits (`mixed_length_trace`, `0/48` hits, evaluated at 29B and 29C):** Relative to matching `enable_prefix_cache=False`, `enable_prefix_cache=True` must stay within **`<= 3.0%`** throughput loss (`v5.0.0` was `-4.24%`), **`<= 5.0%`** TTFT p50 overhead (`v5.0.0` was `+18.37%`), and **`<= 5.0%`** peak allocated VRAM increase (`v5.0.0` was `+8.37%`).
 4. **Minimum Successful-Request Rate:** **`1.0` (`100.0%`)** across all 7 runs (`32/32` per shared-prefix run, `48/48` per mixed-trace run, `0` rejections/timeouts).
 5. **Dedicated Fully-Cached Prompt Gate (29B):** `0` token mismatches, `0` shared-page mutations, `0` double cache advances when `len(prompt_ids)` is an exact block multiple and all blocks hit.

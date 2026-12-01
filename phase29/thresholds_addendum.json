@@ -1,16 +1,45 @@
 {
-  "schema_version": "phase29_thresholds_addendum_v1",
+  "schema_version": "phase29_thresholds_addendum_v1.1",
   "base_commit_sha": "d14ad846ba28441a384b4064a9c41a807ab99001",
   "original_thresholds_commit_sha": "5437ff7076fb052aefea525028b552a1e915a4dd",
   "original_thresholds_blob_sha": "d109753421b6a5760ef14c8f07051b3a8c433a20",
+  "precondition_1_2_commit_sha": "226b114335bbb53f8e59f42aba443df710705cd7",
   "baseline_artifact": "phase29/baseline_v500/v500_http_baseline_7runs.json",
   "effective_http_manifest": "phase29/baseline_v500/effective_http_workloads_manifest.json",
   "hardware": "NVIDIA GeForce RTX 5090 (sm_120)",
   "statistical_protocol": {
     "trial_unit": "1 full HTTP SSE workload trace run (N = 7 timed runs following 1 full trace warmup pass; prefix cache cleared and GPU peak memory stats reset before each timed run)",
     "no_pseudo_replication": "Per-request or per-token samples within a run are aggregated into a single scalar run summary M_k before computing between-run variance or CIs.",
-    "paired_ci_method": "Pair run k (k = 1..7) of Candidate C with run k of Baseline B on identical effective token IDs, arrival schedule, max_tokens, tenant keys, and Connection: close HTTP policy. Relative delta d_k = 100 * (M_B,k - M_C,k) / M_B,k for latencies (lower is better) or 100 * (M_C,k - M_B,k) / M_B,k for throughput (higher is better). Two-sided 95% Student-t CI (df = 6, t_crit = 2.44691185): mean(d) +/- t_crit * sd(d) / sqrt(7).",
-    "noise_floor_rule": "Required relative improvement CI95_low must exceed 0.0 and exceed 2.0 * measured baseline CV%."
+    "active_decode_itl_p99_definition": "Binding estimator: pooled per-token 99th percentile (np.percentile(all_itls, 99)) across all active-decode inter-token latency intervals (token_idx >= 2, excluding TTFT) pooled across all completed requests in run k. Confirmed identical to eval_phase29_v500_baseline.py line 368 (v5.0.0 pc=True mean = 42.1908 ms, SD = 0.4962 ms). Not the p99 of per-request p99s, which is noisy with N=48 requests/run.",
+    "paired_ci_method": "Pair run k (k = 1..7) of Candidate C with run k of Baseline/Control B on identical effective token IDs, arrival schedule, max_tokens, tenant keys, and Connection: close HTTP policy. Relative delta d_k = 100 * (M_B,k - M_C,k) / M_B,k for latencies (lower is better) or 100 * (M_C,k - M_B,k) / M_B,k for throughput (higher is better). Two-sided 95% Student-t CI (df = 6, t_crit = 2.44691185): mean(d) +/- t_crit * sd(d, ddof=1) / sqrt(7).",
+    "cv_definition": "Unambiguous definition of 'CV%' in 'CI95_low > 2 * CV%': the between-run coefficient of variation (100.0 * sample_sd / sample_mean, ddof=1 across the N = 7 run-level scalar summaries M_k) of the paired control or baseline series B being compared against (NOT the treatment series and NOT within-run per-token/per-request variance). Specifically: vs v5.0.0 pc=True mixed-trace ITL p99, baseline_CV% = 100 * 0.4962 / 42.1908 = 1.1761% (2 * CV% = 2.3522%); vs 29B unchunked pc=True control, control_CV% is the 7-run between-run CV% of that paired 29B unchunked control series.",
+    "noise_floor_rule": "Required relative improvement CI95_low must exceed 0.0 and exceed 2.0 * paired control/baseline between-run CV%.",
+    "power_and_mde_protocol": {
+      "n_runs": 7,
+      "df": 6,
+      "alpha_two_sided": 0.05,
+      "target_power": 0.80,
+      "t_0975_df6": 2.44691185,
+      "t_080_df6": 0.905703,
+      "mde_80_formula": "MDE_80pct = (t_0.975,6 + t_0.80,6) * sd(d, ddof=1) / sqrt(7) = 3.35261485 * sd(d) / sqrt(7) ~= 1.26717 * sd(d)",
+      "achieved_power_formula": "1 - cdf_t6(t_0.975,6 - delta_target * sqrt(7) / sd(d))",
+      "high_variance_control_disclosure": "On shared_prefix_workload, the shipped v5.0.0 pc=False control series has between-run throughput CV = 31.68% (mean = 2846.35 tok/s, SD = 901.73 tok/s, driven by R7 = 810.77 tok/s vs R1..R6 median 3194.76 tok/s). With N = 7 and that variance, statistical power is low; every comparison against shared-prefix pc=False MUST report MDE_80% and achieved power alongside full N=7 paired CIs and R1..R6 sensitivity, and a non-significant result must NEVER be presented as 'no effect'."
+    }
+  },
+  "disclosed_workload_deviation": {
+    "status": "DISCLOSED_AND_APPROVED",
+    "preregistered_file": "phase29/workloads/shared_prefix_workload.json",
+    "preregistered_sha256": "96262991ed7e45f6c78ad7680673b6595ce9e9598f5d3cd1aea2c09cf5a51168",
+    "preregistered_prefix_tokens": 1024,
+    "effective_http_manifest_file": "phase29/baseline_v500/effective_http_workloads_manifest.json",
+    "effective_http_manifest_sha256": "449a42bb2c3af104241c4491485fa93149a770e935a07657e496370abd38dcd7",
+    "effective_http_prompt_tokens": 1061,
+    "effective_http_common_prefix_tokens": 1030,
+    "cause": "Shipped HTTP _format_prompt chat template ('user: <content>\\nassistant:') prepends 3 prompt tokens before the shared system segment, yielding 1061 effective tokens with common prefix indices [0..1029] (diverging at token index 1030). Neither manifest is edited; effective manifest is approved as the HTTP gate workload of record.",
+    "block_size": 16,
+    "expected_reusable_prefix_blocks": 64,
+    "expected_reusable_prefix_tokens": 1024,
+    "binding_assertion_rule": "29B warm-hit verification MUST assert 64 physical shared blocks (1024 reusable tokens = floor(1030 / 16) * 16), NOT 1030 tokens. Tokens [1024..1029] lie in the partial/diverging block 64 and remain unshared."
   },
   "retained_from_5437ff7": {
     "note": "All gates in phase29/thresholds.json (5437ff7) remain unchanged and binding. Shared-prefix gains are explicitly required against BOTH shipped v5.0.0 enable_prefix_cache=True main baseline AND enable_prefix_cache=False control.",
@@ -28,6 +57,7 @@
   "addendum_gates": {
     "relative_active_decode_itl_p99_improvement": {
       "workload_file": "phase29/workloads/mixed_length_trace.json",
+      "estimator": "pooled_per_token_p99_across_active_decode_tokens_in_run",
       "n_runs": 7,
       "measured_v500_main_itl_p99_ms": {
         "mean": 42.1908,
@@ -41,6 +71,7 @@
         "threshold": 35.0,
         "ci95_low_min_pct": 5.0,
         "ci_excludes_zero": true,
+        "independent_basis": "1) Interactive streaming perception threshold (~25-27 ms smooth sub-30 ms cadence vs >40 ms stutter requires >=35% reduction before the 20 ms pre-registered ceiling); 2) Noise-floor margin: 35.0% is ~29.8x the measured v5.0.0 between-run CV (1.1761%) and >14x its 2*CV% (2.3522%).",
         "scope": "29C candidate vs shipped v5.0.0 enable_prefix_cache=True main baseline"
       },
       "vs_29b_unchunked_same_cache": {
@@ -49,17 +80,21 @@
         "threshold": 25.0,
         "ci_excludes_zero": true,
         "ci95_low_gt_2x_unchunked_cv": true,
+        "independent_basis": "Scheduler architecture effect: 29C bounds per-iteration prefill token budget (chunk_size=256 vs unchunked 1540..2053-token prefills, >=6x-8x reduction in single-step GPU prefill slice), requiring >=25% (1.33x) end-to-end pooled active-decode ITL p99 reduction above unchunked 29B independent of prefix-cache memory changes.",
         "scope": "29C chunked candidate vs 29B unchunked candidate with identical prefix-cache code"
       }
     },
     "shared_prefix_dual_baseline_requirement": {
       "workload_file": "phase29/workloads/shared_prefix_workload.json",
+      "effective_http_manifest_file": "phase29/baseline_v500/effective_http_workloads_manifest.json",
+      "expected_reusable_prefix_blocks_per_hit": 64,
       "n_runs": 7,
       "require_gain_vs_v500_main_pcTrue": true,
       "require_gain_vs_v500_control_pcFalse_median_and_mean": true,
       "ttft_p50_reduction_pct_min": 25.0,
       "throughput_gain_pct_min": 15.0,
       "ci_excludes_zero": true,
+      "report_mde80_and_achieved_power_vs_control": true,
       "note": "Prevents passing merely by avoiding v5.0.0's 0/32-hit dense cloning overhead."
     },
     "cold_path_overhead_limits": {
