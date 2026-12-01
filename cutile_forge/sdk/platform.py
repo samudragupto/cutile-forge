@@ -4,18 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 
-from cutile_forge.autotune.db import TuningDatabase
-from cutile_forge.autotune.tuner import BoundedTuningResult, CostGuidedAutotuner
-from cutile_forge.server.model_manager import (
-    ManagedModelEntry,
-    ModelLifecycleManager,
-    ModelManifest,
-    VerifiedModelRegistry,
-)
+if TYPE_CHECKING:
+    from cutile_forge.autotune.tuner import BoundedTuningResult
+    from cutile_forge.server.model_manager import (
+        ManagedModelEntry,
+        ModelLifecycleManager,
+        ModelManifest,
+        VerifiedModelRegistry,
+    )
 
 
 class LoadedModelSession:
@@ -109,6 +109,8 @@ def inspect_model(
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate checkpoint revision pin, config contract, and VRAM footprint without loading weights."""
+    from cutile_forge.server.model_manager import ModelManifest, VerifiedModelRegistry
+
     p_str = str(model_path)
     mid = model_id or Path(p_str).name or "model"
     manifest = ModelManifest(
@@ -141,6 +143,8 @@ def load_model(
     extra: dict[str, Any] | None = None,
 ) -> LoadedModelSession:
     """Validate, load, and warm up a verified model inside an isolated single-GPU lifecycle."""
+    from cutile_forge.server.model_manager import ModelLifecycleManager, ModelManifest
+
     p_str = str(model_path)
     mid = model_id or Path(p_str).name or "model"
     manifest = ModelManifest(
@@ -178,6 +182,9 @@ def autotune_kernel(
     kv_dtype: str = "fp16",
 ) -> BoundedTuningResult:
     """Run bounded, accuracy-verified kernel autotuning with deterministic fallback."""
+    from cutile_forge.autotune.db import TuningDatabase
+    from cutile_forge.autotune.tuner import CostGuidedAutotuner
+
     tuner = CostGuidedAutotuner(target=target, db=TuningDatabase(db_path) if db_path else None)
     return tuner.tune_bounded(
         op=op,
@@ -193,6 +200,18 @@ def autotune_kernel(
         quant_format=quant_format,
         kv_dtype=kv_dtype,
     )
+
+
+def __getattr__(name: str) -> Any:
+    if name in ("ModelLifecycleManager", "ModelManifest", "VerifiedModelRegistry"):
+        from cutile_forge.server import model_manager
+
+        return getattr(model_manager, name)
+    if name == "BoundedTuningResult":
+        from cutile_forge.autotune.tuner import BoundedTuningResult
+
+        return BoundedTuningResult
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 __all__ = [
