@@ -358,6 +358,8 @@ def create_app(
     """Create FastAPI app exposing `/health`, `/ready`, `/metrics`, `/v1/models`, and `/v1/chat/completions`."""
     if engine is None and model_manager is None:
         raise ValueError("Either engine or model_manager must be provided to create_app")
+    if admin_api_key is not None and not str(admin_api_key).strip():
+        raise ValueError("admin_api_key must be non-empty when provided")
 
     normalized_tenant_keys: dict[str, str] = {}
     if tenant_api_keys:
@@ -540,17 +542,35 @@ def create_app(
         return "", False
 
     def _authorize_admin(request: Request) -> None:
-        expected = admin_api_key if admin_api_key is not None else api_key
-        if expected is not None:
-            token = _extract_bearer(request)
-            if not hmac.compare_digest(token, expected):
-                _record_error(401)
-                raise _OpenAIHTTPException(
-                    401,
-                    "Unauthorized admin action",
-                    err_type="authentication_error",
-                    code="invalid_api_key",
-                )
+        """Fail closed unless an explicit server-configured `admin_api_key` is presented."""
+        if admin_api_key is None:
+            _record_error(403)
+            audit_logger.emit("admin_model_action", status_code=403, error_type="admin_disabled")
+            raise _OpenAIHTTPException(
+                403,
+                "Model administration endpoints are disabled by default; configure admin_api_key (--admin-api-key) to enable operator lifecycle actions.",
+                err_type="permission_error",
+                code="admin_disabled",
+            )
+        token = _extract_bearer(request)
+        if not token:
+            _record_error(401)
+            audit_logger.emit("admin_model_action", status_code=401, error_type="missing_admin_key")
+            raise _OpenAIHTTPException(
+                401,
+                "Missing admin bearer credentials",
+                err_type="authentication_error",
+                code="missing_admin_key",
+            )
+        if not hmac.compare_digest(token, admin_api_key):
+            _record_error(403)
+            audit_logger.emit("admin_model_action", status_code=403, error_type="invalid_admin_key")
+            raise _OpenAIHTTPException(
+                403,
+                "Forbidden: valid admin_api_key required",
+                err_type="permission_error",
+                code="invalid_admin_key",
+            )
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
@@ -760,6 +780,12 @@ def create_app(
         )
         try:
             entry = await asyncio.to_thread(model_manager.load_model, manifest)
+            audit_logger.emit(
+                "admin_model_action",
+                model=entry.manifest.model_id,
+                revision=entry.resolved_revision,
+                status_code=200,
+            )
             return {
                 "status": "loaded",
                 "model_id": entry.manifest.model_id,
@@ -791,9 +817,11 @@ def create_app(
                 code="lifecycle_unavailable",
             )
         try:
-            return await asyncio.to_thread(
+            unload_res = await asyncio.to_thread(
                 model_manager.drain_and_unload, body.model_id, body.timeout_s
             )
+            audit_logger.emit("admin_model_action", model=body.model_id, status_code=200)
+            return unload_res
         except KeyError as exc:
             raise _OpenAIHTTPException(
                 404, str(exc), err_type="invalid_request_error", code="model_not_found"
@@ -826,9 +854,11 @@ def create_app(
             estimated_vram_mb=nm.estimated_vram_mb,
         )
         try:
-            return await asyncio.to_thread(
+            swap_res = await asyncio.to_thread(
                 model_manager.swap_model, body.old_model_id, new_manifest, body.timeout_s
             )
+            audit_logger.emit("admin_model_action", model=new_manifest.model_id, status_code=200)
+            return swap_res
         except KeyError as exc:
             raise _OpenAIHTTPException(
                 404, str(exc), err_type="invalid_request_error", code="model_not_found"

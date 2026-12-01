@@ -544,3 +544,131 @@ def test_sdk_and_cli_subcommands(tmp_path: Path) -> None:
         status_code=200,
     )
     assert "prompt" not in ev and "api_key" not in ev
+
+
+def test_admin_endpoints_disabled_by_default_and_operator_protected() -> None:
+    """`/v1/admin/models/*` fail closed by default (403) and enforce distinct operator auth."""
+    # Empty whitespace admin_api_key must be rejected at app creation
+    mgr0 = ModelLifecycleManager(vram_budget_mb=256.0)
+    try:
+        m1 = ModelManifest(
+            model_id="synth-m1",
+            model_path="synth-m1",
+            runtime_kind="synthetic_gptq",
+            max_seq_len=128,
+            max_batch_size=2,
+            use_cuda_graph=False,
+            estimated_vram_mb=64.0,
+            extra={"config": {"vocab_size": 256}},
+        )
+        mgr0.load_model(m1)
+
+        with pytest.raises(ValueError, match="admin_api_key"):
+            create_app(engine=None, model_manager=mgr0, admin_api_key="   ")
+
+        # 1. Disabled by default (admin_api_key=None): unauth, regular api_key, tenant key, forged headers -> 403
+        app_default = create_app(
+            engine=None,
+            model_manager=mgr0,
+            api_key="sk-regular-client",
+        )
+        with TestClient(app_default) as c_def:
+            for hdrs in (
+                {},
+                {"Authorization": "Bearer sk-regular-client"},
+                {"Authorization": "Bearer wrong", "X-Admin": "true", "X-Role": "admin"},
+            ):
+                for ep, body in (
+                    ("/v1/admin/models/load", {"model_id": "new-m", "model_path": "synth"}),
+                    ("/v1/admin/models/unload", {"model_id": "synth-m1"}),
+                    (
+                        "/v1/admin/models/swap",
+                        {
+                            "old_model_id": "synth-m1",
+                            "new_model": {"model_id": "new-m", "model_path": "synth"},
+                        },
+                    ),
+                ):
+                    r = c_def.post(ep, json=body, headers=hdrs)
+                    assert r.status_code == 403, f"{ep} with {hdrs}: {r.text}"
+                    assert r.json()["error"]["code"] == "admin_disabled"
+            assert [m["id"] for m in mgr0.list_models()] == ["synth-m1"]
+
+        # 2. Operator-enabled: inference client/tenant keys CANNOT invoke admin routes
+        app_op = create_app(
+            engine=None,
+            model_manager=mgr0,
+            tenant_api_keys={"sk-tenant-a": "tenant-a"},
+            admin_api_key="sk-operator-secret",
+            structured_logging=True,
+        )
+        with TestClient(app_op) as c_op:
+            # Unauthenticated -> 401
+            r_unauth = c_op.post("/v1/admin/models/unload", json={"model_id": "synth-m1"})
+            assert r_unauth.status_code == 401
+            assert r_unauth.json()["error"]["code"] == "missing_admin_key"
+
+            # Regular tenant key / wrong key / forged headers -> 403 and no state change
+            for bad_hdrs in (
+                {"Authorization": "Bearer sk-tenant-a"},
+                {"Authorization": "Bearer sk-wrong-key", "X-Admin-Key": "sk-operator-secret"},
+            ):
+                for ep, body in (
+                    (
+                        "/v1/admin/models/load",
+                        {
+                            "model_id": "synth-m2",
+                            "model_path": "synth-m2",
+                            "runtime_kind": "synthetic_gptq",
+                            "estimated_vram_mb": 64.0,
+                        },
+                    ),
+                    ("/v1/admin/models/unload", {"model_id": "synth-m1"}),
+                    (
+                        "/v1/admin/models/swap",
+                        {
+                            "old_model_id": "synth-m1",
+                            "new_model": {
+                                "model_id": "synth-m2",
+                                "model_path": "synth-m2",
+                                "runtime_kind": "synthetic_gptq",
+                                "estimated_vram_mb": 64.0,
+                            },
+                        },
+                    ),
+                ):
+                    r = c_op.post(ep, json=body, headers=bad_hdrs)
+                    assert r.status_code == 403
+                    assert r.json()["error"]["code"] == "invalid_admin_key"
+            assert [m["id"] for m in mgr0.list_models()] == ["synth-m1"]
+
+            # Valid operator key -> 200 on load and unload, audit log omits secrets
+            r_load = c_op.post(
+                "/v1/admin/models/load",
+                headers={"Authorization": "Bearer sk-operator-secret"},
+                json={
+                    "model_id": "synth-m2",
+                    "model_path": "synth-m2",
+                    "runtime_kind": "synthetic_gptq",
+                    "max_seq_len": 128,
+                    "max_batch_size": 2,
+                    "use_cuda_graph": False,
+                    "estimated_vram_mb": 64.0,
+                },
+            )
+            assert r_load.status_code == 200, r_load.text
+            assert sorted(m["id"] for m in mgr0.list_models()) == ["synth-m1", "synth-m2"]
+
+            r_unload = c_op.post(
+                "/v1/admin/models/unload",
+                headers={"Authorization": "Bearer sk-operator-secret"},
+                json={"model_id": "synth-m2"},
+            )
+            assert r_unload.status_code == 200, r_unload.text
+            assert [m["id"] for m in mgr0.list_models()] == ["synth-m1"]
+
+            raw_logs = app_op.state.audit_logger.dump_jsonl()
+            assert "sk-operator-secret" not in raw_logs
+            assert "sk-tenant-a" not in raw_logs
+    finally:
+        mgr0.close_all()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-__version__ = "4.2.0"
+__version__ = "5.0.0"
 version = __version__
 
 from cutile_forge.doctor import run_diagnostics  # noqa: E402

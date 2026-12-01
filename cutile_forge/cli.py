@@ -105,7 +105,11 @@ def main() -> None:
     serve_p.add_argument("--vram-budget-gb", type=float, default=16.0)
     serve_p.add_argument("--max-queue-depth", type=int, default=None)
     serve_p.add_argument("--request-timeout-s", type=float, default=60.0)
-    serve_p.add_argument("--admin-api-key", default=None)
+    serve_p.add_argument(
+        "--admin-api-key",
+        default=None,
+        help="Operator bearer token enabling /v1/admin/models/{load,unload,swap} (disabled by default)",
+    )
     serve_p.add_argument("--log-json", action="store_true")
 
     bench_p = sub.add_parser("bench", help="Run CuTileForge benchmark suite")
