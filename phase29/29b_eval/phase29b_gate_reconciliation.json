@@ -1,0 +1,207 @@
+{
+  "thresholds_sha256": "aec3285759ad622d012e65ae79cd1f6f30cebdc3a3c6ccbdd41b1fbe9c5f28b4",
+  "thresholds_git_blob": "d109753421b6a5760ef14c8f07051b3a8c433a20",
+  "addendum_sha256": "3720a7b662a0149e2841f70eb7245341c68b14332021b5b9d1354d8b03e3c51d",
+  "addendum_git_blob": "8c7369ada4f310dbec247d96cd6443cfaf0e4e6c",
+  "treatment_http_commit": "e29fcb4cf9051b238939288f4e768ffc4527e8ae",
+  "rows": [
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: shared_prefix_workload.throughput_gain_pct",
+      "comparison": "29B pc=True vs v5.0.0 pc=True (N=7 paired, SP; R2 retained)",
+      "estimator": "Mean of paired % effects (+ ratio-of-means & median-vs-median)",
+      "result": "paired_mean=+48.5262%, ratio_of_means=+48.9811%, median_vs_median=+63.8420%",
+      "uncertainty": "95% CI [+8.1729%, +88.8795%]; ref_CV=2.4967%, 2*ref_CV=4.9934%; MDE_80%=55.29%, shift_power@15%=0.0876, nct_power@15%=0.1175",
+      "comparator": "paired_mean >= 15.0% AND CI95_low > 0% AND CI95_low > 2*ref_CV%",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: shared_prefix_workload.ttft_p50_reduction_pct",
+      "comparison": "29B pc=True vs v5.0.0 pc=True (N=7 paired, SP; R2 retained)",
+      "estimator": "Mean of paired % effects (+ ratio-of-means & median-vs-median)",
+      "result": "paired_mean=+63.7501%, ratio_of_means=+60.6925%, median_vs_median=+83.8919%",
+      "uncertainty": "95% CI [+15.2033%, +112.2968%]; MDE_80%=66.52%, shift_power@25%=0.1401, nct_power@25%=0.186",
+      "comparator": "paired_mean >= 25.0% AND CI95_low > 0%",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: statistical_protocol.noise_floor_rule (vs v5.0.0 pc=True TTFT p50)",
+      "comparison": "29B pc=True vs v5.0.0 pc=True (N=7 paired, SP TTFT p50)",
+      "estimator": "Lower bound of df=6 paired 95% CI vs 2 * baseline between-run CV%",
+      "result": "CI95_low=+15.2033% vs 2*ref_CV=28.1454%",
+      "uncertainty": "ref_mean=157.3451 ms, ref_sd=22.1427 ms, ref_CV=14.0727% (2*ref_CV=28.1454%)",
+      "comparator": "CI95_low > 0% AND CI95_low > 2*ref_CV%",
+      "verdict": "FAIL"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: addendum_gates.shared_prefix_dual_baseline_requirement (throughput)",
+      "comparison": "29B pc=True vs v5.0.0 pc=False control (N=7 full paired, SP; R2 & R7 retained)",
+      "estimator": "Mean of paired % effects + ratio-of-means % + median-vs-median %",
+      "result": "paired_mean=+93.5997%, ratio_of_means=+47.9392%, median_vs_median=+46.4951%",
+      "uncertainty": "95% CI [-66.9145%, +254.1139%]; ref_CV=31.6804%, 2*ref_CV=63.3608%; MDE_80%=219.93%, shift_power@15%=0.0342, nct_power@15%=0.0388",
+      "comparator": "mean >= 15.0% AND median >= 15.0% AND CI95_low > 0% AND CI95_low > 2*ref_CV%",
+      "verdict": "FAIL"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: addendum_gates.shared_prefix_dual_baseline_requirement (ttft_p50)",
+      "comparison": "29B pc=True vs v5.0.0 pc=False control (N=7 full paired, SP; R2 & R7 retained)",
+      "estimator": "Mean of paired % effects + ratio-of-means % + median-vs-median %",
+      "result": "paired_mean=+56.7802%, ratio_of_means=+68.3468%, median_vs_median=+81.0285%",
+      "uncertainty": "95% CI [-8.8389%, +122.3992%]; ref_CV=85.0674%, 2*ref_CV=170.1348%; MDE_80%=89.91%, shift_power@25%=0.0903, nct_power@25%=0.1213",
+      "comparator": "mean >= 25.0% AND median >= 25.0% AND CI95_low > 0% AND CI95_low > 2*ref_CV%",
+      "verdict": "FAIL"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: power_and_mde_protocol.high_variance_control_disclosure",
+      "comparison": "29B pc=True vs v5.0.0 pc=False (R1..R6 sensitivity, df=5; R2 still in treatment)",
+      "estimator": "Descriptive mean of paired % effects (df=5)",
+      "result": "TP paired_mean=+29.6582% (ratio=+29.7285%); TTFT50 paired_mean=+50.2996% (ratio=+48.6951%)",
+      "uncertainty": "TP CI95 [-14.9056%, +74.2219%]; TTFT50 CI95 [-28.8485%, +129.4476%]",
+      "comparator": "Descriptive sensitivity only (cannot replace N=7 primary gate)",
+      "verdict": "DESCRIPTIVE_ONLY"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: same_codebase_warm_diagnostic",
+      "comparison": "29B pc=True vs 29B pc=False same-codebase control (N=7 paired, SP; R2 & R4 retained)",
+      "estimator": "Mean of paired % effects + ratio-of-means % + median-vs-median %",
+      "result": "TP paired_mean=+75.0495% (ratio=+52.8084%, med=+55.2311%); TTFT50 paired_mean=+56.4990% (ratio=+63.5588%, med=+82.2243%)",
+      "uncertainty": "TP CI95 [-26.5005%, +176.5995%] (ref_CV=25.54%, MDE_80%=139.14%); TTFT50 CI95 [-8.8705%, +121.8685%] (ref_CV=56.14%, MDE_80%=89.57%)",
+      "comparator": "TP >= 15% & TTFT50 >= 25% & CI95_low > 0% (diagnostic)",
+      "verdict": "FAIL"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: cold_path_overhead_limits.cold_path_throughput_loss_pct_vs_cache_disabled_max",
+      "comparison": "29B pc=True vs 29B pc=False (N=7 paired, mixed_length_trace)",
+      "estimator": "Mean of paired % throughput loss",
+      "result": "+0.2616%",
+      "uncertainty": "95% CI [-0.6322%, +1.1555%]",
+      "comparator": "<= 3.0%",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: cold_path_overhead_limits.cold_path_ttft_p50_overhead_pct_vs_cache_disabled_max",
+      "comparison": "29B pc=True vs 29B pc=False (N=7 paired, mixed_length_trace)",
+      "estimator": "Mean of paired % TTFT p50 increase",
+      "result": "+2.1731%",
+      "uncertainty": "95% CI [+0.1609%, +4.1853%]",
+      "comparator": "<= 5.0%",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: cold_path_overhead_limits.cold_path_peak_vram_increase_pct_vs_cache_disabled_max",
+      "comparison": "29B pc=True vs 29B pc=False (N=7 paired, mixed_length_trace)",
+      "estimator": "Mean of paired % peak alloc VRAM increase",
+      "result": "+0.0000% (2055.60 vs 2055.60 MB)",
+      "uncertainty": "SD = 0.0000%",
+      "comparator": "<= 5.0%",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: memory.peak_vram_allocated_increase_pct",
+      "comparison": "29B pc=True vs v5.0.0 pc=True (N=7 paired, SP & MX)",
+      "estimator": "Mean of paired % peak alloc VRAM delta",
+      "result": "SP=-41.0178% (2028.95 vs 3442.60 MB); MX=-32.6699% (2055.60 vs 3053.02 MB)",
+      "uncertainty": "SP CI95 [-42.6489%, -39.3866%]; MX SD=0.0000%",
+      "comparator": "<= 5.0%",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: memory.leaked_blocks_after_trace",
+      "comparison": "29B pc=True & pc=False across all 28 trace runs (SP + MX)",
+      "estimator": "Exact sum of owned + shared + retiring + active_requests post-run",
+      "result": "0",
+      "uncertainty": "Deterministic count across 28/28 runs",
+      "comparator": "== 0",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: addendum_gates.minimum_successful_request_rate",
+      "comparison": "29B pc=True & pc=False offered vs completed HTTP SSE requests",
+      "estimator": "Exact completed / offered ratio",
+      "result": "SP=224/224 (1.0), MX=336/336 (1.0), 0 rejected (both pc=True and pc=False)",
+      "uncertainty": "Deterministic count across 28/28 runs",
+      "comparator": "== 1.0",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: addendum_gates.fully_cached_identical_prompt_gate",
+      "comparison": "29B pc=True exact 32-tok prompt Req2 vs Req1 on live HTTP SSE server",
+      "estimator": "Exact token mismatch & mutation-byte counts",
+      "result": "token_mismatches=0, saved=32/32, shared_page_mutation_bytes=0, double_cache_advance_count=0",
+      "uncertainty": "Exact byte/counter assertion",
+      "comparator": "token_mismatches == 0 AND mutation_bytes == 0 AND double_cache_advance == 0",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: isolation.cross_tenant_prefix_hits & cross_request_mixed_trace_output_mismatches",
+      "comparison": "29B pc=True vs pc=False (test_29b_5 + concurrent HTTP SP & MX traces)",
+      "estimator": "Exact mismatch & cross-tenant hit counts",
+      "result": "cross_tenant_hits=0, SP_parity_mismatches=0, MX_parity_mismatches=0",
+      "uncertainty": "Exact count across 224 SP + 336 MX requests + test_29b_5",
+      "comparator": "== 0",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: parity.cached_vs_uncached_token_mismatches",
+      "comparison": "29B ContinuousBatchScheduler warm vs cold across 7 heldout_prompts x 3 dtypes (fp16, bf16, fp8_e4m3fn)",
+      "estimator": "Exact greedy token mismatches (partial prefix hit & identical prompt hit)",
+      "result": "total_token_mismatches=0 (across 21 pairs x 2 modes x 64 tokens)",
+      "uncertainty": "Deterministic greedy token-by-token comparison (2151d4c)",
+      "comparator": "== 0",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: disclosed_workload_deviation.expected_reusable_prefix_blocks",
+      "comparison": "29B pc=True across 7/7 SP HTTP runs (32 requests/run, 64 reusable blocks/hit)",
+      "estimator": "Exact per-run sum of hits, physical blocks_shared, and kv_copy_count",
+      "result": "hits=31/32, blocks_shared=1984 (= 31 * 64), kv_copy_count=0",
+      "uncertainty": "Deterministic across 7/7 timed SP runs",
+      "comparator": "hits == 31 AND blocks_shared == 1984 AND kv_copy_count == 0",
+      "verdict": "PASS"
+    },
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 & thresholds_addendum.json @ 3b82188 :: mixed_length_chunked_prefill_workload.active_decode_itl_p99_ms & relative_itl_p99_gates",
+      "comparison": "29B unchunked pc=True baseline (pre-29C; mixed_length_trace)",
+      "estimator": "Pooled per-token active-decode ITL p99 across N=7 runs",
+      "result": "42.8162 ms (unchunked baseline before 29C)",
+      "uncertainty": "95% CI [40.9893, 44.6430] ms; CV=4.6135%",
+      "comparator": "<= 20.0 ms AND >= 35% vs v5.0.0 AND >= 25% vs unchunked 29B (evaluated at 29C)",
+      "verdict": "OUT_OF_SCOPE_29B (29C_HOLD)"
+    },
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: mixed_length_chunked_prefill_workload.ttft_p99_regression_pct_vs_unchunked",
+      "comparison": "29B unchunked pc=True baseline (pre-29C; mixed_length_trace)",
+      "estimator": "Run-level TTFT p99 ms mean & 95% CI (unchunked reference for 29C)",
+      "result": "206.2960 ms (unchunked baseline before 29C)",
+      "uncertainty": "95% CI [203.0997, 209.4923] ms; SD=3.4560 ms",
+      "comparator": "<= +15.0% regression vs unchunked (evaluated at 29C)",
+      "verdict": "OUT_OF_SCOPE_29B (29C_HOLD)"
+    },
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: mixed_length_chunked_prefill_workload.queue_wait_max_ms",
+      "comparison": "29B unchunked pc=True baseline (pre-29C; mixed_length_trace)",
+      "estimator": "Run-level maximum single-request queue wait (ms) across 48 requests/run",
+      "result": "180.5857 ms (max observed=183.0844 ms)",
+      "uncertainty": "95% CI [178.2775, 182.8940] ms; SD=2.4958 ms",
+      "comparator": "<= 2000.0 ms (evaluated at 29C)",
+      "verdict": "OUT_OF_SCOPE_29B (29C_HOLD)"
+    },
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: parity.chunked_vs_unchunked_{token_mismatches,logits_min_cosine,logits_max_abs_diff}",
+      "comparison": "Chunk sizes {24, 50, 64, 256} vs unchunked (29C scope)",
+      "estimator": "Greedy token mismatches, FP64 logit cosine similarity, max abs diff",
+      "result": "NOT_EVALUATED (awaiting 29C authorization)",
+      "uncertainty": "n/a",
+      "comparator": "mismatches == 0 AND cos >= 0.9999 AND max_abs_diff <= 0.05",
+      "verdict": "OUT_OF_SCOPE_29B (29C_HOLD)"
+    },
+    {
+      "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: parity.exact_sparse_vs_dense_token_mismatches",
+      "comparison": "Exact block-skipping sparse attention vs dense reference (29E scope)",
+      "estimator": "Greedy token mismatches",
+      "result": "DEFERRED (29E track)",
+      "uncertainty": "n/a",
+      "comparator": "== 0",
+      "verdict": "DEFERRED (29E)"
+    }
+  ]
+}
