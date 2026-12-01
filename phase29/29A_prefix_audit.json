@@ -1,0 +1,114 @@
+{
+  "phase": "phase29A",
+  "base_commit_sha": "d14ad846ba28441a384b4064a9c41a807ab99001",
+  "repro_commit_sha": "c5f60e025361819401244adecaf1730c67198b2e",
+  "repro_test_file": "tests/test_phase29a_prefix_repros.py",
+  "repro_raw_log": "phase29/29A_repros_before_fix.txt",
+  "hardware": "NVIDIA GeForce RTX 5090 (sm_120)",
+  "invariants": [
+    {
+      "id": 1,
+      "name": "hit_equals_miss_fp16_bf16_fp8",
+      "formal_statement": "A warm prefix hit must produce token-for-token identical outputs to a cold run on held-out prompts across FP16, BF16, and FP8 storage while actually reusing stored physical prefix KV blocks (no recompute from pos=0 and no FP8->FP16->FP8 scale drift).",
+      "repro_test": "tests/test_phase29a_prefix_repros.py::test_29a_1_hit_equals_miss_and_real_block_sharing_fp16_bf16_fp8",
+      "v5_0_0_status": "FAIL",
+      "passing_sub_evidence": "NativeFP16DecoderRuntime standalone RadixPrefixCache warm-vs-cold greedy tokens (16/16) matched across fp16, bf16, and fp8_e4m3fn on Qwen/Qwen2.5-0.5B.",
+      "failing_defect": "ContinuousBatchScheduler(block_pool=pool, prefix_cache=brc) records prefix_cache_hits=1 and brc.block_hits=4, yet prefix_cache_saved_tokens=0 and DynamicBlockPool k_pools remain all zeros because scheduler.py:484-578 never binds shared_blks/pos_offset to runtime KV or writes KV into DynamicBlockPool."
+    },
+    {
+      "id": 2,
+      "name": "forced_hash_collision",
+      "formal_statement": "Two distinct token sequences with identical hash values must never share blocks; lookup and block metadata must store and verify canonical token_ids and pos_offset per cached block.",
+      "repro_test": "tests/test_phase29a_prefix_repros.py::test_29a_2_forced_hash_collision_and_canonical_metadata_verification",
+      "v5_0_0_status": "FAIL",
+      "passing_sub_evidence": "Python dict equality prevented dict-slot sharing between distinct _CollidingToken sequences in BlockRadixPrefixCache._block_map.",
+      "failing_defect": "_BlockMeta in DynamicBlockPool lacks canonical token_ids and pos_offset fields (hasattr(_BlockMeta, 'token_ids') == False), and BlockRadixPrefixCache keys by O(B^2) full-prefix tuples rather than validating per-block (token_ids, pos_offset) on physical metadata."
+    },
+    {
+      "id": 3,
+      "name": "position_offset_correctness",
+      "formal_statement": "A prefix cached at position offset P0 (RoPE positions P0..P0+L-1) must never be reused for a query starting at a different position offset P1 != P0.",
+      "repro_test": "tests/test_phase29a_prefix_repros.py::test_29a_3_position_offset_correctness",
+      "v5_0_0_status": "FAIL",
+      "failing_defect": "RadixPrefixCache.match_prefix/insert raises TypeError on pos_offset; RadixPrefixCache and PrefixNamespace have zero position-offset tracking, allowing non-zero-offset queries to falsely match RoPE position-0 KV."
+    },
+    {
+      "id": 4,
+      "name": "reference_counting",
+      "formal_statement": "A block or prefix entry shared by N live sequences must remain pinned/SHARED while ref_count > 0 and become reclaimable only after the N-th live reference is released.",
+      "repro_test": "tests/test_phase29a_prefix_repros.py::test_29a_4_reference_counting_live_sequences",
+      "v5_0_0_status": "FAIL (partial pass in DynamicBlockPool, missing in RadixPrefixCache/runtime)",
+      "passing_sub_evidence": "DynamicBlockPool standalone maintained N=3 ref_count lifecycle (3 -> 2 -> 1 -> 0, BlockState.SHARED -> RECLAIMABLE) cleanly.",
+      "failing_defect": "RadixPrefixCache (the active runtime prefix cache on NativeFP16DecoderRuntime, NativeModelRuntime, InferenceEngine) has no live-sequence pinning or reference counting API and evicts active sequences' entries under max_entries LRU."
+    },
+    {
+      "id": 5,
+      "name": "copy_on_write",
+      "formal_statement": "Writing new/mutated KV entries into a logical block backed by a shared physical block (ref_count > 1 or BlockState.SHARED) must copy-on-write to a fresh private OWNED block without mutating any co-owning sequence's KV.",
+      "repro_test": "tests/test_phase29a_prefix_repros.py::test_29a_5_copy_on_write_shared_block",
+      "v5_0_0_status": "FAIL",
+      "failing_defect": "DynamicBlockPool.write_kv (native_kv_cache.py:1017-1050) writes directly into shared block slots in-place without COW, silently overwriting co-owner seq_b's Key and Value tensors."
+    },
+    {
+      "id": 6,
+      "name": "eviction_under_pressure",
+      "formal_statement": "Live-referenced blocks (ref_count > 0) must never be evicted under capacity pressure; unreferenced RECLAIMABLE blocks must be evicted strictly according to true LRU order (including MRU promotion on cache hits).",
+      "repro_test": "tests/test_phase29a_prefix_repros.py::test_29a_6_eviction_under_pressure_preserves_live_and_lru",
+      "v5_0_0_status": "FAIL",
+      "passing_sub_evidence": "DynamicBlockPool.alloc_blocks does not evict BlockState.SHARED blocks (only pops _reclaimable_lru).",
+      "failing_defect": "BlockRadixPrefixCache.match_blocks(..., req_id=None) moves the key in self._block_map but fails to promote bid in pool._reclaimable_lru, causing DynamicBlockPool.alloc_blocks to evict the just-touched MRU block U1 instead of LRU block U2."
+    },
+    {
+      "id": 7,
+      "name": "tenant_and_namespace_isolation_concurrent",
+      "formal_statement": "Requests from tenant A or namespace X must never hit blocks/entries owned by tenant B or namespace Y, including across concurrent multi-threaded operations.",
+      "repro_test": "tests/test_phase29a_prefix_repros.py::test_29a_7_tenant_and_namespace_isolation_concurrent",
+      "v5_0_0_status": "FAIL (cross-tenant passed; cross-revision leaked & concurrency locks missing)",
+      "passing_sub_evidence": "Tenant A vs Tenant B string isolation in BlockRadixPrefixCache blocked cross-tenant reuse (0 hits for tenant_b on tenant_a prefix).",
+      "failing_defect": "ContinuousBatchScheduler omits **self.prefix_namespace_kwargs on block_pool calls (scheduler.py:489, 620), causing rev_b requests to register 2 false block_hits on rev_a blocks; neither RadixPrefixCache nor BlockRadixPrefixCache has an internal RLock."
+    },
+    {
+      "id": 8,
+      "name": "block_boundary_alignment",
+      "formal_statement": "Prefixes must follow one deterministic full-block rule across all paths: mid-block prefixes cache only full completed blocks (len // block_size * block_size), while exact-boundary prompts of L = k * block_size cache all k full blocks so later extensions match L tokens (and exact identical-length hits clamp match_len <= len - 1 to leave >= 1 tail token).",
+      "repro_test": "tests/test_phase29a_prefix_repros.py::test_29a_8_block_boundary_alignment_exact_full_blocks",
+      "v5_0_0_status": "FAIL",
+      "failing_defect": "NativeFP16DecoderRuntime.prefill (native_fp16_engine.py:788), NativeModelRuntime.prefill (native_engine.py:1132), and BlockRadixPrefixCache.register_completed_blocks (radix_cache.py:359) all clamp INSERT to (len - 1) // block_size blocks, discarding the final full block of a 32-token prompt so an extension only matches 16 tokens instead of 32; meanwhile InferenceEngine.prefill inserts unaligned lengths verbatim."
+    }
+  ],
+  "audited_files": {
+    "cutile_forge/engine/radix_cache.py": [
+      "RadixPrefixCache clones full dense K/V tensors (zero physical block sharing), lacks pos_offset, lacks refcounting/pinning, lacks RLock synchronization, and _clear_tree_key leaves orphaned _RadixNode chains in self._roots.",
+      "BlockRadixPrefixCache keys _block_map by (ns, blk_idx, tuple(prompt_ids[:end])) yielding O(B^2) index overhead across blocks 0..B-1, clamps insert at (len-1)//block_size instead of len//block_size, does not promote pool._reclaimable_lru on req_id=None hit, and lacks RLock."
+    ],
+    "cutile_forge/engine/kv_cache.py": [
+      "PagedKVCache is a single-sequence CPU/GPU swap cache with per-token FP8 scale preservation across offload/restore, no multi-sequence block sharing, refcounting, COW, or pos_offset."
+    ],
+    "cutile_forge/runtime/native_kv_cache.py": [
+      "DynamicBlockPool passes standalone block conservation and N-owner refcount checks, but write_kv performs in-place writes onto SHARED/prefix-registered blocks without Copy-on-Write, _BlockMeta lacks canonical token_ids and pos_offset fields, and no cow_events/blocks_shared/evictions_by_reason counters exist.",
+      "NativePagedKVCache uses contiguous batch slots and is separate from DynamicBlockPool."
+    ],
+    "cutile_forge/runtime/native_engine.py": [
+      "NativeModelRuntime.prefill only uses single-sequence RadixPrefixCache cloning, clamps insert alignment to (seq_len - 1)//block_size, omits pos_offset, and converts FP8 through float16 get_kv/append_and_get."
+    ],
+    "cutile_forge/runtime/native_fp16_engine.py": [
+      "NativeFP16DecoderRuntime.prefill mirrors NativeModelRuntime (RadixPrefixCache cloning only, (seq_len - 1)//block_size insert loss, no pos_offset, FP8->FP16->FP8 roundtrip in append_and_get)."
+    ],
+    "cutile_forge/engine/inference.py": [
+      "InferenceEngine.prefill inserts unaligned arbitrary token lengths directly into RadixPrefixCache without block-boundary alignment and returns early logits without refcounting."
+    ],
+    "cutile_forge/server/scheduler.py": [
+      "ContinuousBatchScheduler block_pool branch (lines 463-520, 613-622) calls BlockRadixPrefixCache.match_blocks and increments prefix_cache_hits but leaves DynamicBlockPool KV all zeros, omits prefix_namespace_kwargs, and runs full prompt prefill from pos 0.",
+      "radix_cache branch (lines 332-346) re-quantizes FP8 cached tensors in PyTorch; _worker_loop line 531 assumes external telemetry dict pre-initializes batches_executed/batch_size_sum/batch_size_max/queue_wait_ms_*."
+    ]
+  },
+  "phase25e_reconciliation": {
+    "artifact": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/memory_and_prefix.json",
+    "what_phase25_actually_measured": "Single-sequence RadixPrefixCache dense tensor cloning on Qwen2.5-0.5B (1024 shared prefix tokens, 0.443x warm/cold TTFT) and Mistral-7B-GPTQ (528 tokens, 0.119x warm/cold TTFT), plus CPU/unit BlockRadixPrefixCache tests against _DummySchedRuntime.",
+    "discrepancies_found": [
+      "RadixPrefixCache hit_rate was recorded as 0.0 in memory_and_prefix.json for Qwen2.5-0.5B because radix_cache metrics were reset/mismatched.",
+      "ContinuousBatchScheduler(block_pool=pool, prefix_cache=brc) was never validated end-to-end on real GPU inference: on v5.0.0 it performs 0 physical block reads/writes and 0 prefix compute skipping.",
+      "Multiple core prefix-cache invariants (COW, pos_offset, LRU sync on probe hits, exact-boundary last-block registration, O(1)/block index storage, and namespace propagation in scheduler block_pool mode) had no repro or test coverage in Phase 25."
+    ]
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "phase": "phase29",
+  "target_version": "5.1.0",
+  "base_release": {
+    "tag": "v5.0.0",
+    "tag_decision": "PROMOTED (wheel-first single-GPU release)",
+    "base_commit_sha": "d14ad846ba28441a384b4064a9c41a807ab99001",
+    "release_code_commit_sha": "56bc97840365e66fdd2db4b08f46ca93ce0ec4dc",
+    "cutile_forge_tree_sha": "9e25fb46e15bb2325446f6f950ee28e783f8aa5d",
+    "branch": "phase29-v5.1.0",
+    "hardware": "NVIDIA GeForce RTX 5090 (sm_120, single-GPU)",
+    "strict_8_model_regression_baseline": "3 PASS / 5 FAIL (unchanged strict gates)",
+    "inherited_non_gating_open_items": [
+      {
+        "id": "container_runtime_validation",
+        "status": "UNVALIDATED (BLOCKED: /var/run/docker.sock permission denied)",
+        "notes": "Non-gating track; do not describe container support as validated until verified on an authorized NVIDIA GPU host."
+      },
+      {
+        "id": "phase27_distributed_multi_gpu",
+        "status": "DEFERRED / BLOCKED (hardware: 1 physical RTX 5090 GPU)",
+        "notes": "Describe distributed runtime only as a prototype until >= 2 physical GPUs validate transfers and synchronization."
+      }
+    ]
+  },
+  "entry_criteria": {
+    "1_v5_0_0_decision_and_base_commit": {
+      "status": "RECORDED",
+      "decision": "PROMOTED (wheel-first single-GPU v5.0.0)",
+      "base_commit_sha": "d14ad846ba28441a384b4064a9c41a807ab99001",
+      "artifact": "benchmarks/validation_artifacts/v5.0.0/provenance_manifest.json"
+    },
+    "2_phase25_open_items": [
+      {
+        "item": "phase22_root_cause_status",
+        "status": "OPEN / UNRESOLVED (historical v3.9.0 artifact)",
+        "evidence": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/mixtral_p2_replay_final.md",
+        "details": "v3.9.0 (6fca871) Mixtral-8x7B P2 step-185 divergence (28723 vs 28725) did not reproduce on v4.0.0 (ed53d3b) or v4.1.0 (e43cda7) (256/256 own rollout match; all 4 canonical 198-token replay paths select 28725 at step 185). Root cause of historical v3.9.0 shift was not established; Mixtral-8x7B strict 8-model regression remains FAIL (3/5) under unchanged gates."
+      },
+      {
+        "item": "mixtral_bisect",
+        "status": "OPEN",
+        "evidence": "benchmarks/validation_artifacts/v4.1.0/phase25a/mixtral_p2_replay.md",
+        "details": "Endpoint 4-way comparison between v3.9.0 (6fca871) and v4.0.0 (ed53d3b) was recorded in Phase 25A, without a commit-by-commit git bisect across intermediate history."
+      },
+      {
+        "item": "held_out_5x256_gate_per_precision_format",
+        "status": "OPEN",
+        "evidence": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/memory_and_prefix.json",
+        "details": "Phase 25 tested 1x32 greedy tokens (32/32) across FP16, BF16, and FP8 on Qwen2.5-0.5B and Mistral-7B-GPTQ plus synthetic seeds 1001..1016, rather than a held-out 5x256 prompt suite per KV precision format."
+      },
+      {
+        "item": "fp8_attention_margin_distribution",
+        "status": "OPEN",
+        "evidence": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/oracle_and_precision.md",
+        "details": "Phase 25 reported worst-case synthetic diff/cosine (max_abs_diff=0.030125, min_cos=0.999629), not the empirical top-1 vs top-2 logit margin distribution relative to FP8 quantization perturbation on real checkpoints."
+      }
+    ],
+    "3_phase25e_prefix_cache_reconciliation": {
+      "status": "UNVERIFIED -> AUDITED IN 29A",
+      "evidence": "benchmarks/validation_artifacts/v4.1.0/phase25_qual/memory_and_prefix.json",
+      "summary": "Phase 25E measured warm TTFT speedups on RadixPrefixCache (dense cloned KV tensors, blocks_shared=0, and hit_rate printed as 0.0 in memory_and_prefix.json), while ContinuousBatchScheduler's DynamicBlockPool + BlockRadixPrefixCache path was never wired into NativeModelRuntime/NativeFP16DecoderRuntime block_tables and silently recomputed full prompts from position 0."
+    },
+    "4_external_baseline_environment_pinned": {
+      "status": "PINNED",
+      "vllm_env": {
+        "python": "3.12.3",
+        "vllm": "0.34.0",
+        "torch": "2.14.0+cu130",
+        "transformers": "5.22.2",
+        "flashinfer-python": "0.7.3",
+        "pip_freeze": "phase29/env/vllm_env_pip_freeze.txt"
+      },
+      "sglang_env": {
+        "python": "3.12.3",
+        "sglang": "0.5.23",
+        "torch": "2.14.1+cu130",
+        "transformers": "5.19.0",
+        "flashinfer-python": "0.7.2",
+        "pip_freeze": "phase29/env/sglang_env_pip_freeze.txt"
+      },
+      "cutile_env": {
+        "python": "3.12.3",
+        "torch": "2.15.0+cu132",
+        "cuda_tile": "1.8.1",
+        "transformers": "5.23.0",
+        "pip_freeze": "phase29/env/cutile_env_pip_freeze.txt"
+      },
+      "env_probe_log": "phase29/env/external_baseline_env.json"
+    }
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "schema_version": "phase29_thresholds_v1",
+  "base_commit_sha": "d14ad846ba28441a384b4064a9c41a807ab99001",
+  "repro_commit_sha": "c5f60e025361819401244adecaf1730c67198b2e",
+  "hardware": "NVIDIA GeForce RTX 5090 (sm_120)",
+  "immutable_notice": "Pre-registered prior to any Phase 29 implementation or measurement. If a gate misses, report FAIL without relaxing or replacing metrics.",
+  "shared_prefix_workload": {
+    "workload_file": "phase29/workloads/shared_prefix_workload.json",
+    "n_runs": 7,
+    "warmup_runs": 1,
+    "ttft_p50_reduction_pct": {
+      "comparator": ">=",
+      "threshold": 25.0,
+      "ci_level": 0.95,
+      "ci_excludes_zero": true,
+      "description": "TTFT p50 reduction (%) vs uncached baseline across 7 paired runs with 95% CI lower bound > 0"
+    },
+    "throughput_gain_pct": {
+      "comparator": ">=",
+      "threshold": 15.0,
+      "ci_level": 0.95,
+      "ci_excludes_zero": true,
+      "description": "Aggregate tok/s gain (%) vs uncached baseline across 7 paired runs with 95% CI lower bound > 0"
+    }
+  },
+  "mixed_length_chunked_prefill_workload": {
+    "workload_file": "phase29/workloads/mixed_length_trace.json",
+    "n_runs": 7,
+    "warmup_runs": 1,
+    "active_decode_itl_p99_ms": {
+      "comparator": "<=",
+      "threshold": 20.0,
+      "description": "Active-decode ITL p99 (ms) while long prefills (1536..2048 tokens) are concurrently in flight"
+    },
+    "ttft_p99_regression_pct_vs_unchunked": {
+      "comparator": "<=",
+      "threshold": 15.0,
+      "description": "Maximum allowed TTFT p99 regression (%) relative to unchunked ContinuousBatchScheduler baseline on identical trace"
+    },
+    "queue_wait_max_ms": {
+      "comparator": "<=",
+      "threshold": 2000.0,
+      "description": "Fairness bound: maximum single-request queue wait across all 48 requests in mixed_length_trace.json"
+    }
+  },
+  "parity": {
+    "heldout_prompts_file": "phase29/workloads/heldout_prompts.json",
+    "cached_vs_uncached_token_mismatches": {
+      "comparator": "==",
+      "threshold": 0,
+      "kv_dtypes": [
+        "fp16",
+        "bf16",
+        "fp8_e4m3fn"
+      ],
+      "description": "Zero token mismatches between prefix hit and cold miss on all held-out prompts across FP16, BF16, and FP8 storage"
+    },
+    "chunked_vs_unchunked_token_mismatches": {
+      "comparator": "==",
+      "threshold": 0,
+      "chunk_sizes": [
+        24,
+        50,
+        64,
+        256
+      ],
+      "description": "Zero token mismatches across block-splitting (24, 50) and block-aligned (64, 256) chunked prefills vs unchunked"
+    },
+    "chunked_vs_unchunked_logits_min_cosine": {
+      "comparator": ">=",
+      "threshold": 0.9999,
+      "description": "Minimum FP64-accumulated cosine similarity between chunked and unchunked prefill logits"
+    },
+    "chunked_vs_unchunked_logits_max_abs_diff": {
+      "comparator": "<=",
+      "threshold": 0.05,
+      "description": "Maximum absolute logit difference between chunked and unchunked prefill"
+    },
+    "exact_sparse_vs_dense_token_mismatches": {
+      "comparator": "==",
+      "threshold": 0,
+      "description": "Zero token mismatches between exact block-skipping sparse attention and dense reference"
+    }
+  },
+  "isolation": {
+    "cross_tenant_prefix_hits": {
+      "comparator": "==",
+      "threshold": 0,
+      "description": "Zero cross-tenant prefix hits under sequential or concurrent multi-tenant workloads"
+    },
+    "cross_request_mixed_trace_output_mismatches": {
+      "comparator": "==",
+      "threshold": 0,
+      "description": "Every request output under concurrent mixed_length_trace.json must equal its standalone output token-for-token"
+    }
+  },
+  "memory": {
+    "leaked_blocks_after_trace": {
+      "comparator": "==",
+      "threshold": 0,
+      "description": "Zero leaked/pinned live blocks after workload trace completion"
+    },
+    "peak_vram_allocated_increase_pct": {
+      "comparator": "<=",
+      "threshold": 5.0,
+      "description": "Peak GPU VRAM allocated increase (%) vs v5.0.0 base on identical workload must not exceed 5.0%"
+    }
+  }
+}
