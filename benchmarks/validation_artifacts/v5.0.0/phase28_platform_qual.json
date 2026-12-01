@@ -1,0 +1,113 @@
+{
+  "commit": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+  "cutile_forge_tree": "4299a64bedcabb1f157fcfc59d7801687397965d",
+  "single_gpu_scope": true,
+  "phase27_distributed_status": "BLOCKED: hardware",
+  "openai_client_conformance": {
+    "reconnect_requests": 24,
+    "reconnect_success_rate": 1.0,
+    "finish_reason_length_exact": true,
+    "sse_include_usage_supported": true,
+    "unknown_model_http_status": 404,
+    "invalid_param_http_status": 400
+  },
+  "prefix_reuse_and_isolation": {
+    "multiturn_prefix_hits": 2,
+    "multiturn_warm_vs_cold_parity": 1.0,
+    "cross_tenant_hits": 0,
+    "cross_model_kv_hits": 0,
+    "prompt_or_secret_leaks_in_logs": 0
+  },
+  "multi_model_single_gpu": {
+    "concurrent_resident_models": 2,
+    "resident_allocated_vram_mb": 7938.21,
+    "peak_vram_mb": 8260.72,
+    "interleaved_concurrency": 8,
+    "interleaved_greedy_parity_ratio": 1.0,
+    "cross_model_kv_hits": 0,
+    "drain_inflight_dropped": 0,
+    "unload_reclaimed_vram_mb": 1403.7,
+    "rollback_preserves_active_model": true
+  },
+  "sustained_soak": {
+    "duration_seconds": 92.08,
+    "total_requests": 3852,
+    "errors": 0,
+    "error_rate": 0.0,
+    "warmup_vram_mb": 7976.22,
+    "max_vram_post_warmup_mb": 7976.22,
+    "vram_drift_post_warmup_mb": 0.0,
+    "post_drain_inflight": 0,
+    "post_drain_active_slots": 0,
+    "post_drain_kv_blocks_used": 0,
+    "final_latency_percentiles": {
+      "queue_wait_ms": {
+        "count": 0.0,
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0
+      },
+      "ttft_ms": {
+        "count": 3892.0,
+        "p50": 23.488,
+        "p95": 82.943,
+        "p99": 84.198
+      },
+      "itl_ms": {
+        "count": 4096.0,
+        "p50": 4.328,
+        "p95": 4.364,
+        "p99": 4.404
+      },
+      "e2e_ms": {
+        "count": 3892.0,
+        "p50": 71.424,
+        "p95": 96.606,
+        "p99": 97.843
+      }
+    }
+  },
+  "repeated_boots": {
+    "boots_passed": 3,
+    "boots": [
+      {
+        "boot_idx": 0,
+        "ready_and_served": true,
+        "elapsed_s": 10.68,
+        "reply_len": 23
+      },
+      {
+        "boot_idx": 1,
+        "ready_and_served": true,
+        "elapsed_s": 10.76,
+        "reply_len": 23
+      },
+      {
+        "boot_idx": 2,
+        "ready_and_served": true,
+        "elapsed_s": 11.24,
+        "reply_len": 23
+      }
+    ]
+  },
+  "gpu_autotune": {
+    "trials_run": 3,
+    "rejected_count": 1,
+    "verified": true,
+    "selected_tile": [
+      16,
+      32,
+      64
+    ],
+    "latency_ms": 0.0232,
+    "rolled_back_cleanly": true
+  },
+  "overload_timeout_and_slots": {
+    "overload_status": 429,
+    "kv_exhaustion_status": 503,
+    "timeout_status": 504,
+    "unhandled_500_errors": 0,
+    "post_cancel_active_slots": 0,
+    "post_cancel_leaked_blocks": 0
+  }
+}

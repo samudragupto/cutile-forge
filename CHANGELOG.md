@@ -1,5 +1,24 @@
 # Changelog
 
+## [5.0.0-candidate] (2026-12-01) — Phase 28: OpenAI-Compatible Serving, Multi-Model Single-GPU Lifecycle, SDK/CLI & Observability (Hold for Approval)
+
+**Authors:** Arrhat Nag (`@samudragupto`) and Rupesh Nasre
+
+Verified sequentially on branch `phase28-v5.0.0` descending from `v4.2.0` (`d52bffb`) at locked `CANDIDATE_P28_SHA` `741cf5a` (`cutile_forge/` tree `4299a64`, package version held at `4.2.0` pending `STOP 28` sign-off; [Phase 28 report](benchmarks/validation_artifacts/v5.0.0/PHASE28_PLATFORM_REPORT.md)). Single-GPU RTX 5090 scope only; Phase 27 distributed GPU runtime remains **`BLOCKED: hardware`** and local Docker daemon execution remains **`BLOCKED`** (`/var/run/docker.sock` permission denied).
+
+- **OpenAI API Compliance, Routing & Readiness (`cutile_forge/server/app.py`):**
+  - Added `/ready` (`200`/`503`), `/v1/models/{id}`, `/metrics/prometheus`, and admin lifecycle routes (`/v1/admin/models/{load,unload,swap}`), plus OpenAI request fields (`max_completion_tokens`, `stop`, `stream_options={"include_usage": True}`, `seed`, `user`, `n`, `presence_penalty`, `frequency_penalty`) and accurate `"stop"` vs `"length"` `finish_reason`.
+  - Enforced strict model routing (`404` on unknown model; normalized `_` <-> `-` aliases on registered models), OpenAI-formatted error envelopes (`400`/`401`/`404`/`429`/`503`/`504`), request timeout cancellation (`request_timeout_s`, `504` with zero leaked KV slots/blocks), and `24/24` official `openai.OpenAI` reconnect pass rate over `Connection: close`.
+- **Single-GPU Multi-Model Lifecycle, Dynamic Batching & Bounded Autotuning (`cutile_forge/server/{model_manager,scheduler}.py`, `cutile_forge/runtime/native_fp16_engine.py`, `cutile_forge/autotune/`):**
+  - Implemented `VerifiedModelRegistry` (offline snapshot/revision-pin check, `ArchitectureConfigContract`, explicit `kv_dtype` enforcement, `trust_remote_code=False` default) and `ModelLifecycleManager` sharing one `gpu_lock` across per-model isolated `ContinuousBatchScheduler` and `RadixPrefixCache` instances with VRAM budget enforcement, `drain_and_unload` (`0` dropped inflight, `1,403.7 MB` reclaimed), and atomic `swap_model` rollback.
+  - Added `prefill_into_slots`, `decode_slots_step`, and `decode_slots_steps` continuous batching & partial-prefix cache reuse to `NativeFP16DecoderRuntime`, queue depth/token overload limits (`QueueOverloadError` -> `429`), and `_admitting_count` tracking so `active_count` and `drain()` wait cleanly through in-flight prefills.
+  - Extended `TuningDatabase` / `CostGuidedAutotuner` with `model_id`/`quant_format`/`kv_dtype` keying, bounded correctness-gated `tune_bounded(...)` (rejecting failing/NaN candidates, falling back to deterministic default), and `rollback(...)`.
+- **Platform SDK, CLI, Observability & Deployment (`cutile_forge/{sdk/platform,server/observability,cli}.py`, `Dockerfile`, `docker-compose.yml`, `docs/SINGLE_GPU_DEPLOYMENT.md`):**
+  - Added lazy-isolated platform SDK (`load_model`, `inspect_model`, `autotune_kernel`, `LoadedModelSession`), CLI subcommands (`models`, `load`, `autotune`, multi-model `--extra-model` `serve`), `LatencyTracker`, Prometheus exposition, and privacy-safe `StructuredAuditLogger` (`0` prompt/secret leaks).
+- **Stage 28 Qualification & Matched Non-Regression (`741cf5a`):**
+  - **Multi-Model & 92s Soak (`phase28_platform_qual.json`):** Simultaneous `mistral-7b-4bit` + `qwen2.5-0.5b` (`7,938.21 MB` allocated / `8,260.72 MB` peak `<= 16,384 MB`), `8/8` (`1.0`) interleaved greedy parity, `0` cross-model/cross-tenant/spoof KV hits, **`92.05s`** mixed soak (`3,852` reqs, `0` errors, `0.0 MB` drift, `0` post-drain leaks), `3/3` clean server boots, GPU bounded autotune (`0.0232 ms` + rejection + rollback), clean wheel `cutile_forge-4.2.0-py3-none-any.whl` smoke (`PASS`), and `6/6` repro tests (`PASS`).
+  - **Matched Non-Regression:** **`15/15` frozen `v4.0.0` gates `PASS`** (`http_nonstream C=64` = **`2,986.09 tok/s` / `90.5%`** in-proc, `13/13` non-serving spotcheck), **`18/18` Phase 26 checkpoints `PASS`**, unchanged **`3 PASS / 5 FAIL`** `regress --tier full`, **`357 passed` GPU pytest**, **`247 passed, 19 skipped` CPU pytest**, and `black`/`ruff`/`mypy` (`101` files) clean.
+
 ## [4.2.0] (2026-12-01) — Phase 26: Audited Native Execution Across 18 Real Checkpoints in 6 Architecture Families
 
 **Authors:** Arrhat Nag (`@samudragupto`) and Rupesh Nasre

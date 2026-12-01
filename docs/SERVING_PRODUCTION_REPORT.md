@@ -19,4 +19,12 @@
 - **User Output Isolation Verified:** `True`
 - **TTFT p50/p95/p99:** `22.56 / 145.07 / 145.96 ms`
 - **ITL p50/p95/p99:** `6.62 / 22.13 / 22.4 ms`
-- **Post-Warmup Host RSS Slope:** `-0.0 MB/min`
+## Post-Warmup Host RSS & Soak Stability (`v3.1.0` & `v5.0.0-candidate`)
+
+- **Phase 14F Single-Model Soak (`v3.1.0`):** `900.1 s`, `10,092 / 0` reqs, `505` malformed rejected, `-0.0 MB/min` RSS slope.
+- **Phase 28 Multi-Model Single-GPU Soak (`v5.0.0-candidate` @ `741cf5a`, [`phase28_platform_qual.json`](../benchmarks/validation_artifacts/v5.0.0/phase28_platform_qual.json)):**
+  - **Concurrent Resident Models:** `mistral-7b-4bit` + `qwen2.5-0.5b` (`7,938.21 MB` allocated, `8,260.72 MB` peak `<= 16,384 MB`), `8/8` (`100%`) concurrent interleaved greedy parity.
+  - **Sustained Mixed Soak (`92.05 s`):** `3,852` requests, `0` errors (`0.0%`), **`0.0 MB`** post-warmup VRAM drift (`7,976.22 MB` stable), **`0`** post-drain inflight/active slots/used KV blocks.
+  - **Latency Percentiles (`LatencyTracker` / `/metrics/prometheus`):** TTFT p50/p95/p99 `23.49 / 82.94 / 84.20 ms`, ITL p50/p95/p99 `4.33 / 4.36 / 4.40 ms`, E2E p50/p95/p99 `71.42 / 96.61 / 97.84 ms`.
+  - **Frozen `C=64` Loopback Serving (`bench_phase16_serving.py --repro-runs 3` on `741cf5a`, `phase28_serving_c64`):** `http_nonstream C=64` 3-boot median **`2,986.09 tok/s`** (**`90.5%`** of `3,299.39 tok/s` in-proc, CV `0.11%`); supplementary `http_stream C=64` = `2,907.76 tok/s` (`88.13%`).
+- **Post-Warmup Host RSS Slope (Historical `v3.1.0`):** `-0.0 MB/min`

@@ -1,0 +1,261 @@
+{
+  "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+  "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d",
+  "all_passed": true,
+  "prefixes": [
+    {
+      "prompt_name": "page_boundary_prefix_19",
+      "prompt_len": 19,
+      "steps": 32
+    },
+    {
+      "prompt_name": "multi_page_prefix_48",
+      "prompt_len": 48,
+      "steps": 32
+    },
+    {
+      "prompt_name": "bench_prefix_64",
+      "prompt_len": 64,
+      "steps": 32
+    }
+  ],
+  "models": [
+    {
+      "id": "gemma_2b_it",
+      "checkpoint": "unsloth/gemma-2b-it",
+      "runtime_class": "NativeFP16DecoderRuntime",
+      "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
+      "claimed": true,
+      "graph_captured": true,
+      "graph_replayed": true,
+      "captured_graph_buckets": [
+        256
+      ],
+      "graph_fallback_count": 0,
+      "replay_forbidden_aten": 0,
+      "total_token_matches": 96,
+      "total_token_steps": 96,
+      "token_parity": "96/96",
+      "global_min_logits_cosine_fp64": 0.9999999999999998,
+      "global_max_logits_abs_diff": 0.0,
+      "prompts": [
+        {
+          "prompt_name": "page_boundary_prefix_19",
+          "prompt_len": 19,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999998,
+          "max_logits_abs_diff": 0.0
+        },
+        {
+          "prompt_name": "multi_page_prefix_48",
+          "prompt_len": 48,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999998,
+          "max_logits_abs_diff": 0.0
+        },
+        {
+          "prompt_name": "bench_prefix_64",
+          "prompt_len": 64,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999998,
+          "max_logits_abs_diff": 0.0
+        }
+      ]
+    },
+    {
+      "id": "llama_3_2_1b",
+      "checkpoint": "unsloth/Llama-3.2-1B-Instruct",
+      "runtime_class": "NativeFP16DecoderRuntime",
+      "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
+      "claimed": true,
+      "graph_captured": true,
+      "graph_replayed": true,
+      "captured_graph_buckets": [
+        256
+      ],
+      "graph_fallback_count": 0,
+      "replay_forbidden_aten": 0,
+      "total_token_matches": 96,
+      "total_token_steps": 96,
+      "token_parity": "96/96",
+      "global_min_logits_cosine_fp64": 0.9999999999999998,
+      "global_max_logits_abs_diff": 0.0,
+      "prompts": [
+        {
+          "prompt_name": "page_boundary_prefix_19",
+          "prompt_len": 19,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999998,
+          "max_logits_abs_diff": 0.0
+        },
+        {
+          "prompt_name": "multi_page_prefix_48",
+          "prompt_len": 48,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999999,
+          "max_logits_abs_diff": 0.0
+        },
+        {
+          "prompt_name": "bench_prefix_64",
+          "prompt_len": 64,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999998,
+          "max_logits_abs_diff": 0.0
+        }
+      ]
+    },
+    {
+      "id": "mistral_7b_gptq",
+      "checkpoint": "/home/arrhat/models/mistral_7b_4bit",
+      "runtime_class": "NativeModelRuntime",
+      "comparison": "bucketed CUDA Graph replay (use_graph=True) vs workspace eager & layer-native eager",
+      "claimed": true,
+      "graph_captured": true,
+      "graph_replayed": true,
+      "captured_graph_buckets": [
+        256
+      ],
+      "graph_fallback_count": 0,
+      "replay_forbidden_aten": 0,
+      "total_token_matches": 96,
+      "total_token_steps": 96,
+      "token_parity": "96/96",
+      "layer_eager_token_parity": "96/96",
+      "global_min_logits_cosine_fp64": 0.9999999999999996,
+      "global_max_logits_abs_diff": 0.0,
+      "global_min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999996,
+      "global_max_logits_abs_diff_vs_layer_eager": 0.0,
+      "prompts": [
+        {
+          "prompt_name": "page_boundary_prefix_19",
+          "prompt_len": 19,
+          "steps": 32,
+          "exact_token_matches_vs_ws_eager": "32/32",
+          "exact_token_matches_vs_layer_eager": "32/32",
+          "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999996,
+          "max_logits_abs_diff_vs_ws_eager": 0.0,
+          "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999996,
+          "max_logits_abs_diff_vs_layer_eager": 0.0
+        },
+        {
+          "prompt_name": "multi_page_prefix_48",
+          "prompt_len": 48,
+          "steps": 32,
+          "exact_token_matches_vs_ws_eager": "32/32",
+          "exact_token_matches_vs_layer_eager": "32/32",
+          "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999997,
+          "max_logits_abs_diff_vs_ws_eager": 0.0,
+          "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999997,
+          "max_logits_abs_diff_vs_layer_eager": 0.0
+        },
+        {
+          "prompt_name": "bench_prefix_64",
+          "prompt_len": 64,
+          "steps": 32,
+          "exact_token_matches_vs_ws_eager": "32/32",
+          "exact_token_matches_vs_layer_eager": "32/32",
+          "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999997,
+          "max_logits_abs_diff_vs_ws_eager": 0.0,
+          "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999997,
+          "max_logits_abs_diff_vs_layer_eager": 0.0
+        }
+      ]
+    },
+    {
+      "id": "phi3_mini_4k",
+      "checkpoint": "microsoft/Phi-3-mini-4k-instruct",
+      "runtime_class": "NativeFP16DecoderRuntime",
+      "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
+      "claimed": true,
+      "graph_captured": true,
+      "graph_replayed": true,
+      "captured_graph_buckets": [
+        256
+      ],
+      "graph_fallback_count": 0,
+      "replay_forbidden_aten": 0,
+      "total_token_matches": 96,
+      "total_token_steps": 96,
+      "token_parity": "96/96",
+      "global_min_logits_cosine_fp64": 0.9999999999999998,
+      "global_max_logits_abs_diff": 0.0,
+      "prompts": [
+        {
+          "prompt_name": "page_boundary_prefix_19",
+          "prompt_len": 19,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999998,
+          "max_logits_abs_diff": 0.0
+        },
+        {
+          "prompt_name": "multi_page_prefix_48",
+          "prompt_len": 48,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999998,
+          "max_logits_abs_diff": 0.0
+        },
+        {
+          "prompt_name": "bench_prefix_64",
+          "prompt_len": 64,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999998,
+          "max_logits_abs_diff": 0.0
+        }
+      ]
+    },
+    {
+      "id": "qwen2_5_0_5b",
+      "checkpoint": "Qwen/Qwen2.5-0.5B",
+      "runtime_class": "NativeFP16DecoderRuntime",
+      "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
+      "claimed": true,
+      "graph_captured": true,
+      "graph_replayed": true,
+      "captured_graph_buckets": [
+        256
+      ],
+      "graph_fallback_count": 0,
+      "replay_forbidden_aten": 0,
+      "total_token_matches": 96,
+      "total_token_steps": 96,
+      "token_parity": "96/96",
+      "global_min_logits_cosine_fp64": 0.9999999999999998,
+      "global_max_logits_abs_diff": 0.0,
+      "prompts": [
+        {
+          "prompt_name": "page_boundary_prefix_19",
+          "prompt_len": 19,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999999,
+          "max_logits_abs_diff": 0.0
+        },
+        {
+          "prompt_name": "multi_page_prefix_48",
+          "prompt_len": 48,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 0.9999999999999998,
+          "max_logits_abs_diff": 0.0
+        },
+        {
+          "prompt_name": "bench_prefix_64",
+          "prompt_len": 64,
+          "steps": 32,
+          "exact_token_matches": "32/32",
+          "min_logits_cosine_fp64": 1.0,
+          "max_logits_abs_diff": 0.0
+        }
+      ]
+    }
+  ]
+}

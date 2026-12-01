@@ -1,0 +1,54 @@
+W1201 12:17:14.870000 651802 torch/utils/_pytree.py:646] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1201 12:17:14.890000 651802 torch/utils/_pytree.py:646] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights:   0%|          | 1/290 [00:00<00:34,  8.26it/s]Loading weights:  72%|███████▏  | 208/290 [00:00<00:00, 1107.85it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 1039.35it/s]
+Loading weights:   0%|          | 0/208 [00:00<?, ?it/s]Loading weights: 100%|██████████| 208/208 [00:00<00:00, 6317.09it/s]
+[transformers] [1mSiglipVisionModel LOAD REPORT[0m from: google/siglip-base-patch16-224
+Key                                                          | Status     |  | 
+-------------------------------------------------------------+------------+--+-
+text_model.encoder.layers.{0...11}.self_attn.out_proj.weight | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.self_attn.q_proj.weight   | UNEXPECTED |  | 
+text_model.head.weight                                       | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.self_attn.q_proj.bias     | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.layer_norm1.bias          | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.layer_norm1.weight        | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.mlp.fc1.weight            | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.self_attn.k_proj.bias     | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.mlp.fc1.bias              | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.mlp.fc2.bias              | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.self_attn.k_proj.weight   | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.self_attn.v_proj.weight   | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.self_attn.v_proj.bias     | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.layer_norm2.weight        | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.layer_norm2.bias          | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.mlp.fc2.weight            | UNEXPECTED |  | 
+text_model.encoder.layers.{0...11}.self_attn.out_proj.bias   | UNEXPECTED |  | 
+text_model.embeddings.token_embedding.weight                 | UNEXPECTED |  | 
+logit_bias                                                   | UNEXPECTED |  | 
+text_model.head.bias                                         | UNEXPECTED |  | 
+logit_scale                                                  | UNEXPECTED |  | 
+text_model.final_layer_norm.weight                           | UNEXPECTED |  | 
+text_model.embeddings.position_embedding.weight              | UNEXPECTED |  | 
+text_model.final_layer_norm.bias                             | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Loading weights:   0%|          | 0/167 [00:00<?, ?it/s]Loading weights: 100%|██████████| 167/167 [00:00<00:00, 14307.43it/s]
+Loading weights:   0%|          | 0/686 [00:00<?, ?it/s]Loading weights:   4%|▍         | 26/686 [00:00<00:03, 215.25it/s]Loading weights:  11%|█         | 76/686 [00:00<00:01, 325.91it/s]Loading weights:  16%|█▌        | 109/686 [00:00<00:01, 320.76it/s]Loading weights:  22%|██▏       | 149/686 [00:00<00:01, 343.31it/s]Loading weights:  27%|██▋       | 184/686 [00:00<00:01, 325.38it/s]Loading weights:  32%|███▏      | 217/686 [00:00<00:01, 314.18it/s]Loading weights:  37%|███▋      | 256/686 [00:00<00:01, 294.15it/s]Loading weights:  84%|████████▍ | 577/686 [00:00<00:00, 1087.30it/s]Loading weights: 100%|██████████| 686/686 [00:00<00:00, 722.67it/s] 
+Unable to import `torchao` Tensor objects. This may affect loading checkpoints serialized with `torchao`
+An error occurred while trying to fetch /var/tmp/arrhat_models/hf_cache/hub/models--facebook--DiT-XL-2-256/snapshots/eab87f77abd5aef071a632f08807fbaab0b704d0: Error no file named diffusion_pytorch_model.safetensors found in directory /var/tmp/arrhat_models/hf_cache/hub/models--facebook--DiT-XL-2-256/snapshots/eab87f77abd5aef071a632f08807fbaab0b704d0.
+Defaulting to unsafe serialization. Pass `allow_pickle=False` to raise an error instead.
+# Regression Collection Report (`tier=full`)
+
+- **Commit:** `741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08` | **Hardware:** `NVIDIA GeForce RTX 5090 (sm_120)` | **Contended:** `False`
+
+| Category | Model | Reference | Layers | Status | Key Parity / PPL Metrics | Notes |
+|---|---|---|---:|---|---|---|
+| Dense decoder | Mistral-7B | `Mistral7B(backend='pytorch', GPTQ-32L)` | 32 | `PASS` | cos=1.000000, diff=0.0244, greedy=5/5 (100.0% tok), ppl=5.147 vs 5.147 (512 tok) | NativeModelRuntime zero-ATen CUDA Graph decode + SWA=4096 |
+| Small decoder | Qwen2.5-0.5B | `transformers==5.23.0 (AutoModelForCausalLM)` | 24 | `FAIL` | cos=0.999997, diff=0.0366, greedy=4/5 (99.9% tok), ppl=12.938 vs 12.941 (492 tok), FAIL: greedy_exact_matches=4.0 (== 5.0) | UnifiedModelExecutor executes native CuTile FlashAttention + RoPE + GEMM + RMSNorm + SiLU |
+| MoE | Mixtral-8x7B | `Mistral7B(backend='pytorch', 32L)` | 32 | `FAIL` | cos=0.999995, diff=0.0566, greedy=3/5 (99.8% tok), ppl=4.348 vs 4.343 (512 tok), FAIL: greedy_exact_matches=3.0 (== 5.0) | 32L HBM GPTQ + native CuTile cutile_moe_router_topk |
+| Vision | SigLIP ViT-B/16 | `transformers==5.23.0 (SiglipVisionModel)` | 12 | `FAIL` | cos=0.999979, diff=0.1250, FAIL: max_abs_diff=0.125 (< 0.05) | UnifiedModelExecutor executes native CuTile patch GEMM, LayerNorm, bidirectional FlashAttention, GELU |
+| Audio | Whisper-Tiny | `transformers==5.23.0 (WhisperModel.encoder)` | 4 | `FAIL` | cos=0.999996, diff=0.3135, FAIL: max_abs_diff=0.3134765625 (< 0.1) | UnifiedModelExecutor executes native CuTile Conv1d(via cutile_conv2d), LayerNorm, bidirectional FlashAttention, GELU |
+| Multimodal | LLaVA-1.5 | `transformers==5.23.0 (LlavaForConditionalGeneration)` | 55 | `PASS` | cos=1.000000, diff=0.0156, greedy=1/1 (100.0% tok) | UnifiedModelExecutor executes native CuTile CLIP ViT + QuickGELU + 2L GELU proj + 32L Llama attention/MLP |
+| Diffusion | DiT-XL/2 | `diffusers==0.43.0 (DiTTransformer2DModel)` | 28 | `PASS` | cos=0.999999, diff=0.0044 | User-approved DiT-XL/2-256; UnifiedModelExecutor executes native CuTile LayerNorm, patch GEMM, d=72 FlashAttention |
+| Large decoder | Llama-2-70B | `Mistral7B(backend='pytorch', 80L)` | 80 | `FAIL` | cos=0.999998, diff=0.0254, greedy=4/5 (99.9% tok), ppl=4.815 vs 4.814 (512 tok), FAIL: greedy_exact_matches=4.0 (== 5.0) | 80L GPTQ Stage -1 PCIe streaming (55 HBM + 25 DDR5) |
+REGRESS_EXIT=1

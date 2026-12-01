@@ -1,0 +1,72 @@
+{
+  "commit": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+  "cutile_forge_tree": "4299a64bedcabb1f157fcfc59d7801687397965d",
+  "clean_wheel_install": {
+    "status": "PASS",
+    "wheel_name": "cutile_forge-4.2.0-py3-none-any.whl",
+    "imported_file": "/tmp/cutile_p28_wheel_8dnn_q_2/site/cutile_forge/__init__.py",
+    "package_version": "4.2.0",
+    "validate_mistral": {
+      "model_id": "mistral_7b_4bit",
+      "resolved_path": "/home/arrhat/models/mistral_7b_4bit",
+      "resolved_revision": "local-ecd4b068d5b2",
+      "runtime_kind": "native_gptq",
+      "model_type": "mistral",
+      "quantization": "gptq_4bit",
+      "estimated_vram_mb": 6270.009231567383,
+      "config": {
+        "architectures": [
+          "MistralForCausalLM"
+        ],
+        "bos_token_id": 1,
+        "eos_token_id": 2,
+        "hidden_act": "silu",
+        "hidden_size": 4096,
+        "initializer_range": 0.02,
+        "intermediate_size": 14336,
+        "max_position_embeddings": 32768,
+        "model_type": "mistral",
+        "num_attention_heads": 32,
+        "num_hidden_layers": 32,
+        "num_key_value_heads": 8,
+        "rms_norm_eps": 1e-05,
+        "rope_theta": 10000.0,
+        "sliding_window": 4096,
+        "tie_word_embeddings": false,
+        "torch_dtype": "bfloat16",
+        "transformers_version": "4.34.0.dev0",
+        "use_cache": true,
+        "vocab_size": 32000,
+        "pretraining_tp": 1,
+        "pad_token_id": 0,
+        "quantization_config": {
+          "bits": 4,
+          "group_size": 128,
+          "damp_percent": 0.1,
+          "desc_act": true,
+          "sym": true,
+          "true_sequential": true,
+          "model_name_or_path": null,
+          "model_file_base_name": "model",
+          "quant_method": "gptq"
+        }
+      },
+      "valid": true
+    },
+    "doctor_ok": true,
+    "cli_load_qwen": {
+      "model_id": "Qwen2.5-0.5B",
+      "revision": "060db6499f32faf8b98477b0a26969ef7d8b9987",
+      "loaded_vram_mb": 1234.77,
+      "output_preview": " What is a CUDA kernel and how does"
+    },
+    "live_serve_openai_reply_len": 26
+  },
+  "container_runtime": {
+    "dockerfile_present": true,
+    "docker_compose_present": true,
+    "docker_binary": "/usr/bin/docker",
+    "status": "BLOCKED",
+    "reason": "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock"
+  }
+}

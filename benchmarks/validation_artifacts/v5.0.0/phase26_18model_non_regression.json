@@ -1,0 +1,2873 @@
+{
+  "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+  "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d",
+  "audited_checkpoint_count": 18,
+  "models": [
+    {
+      "id": "clip_vit_base_patch32",
+      "family": "vision",
+      "checkpoint": "openai/clip-vit-base-patch32",
+      "dtype_or_quant": "float16",
+      "stages_covered": "patch_embed + pre_LN + 12L QuickGELU + post_LN CLS + 512d visual_projection",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_projection_cosine": {
+          "raw_value": 0.9999987839467227,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {},
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9999987839467227,
+        "max_abs_diff_vs_ref": 0.00439453125
+      },
+      "audit_forward": {
+        "architecture": "clip_vision",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gemm_fp16_splitk_kernel": 14,
+          "splitk_reduce_fp16_kernel": 2,
+          "layernorm_kernel": 26,
+          "gemm_fp16_bias_kernel": 36,
+          "attention_gqa_kernel": 12,
+          "quick_gelu_forward_kernel": 12,
+          "splitk_reduce_bias_fp16_kernel": 12
+        },
+        "total_cutile_launches": 114,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 297,
+          "aten.permute.default": 1,
+          "aten.clone.default": 50,
+          "aten._unsafe_view.default": 1,
+          "aten.t.default": 1,
+          "aten.expand.default": 1,
+          "aten.cat.default": 1,
+          "aten.alias.default": 1,
+          "aten.detach.default": 5,
+          "aten.unbind.int": 12,
+          "aten.transpose.int": 48,
+          "aten.select.int": 2
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 64,
+          "aten.add.Tensor": 25,
+          "aten.empty_like.default": 50
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "vision_patch_embed": 1,
+          "vit_encoder_block": 12,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "deepseek_moe_3b",
+      "family": "moe",
+      "checkpoint": "estrogen/DeepSeekMoE-3B",
+      "dtype_or_quant": "float16 (from bf16 safetensors)",
+      "stages_covered": "embed + 1 dense + 11L MoE (64 experts top-6 + 2 shared) + cross_page_decode + lm_head",
+      "reference_kind": "composed_transformers (LlamaForCausalLM + DeepseekV2Moe, trust_remote_code=False)",
+      "native_scope_note": "Built-in transformers DeepseekV2Config rejects kv_lora_rank=null when use_mla=false; reference constructed from transformers LlamaForCausalLM + DeepseekV2Moe with trust_remote_code=False.",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9998895916022903,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.9999999027700273,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999894109728732,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9998975683992413,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999992024058029,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000002,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.9999036204092007,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "block_0_cos": 0.9999999027700273,
+        "block_mid_cos": 0.9999894109728732,
+        "final_norm_cos": 0.9998975683992413
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9998895916022903,
+        "max_abs_diff_vs_ref": 0.16015625,
+        "top1_match_ref": true
+      },
+      "cross_page_decode": {
+        "page_size": 16,
+        "steps_crossed": [
+          15,
+          16,
+          17
+        ],
+        "cosine_vs_single_page": 1.0000000000000002,
+        "max_abs_diff_vs_single_page": 0.0,
+        "cosine_vs_uncached": 0.9999992024058029,
+        "max_abs_diff_vs_uncached": 0.015625,
+        "cosine_vs_hf_cached_s15_s16_s17": [
+          0.9999476209540913,
+          0.9999831976049222,
+          0.9999036204092007
+        ],
+        "cuda_sync_debug_error_clean": true
+      },
+      "cuda_graph": {
+        "claimed": false
+      },
+      "audit_prefill": {
+        "architecture": "deepseek_moe",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 25,
+          "gemm_fp16_splitk_kernel": 84,
+          "splitk_reduce_fp16_kernel": 84,
+          "rope_kernel": 24,
+          "attention_gqa_kernel": 12,
+          "ew_add_kernel": 35,
+          "silu_forward_kernel": 23,
+          "ew_mul_kernel": 23,
+          "cutile_moe_router_topk_kernel": 11,
+          "cutile_moe_bucket_kernel": 11,
+          "moe_grouped_gemm_fp16_kernel": 33,
+          "cutile_moe_scatter_combine_kernel": 11,
+          "gemm_fp16_kernel": 1
+        },
+        "total_cutile_launches": 378,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 608,
+          "aten.detach.default": 5,
+          "aten.transpose.int": 48,
+          "aten.slice.Tensor": 70,
+          "aten.clone.default": 70,
+          "aten.expand.default": 47
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 247,
+          "aten.empty_like.default": 142,
+          "aten.zeros.default": 22
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 1,
+          "moe_block": 11,
+          "output_stage": 1
+        }
+      },
+      "audit_decode": {
+        "architecture": "deepseek_moe",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 25,
+          "gemm_fp16_splitk_kernel": 85,
+          "splitk_reduce_fp16_kernel": 85,
+          "rope_kernel": 24,
+          "attention_gqa_kernel": 12,
+          "ew_add_kernel": 35,
+          "silu_forward_kernel": 23,
+          "ew_mul_kernel": 23,
+          "moe_router_splitk_kernel": 11,
+          "moe_router_reduce_topk_kernel": 11,
+          "cutile_moe_bucket_kernel": 11,
+          "moe_grouped_gemm_fp16_kernel": 33,
+          "cutile_moe_scatter_combine_kernel": 11
+        },
+        "total_cutile_launches": 390,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 608,
+          "aten.transpose.int": 48,
+          "aten.slice.Tensor": 118,
+          "aten.alias.default": 48,
+          "aten.copy_.default": 24,
+          "aten.cat.default": 24,
+          "aten.expand.default": 47
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 248,
+          "aten.empty_like.default": 142,
+          "aten.zeros.default": 22
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 1,
+          "moe_block": 11,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "dit_xl_2_256",
+      "family": "diffusion",
+      "checkpoint": "facebook/DiT-XL-2-256",
+      "dtype_or_quant": "float16",
+      "stages_covered": "native denoiser (patch + t/class AdaLN-Zero + 28L + unpatchify) + 10-step host DDIM CFG loop",
+      "execution_scope": "native_denoiser_only (host/PyTorch DDIMScheduler + CFG blend; VAE excluded)",
+      "native_scope_note": "Denoiser transformer runs 100% natively in CuTile; CFG blend & DDIMScheduler step run in host/PyTorch; VAE excluded.",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "diffusion_single_step_cosine": {
+          "raw_value": 0.9999996485890856,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "diffusion_multistep_denoised_cosine": {
+          "raw_value": 0.999529689230177,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "single_step_cos": 0.9999996485890856,
+        "single_step_max_abs_diff": 0.00390625
+      },
+      "final_output_parity": {
+        "ddim_10step_denoised_cos": 0.999529689230177,
+        "ddim_10step_max_abs_diff": 0.2119140625
+      },
+      "audit_denoiser_step": {
+        "architecture": "dit",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gemm_fp16_kernel": 1,
+          "ew_add_kernel": 30,
+          "timestep_embed_kernel": 1,
+          "gemm_fp16_bias_kernel": 142,
+          "silu_forward_kernel": 58,
+          "gemm_fp16_splitk_kernel": 58,
+          "splitk_reduce_bias_fp16_kernel": 58,
+          "gather_rows_kernel": 29,
+          "layernorm_noaffine_kernel": 57,
+          "attention_gqa_kernel": 28,
+          "gelu_forward_kernel": 28
+        },
+        "total_cutile_launches": 490,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 1207,
+          "aten.permute.default": 2,
+          "aten.clone.default": 115,
+          "aten._unsafe_view.default": 1,
+          "aten.t.default": 1,
+          "aten.expand.default": 30,
+          "aten.unsqueeze.default": 29,
+          "aten.split.Tensor": 29,
+          "aten.unbind.int": 28,
+          "aten.transpose.int": 112
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 289,
+          "aten.add.Tensor": 171,
+          "aten.empty_like.default": 201,
+          "aten._to_copy.default": 1,
+          "aten.mul.Tensor": 113
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "diffusion_patch_embed": 1,
+          "diffusion_block": 28,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "gemma_2b_it",
+      "family": "decoder_only",
+      "checkpoint": "unsloth/gemma-2b-it",
+      "dtype_or_quant": "float16",
+      "stages_covered": "embed + 18L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999998478176233,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.9999997153638225,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999986284775549,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9999970905841903,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999997962878813,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000002,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.9999997004007531,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        },
+        "cuda_graph_token_matches": {
+          "raw_value": 96,
+          "comparator": "==",
+          "threshold": 96,
+          "passed": true
+        },
+        "cuda_graph_min_logits_cosine": {
+          "raw_value": 0.9999999999999998,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cuda_graph_fallback_count": {
+          "raw_value": 0,
+          "comparator": "==",
+          "threshold": 0,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "block_0_cos": 0.9999997153638225,
+        "block_mid_cos": 0.9999986284775549,
+        "final_norm_cos": 0.9999970905841903
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9999998478176233,
+        "max_abs_diff_vs_ref": 0.064453125,
+        "top1_match_ref": true,
+        "hf_top1": 3620,
+        "cu_top1": 3620
+      },
+      "cross_page_decode": {
+        "page_size": 16,
+        "steps_crossed": [
+          15,
+          16,
+          17
+        ],
+        "cosine_vs_single_page": 1.0000000000000002,
+        "max_abs_diff_vs_single_page": 0.0,
+        "cosine_vs_uncached": 0.9999997962878813,
+        "max_abs_diff_vs_uncached": 0.09375,
+        "cosine_vs_hf_cached_s15_s16_s17": [
+          0.9999998488294249,
+          0.9999997004007531,
+          0.9999998163610486
+        ],
+        "top1_match_hf_s17": true,
+        "cuda_sync_debug_error_clean": true
+      },
+      "cuda_graph": {
+        "id": "gemma_2b_it",
+        "checkpoint": "unsloth/gemma-2b-it",
+        "runtime_class": "NativeFP16DecoderRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
+        "claimed": true,
+        "graph_captured": true,
+        "graph_replayed": true,
+        "captured_graph_buckets": [
+          256
+        ],
+        "graph_fallback_count": 0,
+        "replay_forbidden_aten": 0,
+        "total_token_matches": 96,
+        "total_token_steps": 96,
+        "token_parity": "96/96",
+        "global_min_logits_cosine_fp64": 0.9999999999999998,
+        "global_max_logits_abs_diff": 0.0,
+        "prompts": [
+          {
+            "prompt_name": "page_boundary_prefix_19",
+            "prompt_len": 19,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "multi_page_prefix_48",
+            "prompt_len": 48,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "bench_prefix_64",
+            "prompt_len": 64,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          }
+        ]
+      },
+      "audit_prefill": {
+        "architecture": "gemma",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "scalar_mul_forward_kernel": 1,
+          "rmsnorm_kernel": 37,
+          "gemm_fp16_splitk_kernel": 90,
+          "splitk_reduce_fp16_kernel": 90,
+          "rope_kernel": 36,
+          "attention_gqa_kernel": 18,
+          "ew_add_kernel": 36,
+          "gemm_fp16_kernel": 37,
+          "gelu_forward_kernel": 18,
+          "ew_mul_kernel": 18
+        },
+        "total_cutile_launches": 382,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 746,
+          "aten.detach.default": 5,
+          "aten.transpose.int": 72,
+          "aten.slice.Tensor": 72,
+          "aten.clone.default": 36,
+          "aten.expand.default": 54
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 218,
+          "aten.empty_like.default": 164
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 18,
+          "output_stage": 1
+        }
+      },
+      "audit_decode": {
+        "architecture": "gemma",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "scalar_mul_forward_kernel": 1,
+          "rmsnorm_kernel": 37,
+          "gemm_fp16_splitk_kernel": 127,
+          "splitk_reduce_fp16_kernel": 127,
+          "rope_kernel": 36,
+          "attention_gqa_kernel": 18,
+          "ew_add_kernel": 36,
+          "gelu_forward_kernel": 18,
+          "ew_mul_kernel": 18
+        },
+        "total_cutile_launches": 419,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 746,
+          "aten.transpose.int": 72,
+          "aten.slice.Tensor": 144,
+          "aten.alias.default": 72,
+          "aten.copy_.default": 36,
+          "aten.cat.default": 36,
+          "aten.expand.default": 54
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 255,
+          "aten.empty_like.default": 164
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 18,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "llama_3_2_1b",
+      "family": "decoder_only",
+      "checkpoint": "unsloth/Llama-3.2-1B-Instruct",
+      "dtype_or_quant": "float16",
+      "stages_covered": "embed + 16L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999944784073153,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.9999993955445872,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999956774819907,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9999956689756783,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999988392276561,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000007,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.999997012092974,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        },
+        "cuda_graph_token_matches": {
+          "raw_value": 96,
+          "comparator": "==",
+          "threshold": 96,
+          "passed": true
+        },
+        "cuda_graph_min_logits_cosine": {
+          "raw_value": 0.9999999999999998,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cuda_graph_fallback_count": {
+          "raw_value": 0,
+          "comparator": "==",
+          "threshold": 0,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "block_0_cos": 0.9999993955445872,
+        "block_mid_cos": 0.9999956774819907,
+        "final_norm_cos": 0.9999956689756783
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9999944784073153,
+        "max_abs_diff_vs_ref": 0.01953125,
+        "top1_match_ref": true,
+        "hf_top1": 82,
+        "cu_top1": 82
+      },
+      "cross_page_decode": {
+        "page_size": 16,
+        "steps_crossed": [
+          15,
+          16,
+          17
+        ],
+        "cosine_vs_single_page": 1.0000000000000007,
+        "max_abs_diff_vs_single_page": 0.0,
+        "cosine_vs_uncached": 0.9999988392276561,
+        "max_abs_diff_vs_uncached": 0.01220703125,
+        "cosine_vs_hf_cached_s15_s16_s17": [
+          0.9999982408450998,
+          0.9999981448091738,
+          0.999997012092974
+        ],
+        "top1_match_hf_s17": true,
+        "cuda_sync_debug_error_clean": true
+      },
+      "cuda_graph": {
+        "id": "llama_3_2_1b",
+        "checkpoint": "unsloth/Llama-3.2-1B-Instruct",
+        "runtime_class": "NativeFP16DecoderRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
+        "claimed": true,
+        "graph_captured": true,
+        "graph_replayed": true,
+        "captured_graph_buckets": [
+          256
+        ],
+        "graph_fallback_count": 0,
+        "replay_forbidden_aten": 0,
+        "total_token_matches": 96,
+        "total_token_steps": 96,
+        "token_parity": "96/96",
+        "global_min_logits_cosine_fp64": 0.9999999999999998,
+        "global_max_logits_abs_diff": 0.0,
+        "prompts": [
+          {
+            "prompt_name": "page_boundary_prefix_19",
+            "prompt_len": 19,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "multi_page_prefix_48",
+            "prompt_len": 48,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999999,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "bench_prefix_64",
+            "prompt_len": 64,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          }
+        ]
+      },
+      "audit_prefill": {
+        "architecture": "llama3",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 33,
+          "gemm_fp16_splitk_kernel": 80,
+          "splitk_reduce_fp16_kernel": 80,
+          "rope_kernel": 32,
+          "attention_gqa_kernel": 16,
+          "ew_add_kernel": 32,
+          "gemm_fp16_kernel": 33,
+          "silu_forward_kernel": 16,
+          "ew_mul_kernel": 16
+        },
+        "total_cutile_launches": 339,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 662,
+          "aten.detach.default": 5,
+          "aten.transpose.int": 64,
+          "aten.slice.Tensor": 64,
+          "aten.clone.default": 64,
+          "aten.expand.default": 48
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 194,
+          "aten.empty_like.default": 145
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 16,
+          "output_stage": 1
+        }
+      },
+      "audit_decode": {
+        "architecture": "llama3",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 33,
+          "gemm_fp16_splitk_kernel": 113,
+          "splitk_reduce_fp16_kernel": 113,
+          "rope_kernel": 32,
+          "attention_gqa_kernel": 16,
+          "ew_add_kernel": 32,
+          "silu_forward_kernel": 16,
+          "ew_mul_kernel": 16
+        },
+        "total_cutile_launches": 372,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 662,
+          "aten.transpose.int": 64,
+          "aten.slice.Tensor": 128,
+          "aten.alias.default": 64,
+          "aten.copy_.default": 32,
+          "aten.cat.default": 32,
+          "aten.expand.default": 48
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 227,
+          "aten.empty_like.default": 145
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 16,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "llava_1_5_7b",
+      "family": "multimodal",
+      "checkpoint": "llava-hf/llava-1.5-7b-hf",
+      "dtype_or_quant": "float16",
+      "stages_covered": "CLIP ViT-L/14 23L + 2L GELU MLP + 576 <image> scatter + 32L Llama-2 cached decode",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "multimodal_prefill_cosine": {
+          "raw_value": 0.9999996198467186,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "multimodal_cached_decode_cosine": {
+          "raw_value": 0.9999992558861037,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "image_conditioning_delta": {
+          "raw_value": 4.0634765625,
+          "comparator": ">",
+          "threshold": 0.1,
+          "passed": true
+        },
+        "vision_skipped_on_decode_stage_counts": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "vision_projected_shape": [
+          1,
+          576,
+          4096
+        ]
+      },
+      "final_output_parity": {
+        "prefill_cos": 0.9999996198467186,
+        "cached_decode_cos": 0.9999992558861037,
+        "image_conditioning_delta": 4.0634765625,
+        "vision_skipped_on_decode": true,
+        "prefill_stage_counts": {
+          "vision_patch_embed": 1,
+          "vision_encoder_block": 23,
+          "multimodal_projector": 1,
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        },
+        "decode_stage_counts": {
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        }
+      },
+      "audit_prefill": {
+        "architecture": "llava",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gemm_fp16_kernel": 226,
+          "layernorm_kernel": 47,
+          "gemm_fp16_bias_kernel": 94,
+          "attention_gqa_kernel": 55,
+          "quick_gelu_forward_kernel": 23,
+          "gelu_forward_kernel": 1,
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 65,
+          "rope_kernel": 64,
+          "ew_add_kernel": 64,
+          "silu_forward_kernel": 32,
+          "ew_mul_kernel": 32
+        },
+        "total_cutile_launches": 704,
+        "allowed_metadata_ops": {
+          "aten.eq.Scalar": 1,
+          "aten.index_put_.default": 1
+        },
+        "allowed_layout_ops": {
+          "aten.view.default": 1884,
+          "aten.permute.default": 1,
+          "aten.clone.default": 191,
+          "aten._unsafe_view.default": 1,
+          "aten.t.default": 1,
+          "aten.expand.default": 97,
+          "aten.cat.default": 65,
+          "aten.alias.default": 2305,
+          "aten.unbind.int": 23,
+          "aten.transpose.int": 220,
+          "aten.slice.Tensor": 2625,
+          "aten.detach.default": 6,
+          "aten.copy_.default": 2368
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 321,
+          "aten.add.Tensor": 47,
+          "aten.empty_like.default": 383,
+          "aten.zeros.default": 1184,
+          "aten.zeros_like.default": 1184
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "vision_patch_embed": 1,
+          "vision_encoder_block": 23,
+          "multimodal_projector": 1,
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        }
+      },
+      "audit_decode": {
+        "architecture": "llava",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 65,
+          "gemm_fp16_splitk_kernel": 225,
+          "splitk_reduce_fp16_kernel": 225,
+          "rope_kernel": 64,
+          "attention_gqa_kernel": 32,
+          "ew_add_kernel": 64,
+          "silu_forward_kernel": 32,
+          "ew_mul_kernel": 32
+        },
+        "total_cutile_launches": 740,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 1318,
+          "aten.transpose.int": 128,
+          "aten.slice.Tensor": 256,
+          "aten.alias.default": 2368,
+          "aten.copy_.default": 64,
+          "aten.cat.default": 64,
+          "aten.expand.default": 96
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 451,
+          "aten.empty_like.default": 289
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "mistral_7b_gptq",
+      "family": "decoder_only",
+      "checkpoint": "/home/arrhat/models/mistral_7b_4bit",
+      "dtype_or_quant": "gptq_int4",
+      "stages_covered": "embed + 32L (SWA dense) + paged_decode + lm_head + bucketed_cuda_graph",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "prefill_step15_cosine": {
+          "raw_value": 0.9999998250232689,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "decode_step17_cosine": {
+          "raw_value": 0.9999996778605182,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        },
+        "cuda_graph_token_matches": {
+          "raw_value": 96,
+          "comparator": "==",
+          "threshold": 96,
+          "passed": true
+        },
+        "cuda_graph_min_logits_cosine": {
+          "raw_value": 0.9999999999999996,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cuda_graph_fallback_count": {
+          "raw_value": 0,
+          "comparator": "==",
+          "threshold": 0,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "prefill_step15_cos": 0.9999998250232689
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9999996778605182,
+        "max_abs_diff_vs_ref": 0.015625
+      },
+      "cross_page_decode": {
+        "page_size": 16,
+        "steps_crossed": [
+          15,
+          16,
+          17
+        ],
+        "cuda_sync_debug_error_clean": true
+      },
+      "cuda_graph": {
+        "id": "mistral_7b_gptq",
+        "checkpoint": "/home/arrhat/models/mistral_7b_4bit",
+        "runtime_class": "NativeModelRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs workspace eager & layer-native eager",
+        "claimed": true,
+        "graph_captured": true,
+        "graph_replayed": true,
+        "captured_graph_buckets": [
+          256
+        ],
+        "graph_fallback_count": 0,
+        "replay_forbidden_aten": 0,
+        "total_token_matches": 96,
+        "total_token_steps": 96,
+        "token_parity": "96/96",
+        "layer_eager_token_parity": "96/96",
+        "global_min_logits_cosine_fp64": 0.9999999999999996,
+        "global_max_logits_abs_diff": 0.0,
+        "global_min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999996,
+        "global_max_logits_abs_diff_vs_layer_eager": 0.0,
+        "prompts": [
+          {
+            "prompt_name": "page_boundary_prefix_19",
+            "prompt_len": 19,
+            "steps": 32,
+            "exact_token_matches_vs_ws_eager": "32/32",
+            "exact_token_matches_vs_layer_eager": "32/32",
+            "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999996,
+            "max_logits_abs_diff_vs_ws_eager": 0.0,
+            "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999996,
+            "max_logits_abs_diff_vs_layer_eager": 0.0
+          },
+          {
+            "prompt_name": "multi_page_prefix_48",
+            "prompt_len": 48,
+            "steps": 32,
+            "exact_token_matches_vs_ws_eager": "32/32",
+            "exact_token_matches_vs_layer_eager": "32/32",
+            "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999997,
+            "max_logits_abs_diff_vs_ws_eager": 0.0,
+            "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999997,
+            "max_logits_abs_diff_vs_layer_eager": 0.0
+          },
+          {
+            "prompt_name": "bench_prefix_64",
+            "prompt_len": 64,
+            "steps": 32,
+            "exact_token_matches_vs_ws_eager": "32/32",
+            "exact_token_matches_vs_layer_eager": "32/32",
+            "min_logits_cosine_vs_ws_eager_fp64": 0.9999999999999997,
+            "max_logits_abs_diff_vs_ws_eager": 0.0,
+            "min_logits_cosine_vs_layer_eager_fp64": 0.9999999999999997,
+            "max_logits_abs_diff_vs_layer_eager": 0.0
+          }
+        ]
+      },
+      "audit_prefill": {
+        "architecture": "mistral_7b_gptq_prefill",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 33,
+          "gemm_dequant_splitk_kernel": 128,
+          "splitk_reduce_fp16_kernel": 129,
+          "gemm_dequant_kernel": 64,
+          "rope_kernel": 64,
+          "attention_gqa_kernel": 32,
+          "rmsnorm_residual_kernel": 32,
+          "gemm_dequant_silu_kernel": 32,
+          "gemm_fp16_splitk_kernel": 1
+        },
+        "total_cutile_launches": 516,
+        "allowed_metadata_ops": {
+          "aten.index.Tensor": 224
+        },
+        "allowed_layout_ops": {
+          "aten.slice.Tensor": 257,
+          "aten.view.default": 646,
+          "aten.transpose.int": 128,
+          "aten.clone.default": 96,
+          "aten.alias.default": 64,
+          "aten.copy_.default": 64,
+          "aten.cat.default": 64
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 355,
+          "aten.empty_like.default": 193,
+          "aten.zeros.default": 32,
+          "aten.zeros_like.default": 32,
+          "aten.mul.Tensor": 32,
+          "aten.add.Tensor": 32
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": []
+      },
+      "audit_decode": {
+        "architecture": "mistral_7b_gptq_decode",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 33,
+          "gemm_dequant_splitk_kernel": 128,
+          "splitk_reduce_fp16_kernel": 129,
+          "gemm_dequant_kernel": 64,
+          "rope_kernel": 64,
+          "attention_gqa_kernel": 32,
+          "rmsnorm_residual_kernel": 32,
+          "gemm_dequant_silu_kernel": 32,
+          "gemm_fp16_splitk_kernel": 1
+        },
+        "total_cutile_launches": 516,
+        "allowed_metadata_ops": {
+          "aten.index.Tensor": 224
+        },
+        "allowed_layout_ops": {
+          "aten.slice.Tensor": 257,
+          "aten.view.default": 646,
+          "aten.transpose.int": 96,
+          "aten.alias.default": 128,
+          "aten.copy_.default": 64,
+          "aten.cat.default": 64
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 355,
+          "aten.empty_like.default": 193,
+          "aten.mul.Tensor": 32,
+          "aten.add.Tensor": 32
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": []
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "mixtral_8x7b_gptq",
+      "family": "moe",
+      "checkpoint": "/var/tmp/arrhat_models/mixtral_8x7b_4bit",
+      "dtype_or_quant": "gptq_int4",
+      "stages_covered": "embed + 32L (8-exp top-2 MoE) + paged_decode + lm_head",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "prefill_step15_cosine": {
+          "raw_value": 0.9999508154425862,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "decode_step17_cosine": {
+          "raw_value": 0.9999979548475861,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "prefill_step15_cos": 0.9999508154425862
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9999979548475861,
+        "max_abs_diff_vs_ref": 0.08984375
+      },
+      "cross_page_decode": {
+        "page_size": 16,
+        "steps_crossed": [
+          15,
+          16,
+          17
+        ],
+        "cuda_sync_debug_error_clean": true
+      },
+      "cuda_graph": {
+        "claimed": false
+      },
+      "audit_prefill": {
+        "architecture": "mixtral_8x7b_gptq_prefill",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 33,
+          "gemm_dequant_splitk_kernel": 64,
+          "splitk_reduce_fp16_kernel": 65,
+          "rope_kernel": 64,
+          "attention_gqa_kernel": 32,
+          "rmsnorm_residual_kernel": 32,
+          "moe_router_splitk_kernel": 32,
+          "moe_router_reduce_topk_kernel": 32,
+          "cutile_moe_bucket_kernel": 32,
+          "moe_grouped_gemm_int4_kernel": 96,
+          "silu_forward_kernel": 32,
+          "ew_mul_kernel": 32,
+          "cutile_moe_scatter_combine_kernel": 32,
+          "ew_add_kernel": 32,
+          "gemm_fp16_splitk_kernel": 1
+        },
+        "total_cutile_launches": 612,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.slice.Tensor": 353,
+          "aten.view.default": 902,
+          "aten.transpose.int": 128,
+          "aten.clone.default": 96,
+          "aten.alias.default": 128,
+          "aten.copy_.default": 64,
+          "aten.cat.default": 64
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 355,
+          "aten.empty_like.default": 289,
+          "aten.zeros.default": 96,
+          "aten.zeros_like.default": 32
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": []
+      },
+      "audit_decode": {
+        "architecture": "mixtral_8x7b_gptq_decode",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 33,
+          "gemm_dequant_splitk_kernel": 64,
+          "splitk_reduce_fp16_kernel": 65,
+          "rope_kernel": 64,
+          "attention_gqa_kernel": 32,
+          "rmsnorm_residual_kernel": 32,
+          "moe_router_splitk_kernel": 32,
+          "moe_router_reduce_topk_kernel": 32,
+          "moe_indexed_swiglu_splitk_kernel": 32,
+          "moe_splitk_reduce_swiglu_kernel": 32,
+          "moe_indexed_down_splitk_kernel": 32,
+          "moe_splitk_reduce_weighted_add_kernel": 32,
+          "gemm_fp16_splitk_kernel": 1
+        },
+        "total_cutile_launches": 484,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.slice.Tensor": 353,
+          "aten.view.default": 710,
+          "aten.transpose.int": 96,
+          "aten.alias.default": 192,
+          "aten.copy_.default": 64,
+          "aten.cat.default": 64
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 227,
+          "aten.empty_like.default": 193
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": []
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "phi3_mini_4k",
+      "family": "decoder_only",
+      "checkpoint": "microsoft/Phi-3-mini-4k-instruct",
+      "dtype_or_quant": "float16",
+      "stages_covered": "embed + 32L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999999138420864,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.999999947426196,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999988498753973,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9999989691245796,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999999214174112,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000002,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.9999869209449304,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        },
+        "cuda_graph_token_matches": {
+          "raw_value": 96,
+          "comparator": "==",
+          "threshold": 96,
+          "passed": true
+        },
+        "cuda_graph_min_logits_cosine": {
+          "raw_value": 0.9999999999999998,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cuda_graph_fallback_count": {
+          "raw_value": 0,
+          "comparator": "==",
+          "threshold": 0,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "block_0_cos": 0.999999947426196,
+        "block_mid_cos": 0.9999988498753973,
+        "final_norm_cos": 0.9999989691245796
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9999999138420864,
+        "max_abs_diff_vs_ref": 0.03125,
+        "top1_match_ref": true,
+        "hf_top1": 297,
+        "cu_top1": 297
+      },
+      "cross_page_decode": {
+        "page_size": 16,
+        "steps_crossed": [
+          15,
+          16,
+          17
+        ],
+        "cosine_vs_single_page": 1.0000000000000002,
+        "max_abs_diff_vs_single_page": 0.0,
+        "cosine_vs_uncached": 0.9999999214174112,
+        "max_abs_diff_vs_uncached": 0.03125,
+        "cosine_vs_hf_cached_s15_s16_s17": [
+          0.9999869209449304,
+          0.9999898979850321,
+          0.9999996809138556
+        ],
+        "top1_match_hf_s17": true,
+        "cuda_sync_debug_error_clean": true
+      },
+      "cuda_graph": {
+        "id": "phi3_mini_4k",
+        "checkpoint": "microsoft/Phi-3-mini-4k-instruct",
+        "runtime_class": "NativeFP16DecoderRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
+        "claimed": true,
+        "graph_captured": true,
+        "graph_replayed": true,
+        "captured_graph_buckets": [
+          256
+        ],
+        "graph_fallback_count": 0,
+        "replay_forbidden_aten": 0,
+        "total_token_matches": 96,
+        "total_token_steps": 96,
+        "token_parity": "96/96",
+        "global_min_logits_cosine_fp64": 0.9999999999999998,
+        "global_max_logits_abs_diff": 0.0,
+        "prompts": [
+          {
+            "prompt_name": "page_boundary_prefix_19",
+            "prompt_len": 19,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "multi_page_prefix_48",
+            "prompt_len": 48,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "bench_prefix_64",
+            "prompt_len": 64,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          }
+        ]
+      },
+      "audit_prefill": {
+        "architecture": "phi3",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 65,
+          "gemm_fp16_splitk_kernel": 160,
+          "splitk_reduce_fp16_kernel": 160,
+          "rope_kernel": 64,
+          "attention_gqa_kernel": 32,
+          "ew_add_kernel": 64,
+          "gemm_fp16_kernel": 65,
+          "silu_forward_kernel": 32,
+          "ew_mul_kernel": 32
+        },
+        "total_cutile_launches": 675,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 1318,
+          "aten.detach.default": 5,
+          "aten.transpose.int": 128,
+          "aten.slice.Tensor": 128,
+          "aten.clone.default": 128,
+          "aten.expand.default": 96
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 386,
+          "aten.empty_like.default": 289
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        }
+      },
+      "audit_decode": {
+        "architecture": "phi3",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 65,
+          "gemm_fp16_splitk_kernel": 225,
+          "splitk_reduce_fp16_kernel": 225,
+          "rope_kernel": 64,
+          "attention_gqa_kernel": 32,
+          "ew_add_kernel": 64,
+          "silu_forward_kernel": 32,
+          "ew_mul_kernel": 32
+        },
+        "total_cutile_launches": 740,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 1318,
+          "aten.transpose.int": 128,
+          "aten.slice.Tensor": 256,
+          "aten.alias.default": 128,
+          "aten.copy_.default": 64,
+          "aten.cat.default": 64,
+          "aten.expand.default": 96
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 451,
+          "aten.empty_like.default": 289
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 32,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "phi_1_5",
+      "family": "decoder_only",
+      "checkpoint": "microsoft/phi-1_5",
+      "dtype_or_quant": "float16",
+      "stages_covered": "embed + 24L (dense) + cross_page_decode + lm_head",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999966336589717,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.9999996899704029,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999985554254116,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9999963119244485,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.999999315018946,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000002,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.9999979133643516,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "block_0_cos": 0.9999996899704029,
+        "block_mid_cos": 0.9999985554254116,
+        "final_norm_cos": 0.9999963119244485
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9999966336589717,
+        "max_abs_diff_vs_ref": 0.01953125,
+        "top1_match_ref": true,
+        "hf_top1": 198,
+        "cu_top1": 198
+      },
+      "cross_page_decode": {
+        "page_size": 16,
+        "steps_crossed": [
+          15,
+          16,
+          17
+        ],
+        "cosine_vs_single_page": 1.0000000000000002,
+        "max_abs_diff_vs_single_page": 0.0,
+        "cosine_vs_uncached": 0.999999315018946,
+        "max_abs_diff_vs_uncached": 0.009765625,
+        "cosine_vs_hf_cached_s15_s16_s17": [
+          0.9999993193357808,
+          0.9999991142844353,
+          0.9999979133643516
+        ],
+        "top1_match_hf_s17": true,
+        "cuda_sync_debug_error_clean": true
+      },
+      "cuda_graph": {
+        "claimed": false
+      },
+      "audit_prefill": {
+        "architecture": "phi",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "layernorm_kernel": 25,
+          "gemm_fp16_splitk_kernel": 120,
+          "splitk_reduce_bias_fp16_kernel": 120,
+          "rope_kernel": 48,
+          "attention_gqa_kernel": 24,
+          "ew_add_kernel": 48,
+          "gemm_fp16_bias_kernel": 25,
+          "gelu_forward_kernel": 24
+        },
+        "total_cutile_launches": 435,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 967,
+          "aten.detach.default": 5,
+          "aten.transpose.int": 96,
+          "aten.slice.Tensor": 192,
+          "aten.clone.default": 96,
+          "aten.cat.default": 48,
+          "aten.expand.default": 48
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 266,
+          "aten.empty_like.default": 169
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 24,
+          "output_stage": 1
+        }
+      },
+      "audit_decode": {
+        "architecture": "phi",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "layernorm_kernel": 25,
+          "gemm_fp16_splitk_kernel": 145,
+          "splitk_reduce_bias_fp16_kernel": 145,
+          "rope_kernel": 48,
+          "attention_gqa_kernel": 24,
+          "ew_add_kernel": 48,
+          "gelu_forward_kernel": 24
+        },
+        "total_cutile_launches": 460,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 967,
+          "aten.transpose.int": 96,
+          "aten.slice.Tensor": 288,
+          "aten.clone.default": 48,
+          "aten.cat.default": 96,
+          "aten.alias.default": 96,
+          "aten.copy_.default": 48,
+          "aten.expand.default": 48
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 291,
+          "aten.empty_like.default": 169
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 24,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "pixart_sigma_xl_2_256",
+      "family": "diffusion",
+      "checkpoint": "PixArt-alpha/PixArt-Sigma-XL-2-256x256",
+      "dtype_or_quant": "float16",
+      "stages_covered": "native denoiser (patch + AdaLN-Single + cap_proj + 28L self/cross-attn + unpatchify) + 10-step host DDIM CFG",
+      "execution_scope": "native_denoiser_only (host/PyTorch DDIMScheduler + CFG blend; T5/VAE excluded)",
+      "native_scope_note": "PixArt denoiser runs 100% natively in CuTile; CFG blend & DDIMScheduler step run in host/PyTorch; T5/VAE excluded.",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "diffusion_single_step_cosine": {
+          "raw_value": 0.9999989968398797,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "diffusion_multistep_denoised_cosine": {
+          "raw_value": 0.9986915220809639,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "single_step_cos": 0.9999989968398797,
+        "single_step_max_abs_diff": 0.01025390625
+      },
+      "final_output_parity": {
+        "ddim_10step_denoised_cos": 0.9986915220809639,
+        "ddim_10step_max_abs_diff": 0.71710205078125
+      },
+      "audit_denoiser_step": {
+        "architecture": "pixart",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gemm_fp16_kernel": 1,
+          "ew_add_kernel": 85,
+          "timestep_embed_kernel": 1,
+          "gemm_fp16_bias_kernel": 170,
+          "silu_forward_kernel": 2,
+          "gemm_fp16_splitk_kernel": 60,
+          "splitk_reduce_bias_fp16_kernel": 60,
+          "gelu_forward_kernel": 29,
+          "layernorm_noaffine_kernel": 57,
+          "attention_gqa_kernel": 56
+        },
+        "total_cutile_launches": 521,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 1546,
+          "aten.permute.default": 2,
+          "aten.clone.default": 227,
+          "aten._unsafe_view.default": 1,
+          "aten.t.default": 1,
+          "aten.expand.default": 85,
+          "aten.unsqueeze.default": 198,
+          "aten.unbind.int": 56,
+          "aten.transpose.int": 224,
+          "aten.split.Tensor": 1
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 292,
+          "aten.add.Tensor": 144,
+          "aten.empty_like.default": 229,
+          "aten._to_copy.default": 1,
+          "aten.mul.Tensor": 113
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "diffusion_patch_embed": 1,
+          "diffusion_block": 28,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "qwen1_5_moe_a2_7b_gptq",
+      "family": "moe",
+      "checkpoint": "Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4",
+      "dtype_or_quant": "gptq_int4",
+      "stages_covered": "embed + 24L (60 experts top-4 + shared_expert_gate) + cross_page_decode + lm_head",
+      "reference_kind": "dequantized_cpu_bf16_transformers (Qwen2MoeForCausalLM)",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine_vs_transformers_cpu_bf16": {
+          "raw_value": 0.9993738739545455,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "final_cosine_vs_dequant_pt": {
+          "raw_value": 0.9999990671332869,
+          "comparator": ">=",
+          "threshold": 0.99,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999988192384851,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_max_abs_diff": {
+          "raw_value": 0.0244140625,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "block_0_cos": 0.9999405350257314
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9993738739545455,
+        "cosine_vs_dequant_pt": 0.9999990671332869,
+        "ref_source": "transformers_Qwen2MoeForCausalLM_cpu_bf16"
+      },
+      "cross_page_decode": {
+        "page_size": 16,
+        "steps_crossed": [
+          15,
+          16,
+          17
+        ],
+        "cosine_vs_uncached": 0.9999988192384851,
+        "max_abs_diff": 0.0244140625,
+        "cuda_sync_debug_error_clean": true
+      },
+      "cuda_graph": {
+        "claimed": false
+      },
+      "audit_prefill": {
+        "architecture": "qwen2_moe",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 49,
+          "gemm_dequant_kernel": 168,
+          "ew_add_kernel": 144,
+          "rope_kernel": 48,
+          "attention_gqa_kernel": 24,
+          "cutile_moe_router_topk_kernel": 24,
+          "cutile_moe_bucket_kernel": 24,
+          "moe_grouped_gemm_int4_kernel": 72,
+          "silu_forward_kernel": 48,
+          "ew_mul_kernel": 72,
+          "cutile_moe_scatter_combine_kernel": 24,
+          "gemm_fp16_splitk_kernel": 24,
+          "splitk_reduce_fp16_kernel": 24,
+          "sigmoid_forward_kernel": 24,
+          "gemm_fp16_kernel": 1
+        },
+        "total_cutile_launches": 771,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 1686,
+          "aten.detach.default": 5,
+          "aten.expand.default": 216,
+          "aten.clone.default": 216,
+          "aten.transpose.int": 96,
+          "aten.slice.Tensor": 144,
+          "aten.alias.default": 72,
+          "aten.copy_.default": 48
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 386,
+          "aten.empty_like.default": 409,
+          "aten.zeros.default": 96
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "moe_block": 24,
+          "output_stage": 1
+        }
+      },
+      "audit_decode": {
+        "architecture": "qwen2_moe",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 49,
+          "gemm_dequant_splitk_kernel": 168,
+          "splitk_reduce_fp16_kernel": 193,
+          "ew_add_kernel": 144,
+          "rope_kernel": 48,
+          "attention_gqa_kernel": 24,
+          "moe_router_splitk_kernel": 24,
+          "moe_router_reduce_topk_kernel": 24,
+          "moe_indexed_swiglu_splitk_kernel": 24,
+          "moe_splitk_reduce_swiglu_kernel": 24,
+          "moe_indexed_down_splitk_kernel": 24,
+          "moe_splitk_reduce_weighted_add_kernel": 24,
+          "silu_forward_kernel": 24,
+          "ew_mul_kernel": 48,
+          "gemm_fp16_splitk_kernel": 25,
+          "sigmoid_forward_kernel": 24
+        },
+        "total_cutile_launches": 892,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 1614,
+          "aten.expand.default": 216,
+          "aten.transpose.int": 96,
+          "aten.slice.Tensor": 240,
+          "aten.alias.default": 168,
+          "aten.copy_.default": 96,
+          "aten.cat.default": 48,
+          "aten.clone.default": 24
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 459,
+          "aten.empty_like.default": 361,
+          "aten._to_copy.default": 24,
+          "aten.zeros.default": 48
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "moe_block": 24,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "qwen2_5_0_5b",
+      "family": "decoder_only",
+      "checkpoint": "Qwen/Qwen2.5-0.5B",
+      "dtype_or_quant": "float16",
+      "stages_covered": "embed + 24L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999983521308258,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_0_cosine": {
+          "raw_value": 0.9999997791308471,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "block_mid_cosine": {
+          "raw_value": 0.9999983210432029,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_norm_cosine": {
+          "raw_value": 0.9999988037789506,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cross_page_vs_uncached_cosine": {
+          "raw_value": 0.9999974500489464,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_cosine": {
+          "raw_value": 1.0000000000000002,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cross_page_vs_single_page_max_abs_diff": {
+          "raw_value": 0.0,
+          "comparator": "<=",
+          "threshold": 0.05,
+          "passed": true
+        },
+        "cached_decode_vs_hf_min_cosine": {
+          "raw_value": 0.999995549202081,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "cuda_sync_debug_error_clean": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        },
+        "cuda_graph_token_matches": {
+          "raw_value": 96,
+          "comparator": "==",
+          "threshold": 96,
+          "passed": true
+        },
+        "cuda_graph_min_logits_cosine": {
+          "raw_value": 0.9999999999999998,
+          "comparator": ">=",
+          "threshold": 0.999,
+          "passed": true
+        },
+        "cuda_graph_fallback_count": {
+          "raw_value": 0,
+          "comparator": "==",
+          "threshold": 0,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "block_0_cos": 0.9999997791308471,
+        "block_mid_cos": 0.9999983210432029,
+        "final_norm_cos": 0.9999988037789506
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9999983521308258,
+        "max_abs_diff_vs_ref": 0.025390625,
+        "top1_match_ref": true,
+        "hf_top1": 62,
+        "cu_top1": 62
+      },
+      "cross_page_decode": {
+        "page_size": 16,
+        "steps_crossed": [
+          15,
+          16,
+          17
+        ],
+        "cosine_vs_single_page": 1.0000000000000002,
+        "max_abs_diff_vs_single_page": 0.0,
+        "cosine_vs_uncached": 0.9999974500489464,
+        "max_abs_diff_vs_uncached": 0.03466796875,
+        "cosine_vs_hf_cached_s15_s16_s17": [
+          0.9999976448942944,
+          0.999995549202081,
+          0.9999985420424391
+        ],
+        "top1_match_hf_s17": true,
+        "cuda_sync_debug_error_clean": true
+      },
+      "cuda_graph": {
+        "id": "qwen2_5_0_5b",
+        "checkpoint": "Qwen/Qwen2.5-0.5B",
+        "runtime_class": "NativeFP16DecoderRuntime",
+        "comparison": "bucketed CUDA Graph replay (use_graph=True) vs eager cuTile execution",
+        "claimed": true,
+        "graph_captured": true,
+        "graph_replayed": true,
+        "captured_graph_buckets": [
+          256
+        ],
+        "graph_fallback_count": 0,
+        "replay_forbidden_aten": 0,
+        "total_token_matches": 96,
+        "total_token_steps": 96,
+        "token_parity": "96/96",
+        "global_min_logits_cosine_fp64": 0.9999999999999998,
+        "global_max_logits_abs_diff": 0.0,
+        "prompts": [
+          {
+            "prompt_name": "page_boundary_prefix_19",
+            "prompt_len": 19,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999999,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "multi_page_prefix_48",
+            "prompt_len": 48,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 0.9999999999999998,
+            "max_logits_abs_diff": 0.0
+          },
+          {
+            "prompt_name": "bench_prefix_64",
+            "prompt_len": 64,
+            "steps": 32,
+            "exact_token_matches": "32/32",
+            "min_logits_cosine_fp64": 1.0,
+            "max_logits_abs_diff": 0.0
+          }
+        ]
+      },
+      "audit_prefill": {
+        "architecture": "qwen2",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 49,
+          "gemm_fp16_bias_kernel": 72,
+          "rope_kernel": 48,
+          "attention_gqa_kernel": 24,
+          "gemm_fp16_kernel": 73,
+          "ew_add_kernel": 48,
+          "silu_forward_kernel": 24,
+          "ew_mul_kernel": 24,
+          "gemm_fp16_splitk_kernel": 24,
+          "splitk_reduce_fp16_kernel": 24
+        },
+        "total_cutile_launches": 411,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 1062,
+          "aten.detach.default": 5,
+          "aten.transpose.int": 96,
+          "aten.slice.Tensor": 96,
+          "aten.clone.default": 96,
+          "aten.expand.default": 72
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 194,
+          "aten.empty_like.default": 217
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 24,
+          "output_stage": 1
+        }
+      },
+      "audit_decode": {
+        "architecture": "qwen2",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 49,
+          "gemm_fp16_splitk_kernel": 169,
+          "splitk_reduce_bias_fp16_kernel": 72,
+          "rope_kernel": 48,
+          "attention_gqa_kernel": 24,
+          "splitk_reduce_fp16_kernel": 97,
+          "ew_add_kernel": 48,
+          "silu_forward_kernel": 24,
+          "ew_mul_kernel": 24
+        },
+        "total_cutile_launches": 556,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 1062,
+          "aten.transpose.int": 96,
+          "aten.slice.Tensor": 192,
+          "aten.alias.default": 96,
+          "aten.copy_.default": 48,
+          "aten.cat.default": 48,
+          "aten.expand.default": 72
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 339,
+          "aten.empty_like.default": 217
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 24,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "siglip_base_patch16_224",
+      "family": "vision",
+      "checkpoint": "google/siglip-base-patch16-224",
+      "dtype_or_quant": "float16",
+      "stages_covered": "patch_embed + 12L encoder + post_LN + MAP attention pooling head",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "encoder_last_hidden_cosine": {
+          "raw_value": 0.9999708474870785,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "final_pooler_cosine": {
+          "raw_value": 0.9999993990448578,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "encoder_last_hidden_cos": 0.9999708474870785
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9999993990448578,
+        "max_abs_diff_vs_ref": 0.0029296875
+      },
+      "audit_forward": {
+        "architecture": "siglip_vision",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gemm_fp16_kernel": 1,
+          "layernorm_kernel": 26,
+          "gemm_fp16_bias_kernel": 50,
+          "attention_gqa_kernel": 13,
+          "gelu_forward_kernel": 13,
+          "gemm_fp16_splitk_kernel": 4,
+          "splitk_reduce_bias_fp16_kernel": 4,
+          "ew_add_kernel": 1
+        },
+        "total_cutile_launches": 112,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 326,
+          "aten.permute.default": 1,
+          "aten.clone.default": 52,
+          "aten._unsafe_view.default": 1,
+          "aten.t.default": 1,
+          "aten.alias.default": 1,
+          "aten.detach.default": 5,
+          "aten.unbind.int": 12,
+          "aten.transpose.int": 52,
+          "aten.expand.default": 2,
+          "aten.select.int": 1
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 59,
+          "aten.add.Tensor": 26,
+          "aten.empty_like.default": 53
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "vision_patch_embed": 1,
+          "vit_encoder_block": 12,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "smolvlm_256m",
+      "family": "multimodal",
+      "checkpoint": "HuggingFaceTB/SmolVLM-256M-Instruct",
+      "dtype_or_quant": "float16",
+      "stages_covered": "SigLIP 12L + pixel_shuffle(4) linear + 64 <image> scatter + 30L Llama-3 cached text decode",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "multimodal_prefill_cosine": {
+          "raw_value": 0.9999944949081916,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "multimodal_cached_decode_cosine": {
+          "raw_value": 0.9999995062816732,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "image_conditioning_delta": {
+          "raw_value": 6.00390625,
+          "comparator": ">",
+          "threshold": 0.1,
+          "passed": true
+        },
+        "vision_skipped_on_decode_stage_counts": {
+          "raw_value": true,
+          "comparator": "==",
+          "threshold": true,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "vision_projected_shape": [
+          1,
+          64,
+          576
+        ]
+      },
+      "final_output_parity": {
+        "prefill_cos": 0.9999944949081916,
+        "cached_decode_cos": 0.9999995062816732,
+        "image_conditioning_delta": 6.00390625,
+        "vision_skipped_on_decode": true,
+        "prefill_stage_counts": {
+          "vision_patch_embed": 1,
+          "vision_encoder_block": 12,
+          "vision_post_layernorm": 1,
+          "multimodal_projector": 1,
+          "text_embedding": 1,
+          "decoder_block": 30,
+          "output_stage": 1
+        },
+        "decode_stage_counts": {
+          "text_embedding": 1,
+          "decoder_block": 30,
+          "output_stage": 1
+        }
+      },
+      "audit_prefill": {
+        "architecture": "idefics3",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gemm_fp16_kernel": 212,
+          "layernorm_kernel": 25,
+          "gemm_fp16_bias_kernel": 48,
+          "attention_gqa_kernel": 42,
+          "gelu_forward_kernel": 12,
+          "gemm_fp16_splitk_kernel": 1,
+          "splitk_reduce_fp16_kernel": 1,
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 61,
+          "rope_kernel": 60,
+          "ew_add_kernel": 60,
+          "silu_forward_kernel": 30,
+          "ew_mul_kernel": 30
+        },
+        "total_cutile_launches": 583,
+        "allowed_metadata_ops": {
+          "aten.eq.Scalar": 1,
+          "aten.index_put_.default": 1
+        },
+        "allowed_layout_ops": {
+          "aten.view.default": 1534,
+          "aten.permute.default": 3,
+          "aten.clone.default": 143,
+          "aten._unsafe_view.default": 3,
+          "aten.t.default": 1,
+          "aten.alias.default": 241,
+          "aten.unbind.int": 12,
+          "aten.transpose.int": 168,
+          "aten.detach.default": 6,
+          "aten.slice.Tensor": 540,
+          "aten.copy_.default": 300,
+          "aten.cat.default": 60,
+          "aten.expand.default": 90
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 263,
+          "aten.add.Tensor": 26,
+          "aten.empty_like.default": 320,
+          "aten.zeros.default": 150,
+          "aten.zeros_like.default": 150
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "vision_patch_embed": 1,
+          "vision_encoder_block": 12,
+          "vision_post_layernorm": 1,
+          "multimodal_projector": 1,
+          "text_embedding": 1,
+          "decoder_block": 30,
+          "output_stage": 1
+        }
+      },
+      "audit_decode": {
+        "architecture": "idefics3",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gather_rows_kernel": 1,
+          "rmsnorm_kernel": 61,
+          "gemm_fp16_splitk_kernel": 211,
+          "splitk_reduce_fp16_kernel": 211,
+          "rope_kernel": 60,
+          "attention_gqa_kernel": 30,
+          "ew_add_kernel": 60,
+          "silu_forward_kernel": 30,
+          "ew_mul_kernel": 30
+        },
+        "total_cutile_launches": 694,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 1236,
+          "aten.transpose.int": 120,
+          "aten.slice.Tensor": 240,
+          "aten.alias.default": 300,
+          "aten.copy_.default": 60,
+          "aten.cat.default": 60,
+          "aten.expand.default": 90
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 423,
+          "aten.empty_like.default": 271
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "text_embedding": 1,
+          "decoder_block": 30,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "speech2text_small_seq2seq",
+      "family": "audio_seq2seq",
+      "checkpoint": "facebook/s2t-small-librispeech-asr",
+      "dtype_or_quant": "float16",
+      "stages_covered": "conv_stem + 12L enc + 6L causal/cross_attn dec + 18-step greedy gen",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "audio_encoder_cosine_min": {
+          "raw_value": 0.9999591043039093,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "audio_decoder_logits_cosine_min": {
+          "raw_value": 0.9999994185901198,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "audio_greedy_token_match_min_ratio": {
+          "raw_value": 1.0,
+          "comparator": ">=",
+          "threshold": 0.9,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "encoder_hidden_cos": 0.9999591043039093,
+        "encoder_per_frame_cos_mean_fp64": 0.9999633076563995,
+        "encoder_per_frame_cos_min_fp64": 0.9998504232260508,
+        "encoder_max_abs_diff": 0.011627197265625,
+        "encoder_numel": 8192,
+        "decoder_prefill_logits_cos": 0.9999994185901198,
+        "decoder_prefill_logits_max_abs_diff": 0.02734375
+      },
+      "final_output_parity": {
+        "greedy_token_match": "19/19",
+        "match_ratio": 1.0
+      },
+      "audit_generate": {
+        "architecture": "speech2text_small_seq2seq",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "conv2d_implicit_gemm_kernel": 2,
+          "sigmoid_forward_kernel": 2,
+          "ew_mul_kernel": 2,
+          "scalar_mul_forward_kernel": 19,
+          "ew_add_kernel": 367,
+          "layernorm_kernel": 367,
+          "gemm_fp16_bias_kernel": 804,
+          "attention_gqa_kernel": 228,
+          "relu_forward_kernel": 120,
+          "gemm_fp16_splitk_kernel": 120,
+          "splitk_reduce_bias_fp16_kernel": 120,
+          "gather_rows_kernel": 18,
+          "gemm_fp16_kernel": 18
+        },
+        "total_cutile_launches": 2187,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.transpose.int": 710,
+          "aten.contiguous.default": 64,
+          "aten.unsqueeze.default": 23,
+          "aten.permute.default": 2,
+          "aten.view.default": 5611,
+          "aten.squeeze.dim": 2,
+          "aten.chunk.default": 2,
+          "aten.slice.Tensor": 439,
+          "aten.reshape.default": 960,
+          "aten.unbind.int": 12,
+          "aten.alias.default": 252,
+          "aten.copy_.default": 216,
+          "aten.cat.default": 216,
+          "aten.select.int": 55
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 1210,
+          "aten.empty_like.default": 1105,
+          "aten.view_as.default": 2,
+          "aten.expand_as.default": 19,
+          "aten.to.dtype_layout": 218,
+          "aten.zeros.default": 12,
+          "aten.zeros_like.default": 12,
+          "aten.to.dtype": 216,
+          "aten.argmax.default": 18,
+          "aten.resolve_conj.default": 1,
+          "aten.resolve_neg.default": 1,
+          "aten.item.default": 18
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": []
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "vit_base_patch16_224",
+      "family": "vision",
+      "checkpoint": "google/vit-base-patch16-224",
+      "dtype_or_quant": "float16",
+      "stages_covered": "patch_embed + 12L encoder + LN + 1000-class classifier",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "final_cosine": {
+          "raw_value": 0.9999993176795018,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "last_block_cosine": {
+          "raw_value": 0.9999979925201763,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "last_block_cos": 0.9999979925201763
+      },
+      "final_output_parity": {
+        "cosine_vs_ref": 0.9999993176795018,
+        "max_abs_diff_vs_ref": 0.0078125,
+        "top1_match_ref": true
+      },
+      "audit_forward": {
+        "architecture": "vit",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "gemm_fp16_kernel": 1,
+          "layernorm_kernel": 25,
+          "gemm_fp16_bias_kernel": 48,
+          "attention_gqa_kernel": 12,
+          "gelu_erf_forward_kernel": 12,
+          "gemm_fp16_splitk_kernel": 1,
+          "splitk_reduce_bias_fp16_kernel": 1
+        },
+        "total_cutile_launches": 100,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.view.default": 296,
+          "aten.permute.default": 1,
+          "aten.clone.default": 50,
+          "aten._unsafe_view.default": 1,
+          "aten.t.default": 1,
+          "aten.expand.default": 1,
+          "aten.cat.default": 1,
+          "aten.alias.default": 1,
+          "aten.detach.default": 4,
+          "aten.unbind.int": 12,
+          "aten.transpose.int": 48,
+          "aten.select.int": 1
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 51,
+          "aten.add.Tensor": 26,
+          "aten.empty_like.default": 49
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": [],
+        "stage_call_counts": {
+          "vision_patch_embed": 1,
+          "vit_encoder_block": 12,
+          "output_stage": 1
+        }
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    },
+    {
+      "id": "whisper_tiny_seq2seq",
+      "family": "audio_seq2seq",
+      "checkpoint": "openai/whisper-tiny",
+      "dtype_or_quant": "float16",
+      "stages_covered": "conv_stem + 4L enc + 4L causal/cross_attn dec + 18-step greedy gen",
+      "native_dispatch_verdict": "PASS",
+      "numerical_parity_verdict": "PASS",
+      "frozen_gate_evaluations": {
+        "audio_encoder_cosine_min": {
+          "raw_value": 0.999995544966713,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "audio_decoder_logits_cosine_min": {
+          "raw_value": 0.9999876048208934,
+          "comparator": ">=",
+          "threshold": 0.995,
+          "passed": true
+        },
+        "audio_greedy_token_match_min_ratio": {
+          "raw_value": 1.0,
+          "comparator": ">=",
+          "threshold": 0.9,
+          "passed": true
+        }
+      },
+      "intermediate_parity": {
+        "encoder_hidden_cos": 0.999995544966713,
+        "encoder_per_frame_cos_mean_fp64": 0.9999933592953615,
+        "encoder_per_frame_cos_min_fp64": 0.9996267668499974,
+        "encoder_max_abs_diff": 0.3046875,
+        "encoder_numel": 576000,
+        "decoder_prefill_logits_cos": 0.9999876048208934,
+        "decoder_prefill_logits_max_abs_diff": 0.015625
+      },
+      "final_output_parity": {
+        "greedy_token_match": "19/19",
+        "match_ratio": 1.0
+      },
+      "audit_generate": {
+        "architecture": "whisper_tiny_seq2seq",
+        "native_execution": true,
+        "allow_fallback": false,
+        "fallback_ops": [],
+        "cutile_kernel_launches": {
+          "conv2d_implicit_gemm_kernel": 2,
+          "gelu_erf_forward_kernel": 78,
+          "ew_add_kernel": 243,
+          "layernorm_kernel": 243,
+          "gemm_fp16_bias_kernel": 452,
+          "attention_gqa_kernel": 148,
+          "gemm_fp16_kernel": 94,
+          "gather_rows_kernel": 18,
+          "gemm_fp16_splitk_kernel": 72,
+          "splitk_reduce_bias_fp16_kernel": 72
+        },
+        "total_cutile_launches": 1422,
+        "allowed_metadata_ops": {},
+        "allowed_layout_ops": {
+          "aten.unsqueeze.default": 23,
+          "aten.permute.default": 2,
+          "aten.contiguous.default": 29,
+          "aten.view.default": 3579,
+          "aten.squeeze.dim": 2,
+          "aten.transpose.int": 459,
+          "aten.alias.default": 169,
+          "aten.reshape.default": 636,
+          "aten.unbind.int": 4,
+          "aten.slice.Tensor": 298,
+          "aten.copy_.default": 144,
+          "aten.cat.default": 144,
+          "aten.select.int": 55
+        },
+        "forbidden_compute_ops": {},
+        "total_forbidden_compute": 0,
+        "metadata_activation_ops": [],
+        "other_aten_ops": {
+          "aten.empty.memory_format": 838,
+          "aten.empty_like.default": 712,
+          "aten.expand_as.default": 19,
+          "aten.to.dtype_layout": 146,
+          "aten.zeros.default": 8,
+          "aten.zeros_like.default": 8,
+          "aten.to.dtype": 144,
+          "aten.argmax.default": 18,
+          "aten.resolve_conj.default": 1,
+          "aten.resolve_neg.default": 1,
+          "aten.item.default": 18
+        },
+        "graph_captured": false,
+        "graph_replayed": false,
+        "graph_replay_count": 0,
+        "notes": []
+      },
+      "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
+    }
+  ]
+}

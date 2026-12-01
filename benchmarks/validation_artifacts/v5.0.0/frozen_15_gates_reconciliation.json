@@ -1,0 +1,167 @@
+{
+  "tested_source_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+  "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d",
+  "v4_2_0_baseline_sha": "77f4ece010bb49bc257592cc9ad6b4647f61dbea",
+  "frozen_manifest": "benchmarks/validation_artifacts/v4.0.0/phase24_freeze/frozen_targets.json",
+  "gates_passed_count": 15,
+  "gates_total": 15,
+  "inproc_c64_tok_s": 3299.39,
+  "gates": [
+    {
+      "gate_id": "prefill_mistral7b_gptq.prefill_512_ms",
+      "description": "Mistral-7B-GPTQ Prefill S=512 (ms)",
+      "v4_0_0_rc2": 48.03,
+      "v4_2_0_measured": 53.899,
+      "v5_0_0_candidate_measured": 53.923,
+      "comparator": "<=",
+      "frozen_target": 55.0,
+      "passed": true
+    },
+    {
+      "gate_id": "prefill_mistral7b_gptq.c1_ttft_ms",
+      "description": "Mistral-7B-GPTQ C=1 TTFT (ms)",
+      "v4_0_0_rc2": 8.43,
+      "v4_2_0_measured": 6.54,
+      "v5_0_0_candidate_measured": 6.46,
+      "comparator": "<=",
+      "frozen_target": 10.5,
+      "passed": true
+    },
+    {
+      "gate_id": "small_lm_qwen25_05b.prefill_512_ms",
+      "description": "Qwen2.5-0.5B Prefill S=512 (ms)",
+      "v4_0_0_rc2": 5.39,
+      "v4_2_0_measured": 4.151,
+      "v5_0_0_candidate_measured": 4.147,
+      "comparator": "<=",
+      "frozen_target": 8.0,
+      "passed": true
+    },
+    {
+      "gate_id": "small_lm_qwen25_05b.c1_decode_tok_s",
+      "description": "Qwen2.5-0.5B C=1 Decode (tok/s)",
+      "v4_0_0_rc2": 892.75,
+      "v4_2_0_measured": 828.4,
+      "v5_0_0_candidate_measured": 828.01,
+      "comparator": ">=",
+      "frozen_target": 500.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c1_tok_s",
+      "description": "Mistral-7B-GPTQ C=1 Decode (tok/s)",
+      "v4_0_0_rc2": 241.0,
+      "v4_2_0_measured": 250.74,
+      "v5_0_0_candidate_measured": 251.33,
+      "comparator": ">=",
+      "frozen_target": 220.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c4_tok_s",
+      "description": "Mistral-7B-GPTQ C=4 Decode (tok/s)",
+      "v4_0_0_rc2": 815.9,
+      "v4_2_0_measured": 919.9,
+      "v5_0_0_candidate_measured": 919.23,
+      "comparator": ">=",
+      "frozen_target": 800.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c16_tok_s",
+      "description": "Mistral-7B-GPTQ C=16 Decode (tok/s)",
+      "v4_0_0_rc2": 2917.4,
+      "v4_2_0_measured": 3363.49,
+      "v5_0_0_candidate_measured": 3355.41,
+      "comparator": ">=",
+      "frozen_target": 2850.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c1_itl_p50_ms",
+      "description": "Mistral-7B-GPTQ C=1 ITL p50 (ms)",
+      "v4_0_0_rc2": 4.15,
+      "v4_2_0_measured": 3.99,
+      "v5_0_0_candidate_measured": 3.98,
+      "comparator": "<=",
+      "frozen_target": 4.5,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mixtral_8x7b_gptq.c1_tok_s",
+      "description": "Mixtral-8x7B-GPTQ C=1 Decode (tok/s)",
+      "v4_0_0_rc2": 69.25,
+      "v4_2_0_measured": 138.29,
+      "v5_0_0_candidate_measured": 138.68,
+      "comparator": ">=",
+      "frozen_target": 62.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mixtral_8x7b_gptq.routing_host_syncs_per_step",
+      "description": "Mixtral-8x7B-GPTQ Routing Host Syncs / Step",
+      "v4_0_0_rc2": 0.0,
+      "v4_2_0_measured": 0.0,
+      "v5_0_0_candidate_measured": 0.0,
+      "comparator": "<=",
+      "frozen_target": 0.0,
+      "passed": true
+    },
+    {
+      "gate_id": "memory_and_fp8_kv.fp8_bytes_per_token",
+      "description": "FP8 KV Bytes/tok/layer (H_kv=8, D=128)",
+      "v4_0_0_rc2": 2056.0,
+      "v4_2_0_measured": 2056.0,
+      "v5_0_0_candidate_measured": 2056.0,
+      "comparator": "<=",
+      "frozen_target": 2056.0,
+      "passed": true
+    },
+    {
+      "gate_id": "memory_and_fp8_kv.mistral_vram_mb",
+      "description": "Mistral-7B-GPTQ Peak VRAM (MB)",
+      "v4_0_0_rc2": 8592.0,
+      "v4_2_0_measured": 8616.6,
+      "v5_0_0_candidate_measured": 8616.6,
+      "comparator": "<=",
+      "frozen_target": 8800.0,
+      "passed": true
+    },
+    {
+      "gate_id": "memory_and_fp8_kv.32l_32k_fp8_ms_per_step",
+      "description": "32L 32K FP8 Decode Step Latency (ms)",
+      "v4_0_0_rc2": 3.59,
+      "v4_2_0_measured": 3.821,
+      "v5_0_0_candidate_measured": 3.8255,
+      "comparator": "<=",
+      "frozen_target": 3.86,
+      "passed": true
+    },
+    {
+      "gate_id": "http_serving_c64_nonstream.http_nonstream_pct",
+      "description": "HTTP Non-Streaming C=64 Efficiency (%)",
+      "v4_0_0_rc2": 88.77,
+      "v4_2_0_measured": 88.79,
+      "v5_0_0_candidate_measured": 90.5,
+      "comparator": ">=",
+      "frozen_target": 88.0,
+      "passed": true
+    },
+    {
+      "gate_id": "http_serving_c64_nonstream.http_nonstream_c64_tok_s",
+      "description": "HTTP Non-Streaming C=64 Throughput (tok/s)",
+      "v4_0_0_rc2": 2947.99,
+      "v4_2_0_measured": 2930.15,
+      "v5_0_0_candidate_measured": 2986.09,
+      "comparator": ">=",
+      "frozen_target": 2610.0,
+      "passed": true
+    }
+  ],
+  "supplementary_non_frozen_serving": {
+    "http_stream_c64_tok_s_med": 2907.76,
+    "http_stream_c64_pct_med": 88.13,
+    "note": "Supplementary SSE telemetry; does NOT replace any frozen gate."
+  },
+  "all_passed": true
+}
