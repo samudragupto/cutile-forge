@@ -1,0 +1,101 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/arrhat/cutile-forge/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /var/tmp/arrhat_models/cutile_forge_p29
+configfile: pyproject.toml
+plugins: timeout-2.4.0, anyio-4.16.0, platformdirs-4.14.7
+timeout: 30.0s
+timeout method: signal
+timeout func_only: False
+collecting ... collected 8 items
+
+tests/test_phase29a_prefix_repros.py::test_29a_1_hit_equals_miss_and_real_block_sharing_fp16_bf16_fp8 FAILED [ 12%]
+tests/test_phase29a_prefix_repros.py::test_29a_2_forced_hash_collision_and_canonical_metadata_verification FAILED [ 25%]
+tests/test_phase29a_prefix_repros.py::test_29a_3_position_offset_correctness FAILED [ 37%]
+tests/test_phase29a_prefix_repros.py::test_29a_4_reference_counting_live_sequences FAILED [ 50%]
+tests/test_phase29a_prefix_repros.py::test_29a_5_copy_on_write_shared_block FAILED [ 62%]
+tests/test_phase29a_prefix_repros.py::test_29a_6_eviction_under_pressure_preserves_live_and_lru FAILED [ 75%]
+tests/test_phase29a_prefix_repros.py::test_29a_7_tenant_and_namespace_isolation_concurrent FAILED [ 87%]
+tests/test_phase29a_prefix_repros.py::test_29a_8_block_boundary_alignment_exact_full_blocks FAILED [100%]
+
+=================================== FAILURES ===================================
+_______ test_29a_1_hit_equals_miss_and_real_block_sharing_fp16_bf16_fp8 ________
+tests/test_phase29a_prefix_repros.py:233: in test_29a_1_hit_equals_miss_and_real_block_sharing_fp16_bf16_fp8
+    assert (
+E   AssertionError: ContinuousBatchScheduler + BlockRadixPrefixCache hit did not skip prefix prefill tokens!
+E   assert 0 >= 64
+E    +  where 0 = <built-in method get of dict object at 0x70078bccce80>('prefix_cache_saved_tokens', 0)
+E    +    where <built-in method get of dict object at 0x70078bccce80> = {'batches_executed': 16, 'batch_size_sum': 16, 'batch_size_max': 1, 'queue_wait_ms_sum': 7.487707014661282, 'queue_wait_ms_max': 6.519704009406269, 'active_kv_slots': 0, 'free_kv_slots': 4, 'prefix_cache_hits': 1, 'prefix_cache_misses': 1, 'prefix_cache_saved_tokens': 0}.get
+---------------------------- Captured stderr setup -----------------------------
+W1201 15:26:35.061000 686896 torch/utils/_pytree.py:646] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1201 15:26:35.075000 686896 torch/utils/_pytree.py:646] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 6091.98it/s]
+------------------------------ Captured log setup ------------------------------
+WARNING  torch.utils._pytree:_pytree.py:646 <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+WARNING  torch.utils._pytree:_pytree.py:646 <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+_____ test_29a_2_forced_hash_collision_and_canonical_metadata_verification _____
+tests/test_phase29a_prefix_repros.py:265: in test_29a_2_forced_hash_collision_and_canonical_metadata_verification
+    assert hasattr(meta_a0, "token_ids") and meta_a0.token_ids == tuple(
+E   AssertionError: BlockMeta does not store canonical block token_ids for collision verification
+E   assert (False)
+E    +  where False = hasattr(_BlockMeta(block_id=0, state=<BlockState.SHARED: 'shared'>, ref_count=1, owners={'req_a'}, retire_event=None, prefix_key=(PrefixNamespace(tenant_id='t1', model_revision='default', adapter_id='', kv_dtype='fp16', kv_layout='paged_bh_sd', rope_config_hash='', sliding_window=0, multimodal_hash=''), 0, (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)), offloaded=False, host_k=None, host_v=None, host_k_sc=None, host_v_sc=None), 'token_ids')
+____________________ test_29a_3_position_offset_correctness ____________________
+tests/test_phase29a_prefix_repros.py:284: in test_29a_3_position_offset_correctness
+    m_len, m_kv, _ = rc.match_prefix(toks, tenant_id="t1", pos_offset=16)  # type: ignore[call-arg]
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: RadixPrefixCache.match_prefix() got an unexpected keyword argument 'pos_offset'
+_________________ test_29a_4_reference_counting_live_sequences _________________
+tests/test_phase29a_prefix_repros.py:314: in test_29a_4_reference_counting_live_sequences
+    assert hasattr(rc, "pin") or hasattr(
+E   AssertionError: RadixPrefixCache lacks live-sequence reference counting / pinning API
+E   assert (False or False)
+E    +  where False = hasattr(<cutile_forge.engine.radix_cache.RadixPrefixCache object at 0x70078bb16480>, 'pin')
+E    +  and   False = hasattr(<cutile_forge.engine.radix_cache.RadixPrefixCache object at 0x70078bb16480>, 'acquire_ref')
+____________________ test_29a_5_copy_on_write_shared_block _____________________
+tests/test_phase29a_prefix_repros.py:345: in test_29a_5_copy_on_write_shared_block
+    assert torch.equal(
+E   AssertionError: Write to shared block by seq_a corrupted seq_b's Key cache!
+E   assert False
+E    +  where False = <built-in method equal of type object at 0x700a7fecc2e0>(tensor([[[[3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          ...,\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.]],\n\n         [[3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          ...,\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.]]]], device='cuda:0',\n       dtype=torch.float16), tensor([[[[3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          ...,\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.]],\n\n         [[3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          ...,\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.]]]], device='cuda:0',\n       dtype=torch.float16))
+E    +    where <built-in method equal of type object at 0x700a7fecc2e0> = torch.equal
+__________ test_29a_6_eviction_under_pressure_preserves_live_and_lru ___________
+tests/test_phase29a_prefix_repros.py:381: in test_29a_6_eviction_under_pressure_preserves_live_and_lru
+    assert (
+E   AssertionError: Eviction under pressure evicted MRU-hit block U1 instead of LRU block U2!
+E   assert 0 == 16
+_____________ test_29a_7_tenant_and_namespace_isolation_concurrent _____________
+tests/test_phase29a_prefix_repros.py:451: in test_29a_7_tenant_and_namespace_isolation_concurrent
+    assert (
+E   AssertionError: ContinuousBatchScheduler dropped prefix_namespace_kwargs on block_pool path, leaking rev_a blocks into rev_b!
+E   assert 2 == 0
+E    +  where 2 = <cutile_forge.engine.radix_cache.BlockRadixPrefixCache object at 0x70078bb11250>.block_hits
+____________ test_29a_8_block_boundary_alignment_exact_full_blocks _____________
+tests/test_phase29a_prefix_repros.py:508: in test_29a_8_block_boundary_alignment_exact_full_blocks
+    assert (
+E   AssertionError: Exact-boundary 32-token prompt only cached 16 tokens instead of 32!
+E   assert 16 == 32
+=========================== short test summary info ============================
+FAILED tests/test_phase29a_prefix_repros.py::test_29a_1_hit_equals_miss_and_real_block_sharing_fp16_bf16_fp8 - AssertionError: ContinuousBatchScheduler + BlockRadixPrefixCache hit did not skip prefix prefill tokens!
+assert 0 >= 64
+ +  where 0 = <built-in method get of dict object at 0x70078bccce80>('prefix_cache_saved_tokens', 0)
+ +    where <built-in method get of dict object at 0x70078bccce80> = {'batches_executed': 16, 'batch_size_sum': 16, 'batch_size_max': 1, 'queue_wait_ms_sum': 7.487707014661282, 'queue_wait_ms_max': 6.519704009406269, 'active_kv_slots': 0, 'free_kv_slots': 4, 'prefix_cache_hits': 1, 'prefix_cache_misses': 1, 'prefix_cache_saved_tokens': 0}.get
+FAILED tests/test_phase29a_prefix_repros.py::test_29a_2_forced_hash_collision_and_canonical_metadata_verification - AssertionError: BlockMeta does not store canonical block token_ids for collision verification
+assert (False)
+ +  where False = hasattr(_BlockMeta(block_id=0, state=<BlockState.SHARED: 'shared'>, ref_count=1, owners={'req_a'}, retire_event=None, prefix_key=(PrefixNamespace(tenant_id='t1', model_revision='default', adapter_id='', kv_dtype='fp16', kv_layout='paged_bh_sd', rope_config_hash='', sliding_window=0, multimodal_hash=''), 0, (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)), offloaded=False, host_k=None, host_v=None, host_k_sc=None, host_v_sc=None), 'token_ids')
+FAILED tests/test_phase29a_prefix_repros.py::test_29a_3_position_offset_correctness - TypeError: RadixPrefixCache.match_prefix() got an unexpected keyword argument 'pos_offset'
+FAILED tests/test_phase29a_prefix_repros.py::test_29a_4_reference_counting_live_sequences - AssertionError: RadixPrefixCache lacks live-sequence reference counting / pinning API
+assert (False or False)
+ +  where False = hasattr(<cutile_forge.engine.radix_cache.RadixPrefixCache object at 0x70078bb16480>, 'pin')
+ +  and   False = hasattr(<cutile_forge.engine.radix_cache.RadixPrefixCache object at 0x70078bb16480>, 'acquire_ref')
+FAILED tests/test_phase29a_prefix_repros.py::test_29a_5_copy_on_write_shared_block - AssertionError: Write to shared block by seq_a corrupted seq_b's Key cache!
+assert False
+ +  where False = <built-in method equal of type object at 0x700a7fecc2e0>(tensor([[[[3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          ...,\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.]],\n\n         [[3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          ...,\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.]]]], device='cuda:0',\n       dtype=torch.float16), tensor([[[[3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          ...,\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.]],\n\n         [[3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          ...,\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.],\n          [3., 3., 3.,  ..., 3., 3., 3.]]]], device='cuda:0',\n       dtype=torch.float16))
+ +    where <built-in method equal of type object at 0x700a7fecc2e0> = torch.equal
+FAILED tests/test_phase29a_prefix_repros.py::test_29a_6_eviction_under_pressure_preserves_live_and_lru - AssertionError: Eviction under pressure evicted MRU-hit block U1 instead of LRU block U2!
+assert 0 == 16
+FAILED tests/test_phase29a_prefix_repros.py::test_29a_7_tenant_and_namespace_isolation_concurrent - AssertionError: ContinuousBatchScheduler dropped prefix_namespace_kwargs on block_pool path, leaking rev_a blocks into rev_b!
+assert 2 == 0
+ +  where 2 = <cutile_forge.engine.radix_cache.BlockRadixPrefixCache object at 0x70078bb11250>.block_hits
+FAILED tests/test_phase29a_prefix_repros.py::test_29a_8_block_boundary_alignment_exact_full_blocks - AssertionError: Exact-boundary 32-token prompt only cached 16 tokens instead of 32!
+assert 16 == 32
+============================== 8 failed in 3.56s ===============================
