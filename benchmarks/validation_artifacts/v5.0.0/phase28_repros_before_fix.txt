@@ -1,0 +1,47 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /var/tmp/arrhat_models/cutile_forge_p28
+configfile: pyproject.toml
+plugins: timeout-2.4.0, anyio-4.16.0, platformdirs-4.14.7
+collected 6 items
+
+tests/test_phase28_repros.py FFFFFF                                      [100%]
+
+=================================== FAILURES ===================================
+__________ test_repro_openai_request_params_and_finish_reason_length ___________
+tests/test_phase28_repros.py:47: in test_repro_openai_request_params_and_finish_reason_length
+    assert resp.status_code == 200, resp.text
+E   AssertionError: {"detail":[{"type":"extra_forbidden","loc":["body","max_completion_tokens"],"msg":"Extra inputs are not permitted","input":4},{"type":"extra_forbidden","loc":["body","stop"],"msg":"Extra inputs are not permitted","input":["NEVER"]}]}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Content]>.status_code
+_____________ test_repro_unknown_model_routing_and_ready_endpoint ______________
+tests/test_phase28_repros.py:60: in test_repro_unknown_model_routing_and_ready_endpoint
+    assert r_ready.status_code == 200
+E   assert 404 == 200
+E    +  where 404 = <Response [404 Not Found]>.status_code
+________ test_repro_model_registry_lifecycle_drain_unload_and_rollback _________
+tests/test_phase28_repros.py:75: in test_repro_model_registry_lifecycle_drain_unload_and_rollback
+    from cutile_forge.server.model_manager import (  # type: ignore[import-not-found]
+E   ModuleNotFoundError: No module named 'cutile_forge.server.model_manager'
+_______ test_repro_fp16_runtime_slot_batching_and_scheduler_prefix_reuse _______
+tests/test_phase28_repros.py:92: in test_repro_fp16_runtime_slot_batching_and_scheduler_prefix_reuse
+    assert hasattr(NativeFP16DecoderRuntime, "prefill_into_slots")
+E   AssertionError: assert False
+E    +  where False = hasattr(<class 'cutile_forge.runtime.native_fp16_engine.NativeFP16DecoderRuntime'>, 'prefill_into_slots')
+____________ test_repro_scheduler_request_timeout_and_queue_budget _____________
+tests/test_phase28_repros.py:105: in test_repro_scheduler_request_timeout_and_queue_budget
+    assert "request_timeout_s" in sig_app.parameters
+E   assert 'request_timeout_s' in mappingproxy(OrderedDict({'engine': <Parameter "engine: 'Any'">, 'tokenizer': <Parameter "tokenizer: 'Any | None' = No...r "block_pool: 'Any | None' = None">, 'scheduler': <Parameter "scheduler: 'ContinuousBatchScheduler | None' = None">}))
+E    +  where mappingproxy(OrderedDict({'engine': <Parameter "engine: 'Any'">, 'tokenizer': <Parameter "tokenizer: 'Any | None' = No...r "block_pool: 'Any | None' = None">, 'scheduler': <Parameter "scheduler: 'ContinuousBatchScheduler | None' = None">})) = <Signature (engine: 'Any', tokenizer: 'Any | None' = None, model_id: 'str' = 'mistral-7b-4bit', max_batch_size: 'int' ...kens: 'int' = 2048, block_pool: 'Any | None' = None, scheduler: 'ContinuousBatchScheduler | None' = None) -> 'FastAPI'>.parameters
+____________ test_repro_bounded_autotuner_model_keying_and_rollback ____________
+tests/test_phase28_repros.py:112: in test_repro_bounded_autotuner_model_keying_and_rollback
+    from cutile_forge.server.observability import (  # type: ignore[import-not-found]
+E   ModuleNotFoundError: No module named 'cutile_forge.server.observability'
+=========================== short test summary info ============================
+FAILED tests/test_phase28_repros.py::test_repro_openai_request_params_and_finish_reason_length
+FAILED tests/test_phase28_repros.py::test_repro_unknown_model_routing_and_ready_endpoint
+FAILED tests/test_phase28_repros.py::test_repro_model_registry_lifecycle_drain_unload_and_rollback
+FAILED tests/test_phase28_repros.py::test_repro_fp16_runtime_slot_batching_and_scheduler_prefix_reuse
+FAILED tests/test_phase28_repros.py::test_repro_scheduler_request_timeout_and_queue_budget
+FAILED tests/test_phase28_repros.py::test_repro_bounded_autotuner_model_keying_and_rollback
+============================== 6 failed in 0.86s ===============================

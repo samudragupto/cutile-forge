@@ -1,0 +1,65 @@
+{
+  "campaign_phase": "phase28",
+  "target_version": "v5.0.0-candidate",
+  "baseline_tag": "v4.2.0",
+  "baseline_sha": "d52bffb9afce2a6962765de7b95aac878ad039bb",
+  "frozen_before_qualification": true,
+  "single_gpu_scope": true,
+  "phase27_distributed_status": "BLOCKED: hardware",
+  "container_runtime_note": "Docker daemon socket /var/run/docker.sock is permission-denied for non-root operator without sudo; runtime container execution expected BLOCKED.",
+  "openai_client_conformance": {
+    "reconnect_requests_min": 20,
+    "reconnect_success_rate": 1.0,
+    "finish_reason_length_exact": true,
+    "finish_reason_stop_exact": true,
+    "sse_include_usage_supported": true,
+    "unknown_model_http_status": 404,
+    "invalid_param_http_status": 400
+  },
+  "multi_model_single_gpu": {
+    "concurrent_resident_models_min": 2,
+    "models": [
+      "mistral-7b-4bit",
+      "qwen2.5-0.5b"
+    ],
+    "vram_budget_mb_max": 16384.0,
+    "interleaved_concurrency_min": 8,
+    "interleaved_greedy_parity_ratio": 1.0,
+    "cross_model_kv_hits_max": 0,
+    "drain_inflight_dropped_max": 0,
+    "unload_reclaimed_vram_mb_min": 500.0,
+    "rollback_preserves_active_model": true
+  },
+  "prefix_reuse_and_isolation": {
+    "multiturn_prefix_hits_min": 2,
+    "multiturn_warm_vs_cold_parity": 1.0,
+    "cross_tenant_hits_max": 0,
+    "spoofed_header_hits_max": 0,
+    "prompt_or_secret_leaks_in_logs_max": 0
+  },
+  "overload_timeout_and_boots": {
+    "overload_status": 429,
+    "kv_exhaustion_status": 503,
+    "timeout_status": 504,
+    "unhandled_500_errors_max": 0,
+    "post_cancel_active_slots_max": 0,
+    "post_cancel_leaked_blocks_max": 0,
+    "repeated_boots_clean_count": 3
+  },
+  "sustained_soak": {
+    "duration_seconds_min": 90.0,
+    "error_rate_max": 0.0,
+    "vram_drift_post_warmup_mb_max": 64.0,
+    "post_drain_inflight_max": 0,
+    "post_drain_active_slots_max": 0,
+    "post_drain_kv_blocks_used_max": 0
+  },
+  "frozen_v4_non_regression": {
+    "non_serving_gates_min_pass": 13,
+    "http_nonstream_c64_tok_s_min": 2610.0,
+    "http_nonstream_c64_vs_inproc_pct_min": 88.0,
+    "phase26_real_checkpoints_min_pass": 18,
+    "regress_full_min_pass": 3,
+    "regress_full_max_fail": 5
+  }
+}
