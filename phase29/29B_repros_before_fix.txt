@@ -1,0 +1,81 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/arrhat/cutile-forge/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /var/tmp/arrhat_models/cutile_forge_p29
+configfile: pyproject.toml
+plugins: timeout-2.4.0, anyio-4.16.0, platformdirs-4.14.7
+collecting ... collected 7 items
+
+tests/test_phase29b_scheduler_prefix_repros.py::test_29b_1_scheduler_exact_hit_miss_parity_fp16_bf16_fp8_and_64_blocks FAILED [ 14%]
+tests/test_phase29b_scheduler_prefix_repros.py::test_29b_2_http_concurrent_requests_share_same_physical_blocks FAILED [ 28%]
+tests/test_phase29b_scheduler_prefix_repros.py::test_29b_3_scheduler_forced_hash_collision_and_pos_offset_verification FAILED [ 42%]
+tests/test_phase29b_scheduler_prefix_repros.py::test_29b_4_copy_on_write_real_write_byte_identical_partner FAILED [ 57%]
+tests/test_phase29b_scheduler_prefix_repros.py::test_29b_5_http_trusted_tenant_isolation_and_unauth_default_disabled FAILED [ 71%]
+tests/test_phase29b_scheduler_prefix_repros.py::test_29b_6_scheduler_eviction_cancellation_and_cudagraph_reclamation_safety FAILED [ 85%]
+tests/test_phase29b_scheduler_prefix_repros.py::test_29b_7_http_fully_cached_identical_prompt_zero_mutation_exact_first_token FAILED [100%]
+
+=================================== FAILURES ===================================
+____ test_29b_1_scheduler_exact_hit_miss_parity_fp16_bf16_fp8_and_64_blocks ____
+tests/test_phase29b_scheduler_prefix_repros.py:242: in test_29b_1_scheduler_exact_hit_miss_parity_fp16_bf16_fp8_and_64_blocks
+    rt: Any = rt_cls(
+E   TypeError: NativeFP16DecoderRuntime.__init__() got an unexpected keyword argument 'block_pool'
+---------------------------- Captured stderr setup -----------------------------
+W1201 16:24:09.626000 700523 torch/utils/_pytree.py:646] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1201 16:24:09.641000 700523 torch/utils/_pytree.py:646] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 6515.02it/s]
+------------------------------ Captured log setup ------------------------------
+WARNING  torch.utils._pytree:_pytree.py:646 <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+WARNING  torch.utils._pytree:_pytree.py:646 <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+________ test_29b_2_http_concurrent_requests_share_same_physical_blocks ________
+tests/test_phase29b_scheduler_prefix_repros.py:316: in test_29b_2_http_concurrent_requests_share_same_physical_blocks
+    assert pool is not None, "HTTP serving scheduler must use a real DynamicBlockPool"
+E   AssertionError: HTTP serving scheduler must use a real DynamicBlockPool
+E   assert None is not None
+----------------------------- Captured stderr call -----------------------------
+[transformers] `torch_dtype` is deprecated! Use `dtype` instead!
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 6840.76it/s]
+------------------------------ Captured log call -------------------------------
+WARNING  transformers.configuration_utils:logging.py:340 `torch_dtype` is deprecated! Use `dtype` instead!
+____ test_29b_3_scheduler_forced_hash_collision_and_pos_offset_verification ____
+tests/test_phase29b_scheduler_prefix_repros.py:394: in test_29b_3_scheduler_forced_hash_collision_and_pos_offset_verification
+    brc: Any = brc_cls(pool, _hash_fn=lambda _toks: 0xDEAD_BEEF)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: BlockRadixPrefixCache.__init__() got an unexpected keyword argument '_hash_fn'
+__________ test_29b_4_copy_on_write_real_write_byte_identical_partner __________
+tests/test_phase29b_scheduler_prefix_repros.py:473: in test_29b_4_copy_on_write_real_write_byte_identical_partner
+    assert int(getattr(pool, "cow_events", 0)) >= 1
+E   AssertionError: assert 0 >= 1
+E    +  where 0 = int(0)
+E    +    where 0 = getattr(<cutile_forge.runtime.native_kv_cache.DynamicBlockPool object at 0x7007803332f0>, 'cow_events', 0)
+_____ test_29b_5_http_trusted_tenant_isolation_and_unauth_default_disabled _____
+tests/test_phase29b_scheduler_prefix_repros.py:545: in test_29b_5_http_trusted_tenant_isolation_and_unauth_default_disabled
+    assert m_tenant["prefix_cache_hits"] == 1
+E   assert 0 == 1
+----------------------------- Captured stderr call -----------------------------
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 5265.76it/s]
+_ test_29b_6_scheduler_eviction_cancellation_and_cudagraph_reclamation_safety __
+tests/test_phase29b_scheduler_prefix_repros.py:599: in test_29b_6_scheduler_eviction_cancellation_and_cudagraph_reclamation_safety
+    assert hasattr(pool, "scratch_block_id"), "DynamicBlockPool must reserve scratch_block_id"
+E   AssertionError: DynamicBlockPool must reserve scratch_block_id
+E   assert False
+E    +  where False = hasattr(<cutile_forge.runtime.native_kv_cache.DynamicBlockPool object at 0x7007811091c0>, 'scratch_block_id')
+_ test_29b_7_http_fully_cached_identical_prompt_zero_mutation_exact_first_token _
+tests/test_phase29b_scheduler_prefix_repros.py:675: in test_29b_7_http_fully_cached_identical_prompt_zero_mutation_exact_first_token
+    assert pool is not None
+E   assert None is not None
+----------------------------- Captured stderr call -----------------------------
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 5744.05it/s]
+=========================== short test summary info ============================
+FAILED tests/test_phase29b_scheduler_prefix_repros.py::test_29b_1_scheduler_exact_hit_miss_parity_fp16_bf16_fp8_and_64_blocks - TypeError: NativeFP16DecoderRuntime.__init__() got an unexpected keyword argument 'block_pool'
+FAILED tests/test_phase29b_scheduler_prefix_repros.py::test_29b_2_http_concurrent_requests_share_same_physical_blocks - AssertionError: HTTP serving scheduler must use a real DynamicBlockPool
+assert None is not None
+FAILED tests/test_phase29b_scheduler_prefix_repros.py::test_29b_3_scheduler_forced_hash_collision_and_pos_offset_verification - TypeError: BlockRadixPrefixCache.__init__() got an unexpected keyword argument '_hash_fn'
+FAILED tests/test_phase29b_scheduler_prefix_repros.py::test_29b_4_copy_on_write_real_write_byte_identical_partner - AssertionError: assert 0 >= 1
+ +  where 0 = int(0)
+ +    where 0 = getattr(<cutile_forge.runtime.native_kv_cache.DynamicBlockPool object at 0x7007803332f0>, 'cow_events', 0)
+FAILED tests/test_phase29b_scheduler_prefix_repros.py::test_29b_5_http_trusted_tenant_isolation_and_unauth_default_disabled - assert 0 == 1
+FAILED tests/test_phase29b_scheduler_prefix_repros.py::test_29b_6_scheduler_eviction_cancellation_and_cudagraph_reclamation_safety - AssertionError: DynamicBlockPool must reserve scratch_block_id
+assert False
+ +  where False = hasattr(<cutile_forge.runtime.native_kv_cache.DynamicBlockPool object at 0x7007811091c0>, 'scratch_block_id')
+FAILED tests/test_phase29b_scheduler_prefix_repros.py::test_29b_7_http_fully_cached_identical_prompt_zero_mutation_exact_first_token - assert None is not None
+============================== 7 failed in 4.73s ===============================
