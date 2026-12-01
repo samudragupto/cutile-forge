@@ -107,6 +107,7 @@ class ContinuousBatchScheduler:
         self._free_slots: list[int] = list(range(self.max_batch_size))
         heapq.heapify(self._free_slots)
         self._active: dict[int, _ActiveSlot] = {}
+        self._admitting_count: int = 0
         self._stop = False
         self._draining = False
         self._gpu_inputs_dirty = True
@@ -126,7 +127,7 @@ class ContinuousBatchScheduler:
     @property
     def active_count(self) -> int:
         with self._lock:
-            return len(self._active)
+            return len(self._active) + self._admitting_count
 
     @property
     def free_count(self) -> int:
@@ -205,7 +206,7 @@ class ContinuousBatchScheduler:
         with self._lock:
             self._draining = True
             self._wake.notify_all()
-            while self._pending or self._active:
+            while self._pending or self._active or self._admitting_count > 0:
                 rem = deadline - time.perf_counter()
                 if rem <= 0.0:
                     break
@@ -304,9 +305,9 @@ class ContinuousBatchScheduler:
 
     def _sync_slot_metrics_locked(self) -> None:
         if self._telemetry is not None:
-            self._telemetry["active_kv_slots"] = len(self._active)
+            self._telemetry["active_kv_slots"] = len(self._active) + self._admitting_count
             self._telemetry["free_kv_slots"] = len(self._free_slots)
-        if self._draining and not self._pending and not self._active:
+        if self._draining and not self._pending and not self._active and self._admitting_count == 0:
             self._drain_cond.notify_all()
 
     def _gpu_ctx(self) -> contextlib.AbstractContextManager[Any]:
@@ -518,6 +519,9 @@ class ContinuousBatchScheduler:
                         admit.append((sid, req))
                     self._pending = new_pending
 
+                self._admitting_count = len(admit)
+                if admit:
+                    self._sync_slot_metrics_locked()
                 decode_list = list(self._active.values())
 
             # 1. Execute prefill for newly admitted requests grouped by (tail_len, pos_offset)
@@ -644,6 +648,7 @@ class ContinuousBatchScheduler:
                                 )
                             )
                     with self._lock:
+                        self._admitting_count = 0
                         for slot_obj in new_actives:
                             self._active[slot_obj.slot_id] = slot_obj
                         if new_actives:
@@ -651,6 +656,7 @@ class ContinuousBatchScheduler:
                         self._sync_slot_metrics_locked()
                 except Exception as exc:
                     with self._lock:
+                        self._admitting_count = 0
                         for sid, req in admit:
                             self._deliver_error(req, exc)
                             self._active.pop(sid, None)
