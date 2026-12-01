@@ -698,13 +698,16 @@ def main() -> None:
         t_wait = time.monotonic() + 5.0
         while sched_edge.active_count > 0 and time.monotonic() < t_wait:
             time.sleep(0.02)
+        pool_small.synchronize_retired()
         report["overload_timeout_and_slots"] = {
             "overload_status": r_429.status_code,
             "kv_exhaustion_status": r_503.status_code,
             "timeout_status": r_timeout.status_code,
             "unhandled_500_errors": int(app_edge.state.telemetry["errors_by_status"].get("500", 0)),
             "post_cancel_active_slots": sched_edge.active_count,
-            "post_cancel_leaked_blocks": pool_small.used_blocks,
+            "post_cancel_leaked_blocks": max(
+                0, pool_small.total_blocks - pool_small.available_blocks_count()
+            ),
         }
     finally:
         srv_e.should_exit = True

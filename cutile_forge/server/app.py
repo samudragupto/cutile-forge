@@ -585,6 +585,14 @@ def create_app(
             return JSONResponse(status_code=200 if ok else 503, content=payload)
         return JSONResponse(status_code=200, content={"status": "ready", "models": [model_id]})
 
+    def _pool_block_counts(pool: Any) -> tuple[int, int]:
+        total = int(getattr(pool, "total_blocks", getattr(pool, "num_blocks", 0)))
+        if hasattr(pool, "available_blocks_count") and hasattr(pool, "total_blocks"):
+            used = max(0, total - int(pool.available_blocks_count()))
+        else:
+            used = int(getattr(pool, "used_blocks", 0))
+        return used, total
+
     def _collect_metrics_dict() -> dict[str, Any]:
         if model_manager is not None:
             active_slots = 0
@@ -605,8 +613,9 @@ def create_app(
                     pc_saved += int(getattr(entry.scheduler, "prefix_saved_tokens", 0))
                     pool = getattr(entry.scheduler, "block_pool", None)
                     if pool is not None:
-                        kv_used += int(getattr(pool, "used_blocks", 0))
-                        kv_total += int(getattr(pool, "num_blocks", 0))
+                        u_b, t_b = _pool_block_counts(pool)
+                        kv_used += u_b
+                        kv_total += t_b
                 if entry.radix_cache is not None:
                     pc_hits += int(entry.radix_cache.hits)
                     pc_lookups += int(entry.radix_cache.lookups)
@@ -632,8 +641,9 @@ def create_app(
                 telemetry["prefix_cache_rejected"] = int(getattr(pc, "rejected_lookups", 0))
             pool = getattr(scheduler, "block_pool", None)
             if pool is not None:
-                telemetry["kv_blocks_used"] = int(getattr(pool, "used_blocks", 0))
-                telemetry["kv_blocks_total"] = int(getattr(pool, "num_blocks", 0))
+                u_b, t_b = _pool_block_counts(pool)
+                telemetry["kv_blocks_used"] = u_b
+                telemetry["kv_blocks_total"] = t_b
             rc_sched = getattr(scheduler, "radix_cache", None)
             if rc_sched is not None:
                 telemetry["prefix_cache_hits"] = int(getattr(rc_sched, "hits", 0))
