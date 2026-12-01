@@ -22,4 +22,4 @@ tests/test_phase29b_scheduler_prefix_repros.py::test_29b_5_http_trusted_tenant_i
 tests/test_phase29b_scheduler_prefix_repros.py::test_29b_6_scheduler_eviction_cancellation_and_cudagraph_reclamation_safety PASSED [ 93%]
 tests/test_phase29b_scheduler_prefix_repros.py::test_29b_7_http_fully_cached_identical_prompt_zero_mutation_exact_first_token PASSED [100%]
 
-============================= 15 passed in 19.54s ==============================
+============================= 15 passed in 16.71s ==============================

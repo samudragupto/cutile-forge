@@ -651,30 +651,33 @@ class ModelLifecycleManager:
         is_cuda = str(dev).startswith("cuda") and torch.cuda.is_available()
         max_seq = int(getattr(runtime, "max_seq_len", 3))
         max_bsz = int(getattr(runtime, "max_batch_size", 1))
+        use_graph_warm = is_cuda and getattr(runtime, "use_cuda_graph", False)
+        has_pool = getattr(runtime, "block_pool", None) is not None
         lengths = (
-            [ln for ln in (3, 16, 37, 64, 128, 256, 512, 1024) if ln <= max_seq]
-            if (is_cuda and getattr(runtime, "use_cuda_graph", False))
-            else [3]
+            [ln for ln in (1, 3, 15, 16, 37, 38, 64) if ln <= max_seq] or [min(3, max_seq)]
+            if use_graph_warm
+            else [min(3, max_seq)]
         )
         with self.gpu_lock:
             last_tok = None
             for plen in lengths:
                 p_t = torch.ones((1, plen), dtype=torch.long, device=dev)
                 last_tok = runtime.prefill_into_slots([0], p_t)
+            if use_graph_warm and has_pool and max_seq >= 16:
+                p_ro = torch.ones((1, 1), dtype=torch.long, device=dev)
+                _ = runtime.prefill_into_slots([0], p_ro, pos_offset=15, read_only_kv=True)
+            if use_graph_warm and max_bsz >= 2 and max_seq >= 64:
+                for plen in (1, 15, 16, 37, 38, 64):
+                    p_b = torch.ones((2, plen), dtype=torch.long, device=dev)
+                    _ = runtime.prefill_into_slots([0, 1], p_b)
+                if has_pool:
+                    p_b_ro = torch.ones((2, 1), dtype=torch.long, device=dev)
+                    _ = runtime.prefill_into_slots([0, 1], p_b_ro, pos_offset=15, read_only_kv=True)
+                if hasattr(runtime, "clear_slot"):
+                    runtime.clear_slot(1)
             if last_tok is not None:
-                _ = runtime.decode_slots_step([0], last_tok.view(1), [lengths[-1]])
-            if (
-                is_cuda
-                and getattr(runtime, "use_cuda_graph", False)
-                and max_bsz >= 2
-                and max_seq >= 64
-            ):
-                bsz = min(16, max_bsz)
-                p_b = torch.ones((bsz, 37), dtype=torch.long, device=dev)
-                _ = runtime.prefill_into_slots(list(range(bsz)), p_b)
-                for sid in range(1, bsz):
-                    if hasattr(runtime, "clear_slot"):
-                        runtime.clear_slot(sid)
+                dec_pos = min(max(0, max_seq - 1), lengths[-1])
+                _ = runtime.decode_slots_step([0], last_tok.view(1), [dec_pos])
             if hasattr(runtime, "clear_slot"):
                 runtime.clear_slot(0)
             if hasattr(runtime, "reset"):

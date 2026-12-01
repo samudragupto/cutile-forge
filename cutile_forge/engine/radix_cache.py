@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import zlib
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -58,11 +57,8 @@ def _resolve_namespace(
 
 
 def _default_block_hash(tokens: tuple[int, ...]) -> int:
-    """Fast deterministic 64-bit hash over canonical integer token chunk."""
-    raw = ",".join(str(int(t)) for t in tokens).encode("ascii")
-    crc_hi = zlib.crc32(raw) & 0xFFFFFFFF
-    adler_lo = zlib.adler32(raw) & 0xFFFFFFFF
-    return (crc_hi << 32) | adler_lo
+    """Fast deterministic hash over canonical integer token chunk."""
+    return hash(tokens)
 
 
 @dataclass
@@ -510,18 +506,18 @@ class BlockRadixPrefixCache:
                 self.request_misses += 1
                 return 0, []
 
-            norm_ids = [int(x) for x in prompt_ids]
+            n_tok = len(prompt_ids)
             n_full_blks = (
-                (len(norm_ids) // self.block_size)
+                (n_tok // self.block_size)
                 if allow_full_prompt
-                else (max(0, len(norm_ids) - 1) // self.block_size)
+                else (max(0, n_tok - 1) // self.block_size)
             )
             matched_ids: list[int] = []
             node = root
             for blk_idx in range(n_full_blks):
                 start = blk_idx * self.block_size
                 end = start + self.block_size
-                blk_tokens = tuple(norm_ids[start:end])
+                blk_tokens = tuple(int(x) for x in prompt_ids[start:end])
                 ch = self._hash_fn(blk_tokens)
                 bucket = node.children.get(ch)
                 if not bucket:

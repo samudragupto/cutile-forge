@@ -937,7 +937,9 @@ class DynamicBlockPool:
             meta = self._blocks[block_id]
             meta.prefix_key = prefix_key
             if token_ids is not None:
-                meta.token_ids = tuple(int(x) for x in token_ids)
+                meta.token_ids = (
+                    token_ids if isinstance(token_ids, tuple) else tuple(int(x) for x in token_ids)
+                )
             elif (
                 isinstance(prefix_key, tuple)
                 and len(prefix_key) >= 3

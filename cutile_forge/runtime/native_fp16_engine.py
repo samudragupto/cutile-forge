@@ -1130,7 +1130,8 @@ class NativeFP16DecoderRuntime:
         assert self.block_pool is not None
         scratch = int(self.block_pool.scratch_block_id)
         end_p = pos_offset + seq_len
-        n_blocks = max(1, (end_p + self.block_size - 1) // self.block_size)
+        raw_blocks = max(1, (end_p + self.block_size - 1) // self.block_size)
+        n_blocks = ((raw_blocks + 3) // 4) * 4
         rows: list[list[int]] = []
         write_rows: list[list[int]] = []
         for sid in slot_indices:

@@ -679,6 +679,7 @@ class ContinuousBatchScheduler:
                                     self._insert_prefix_from_slot(sid, req, tok0)
 
                     t_first_tok = time.perf_counter()
+                    deferred_regs: list[tuple[str | int, list[int], str | None]] = []
                     for sid, req, tok0 in pending_deliver:
                         if req.cancel_event.is_set():
                             with self._lock:
@@ -704,23 +705,25 @@ class ContinuousBatchScheduler:
                         if hit_stop:
                             req.finish_reason = "stop"
                         self._deliver_token(req, tok0)
-                        if (
+                        total_gen = req._base_generated + 1
+                        should_reg = (
                             self.block_pool is not None
                             and not req._read_only_kv
                             and self.prefix_cache is not None
                             and req.allow_prefix_reuse
                             and req.tenant_id
-                        ):
-                            with self._lock:
-                                self.prefix_cache.register_completed_blocks(
-                                    req.req_key,
-                                    reg_ids,
-                                    tenant_id=req.tenant_id,
-                                    include_final_block=True,
-                                    **self.prefix_namespace_kwargs,
-                                )
-                        total_gen = req._base_generated + 1
+                        )
                         if total_gen >= req.max_tokens or hit_stop:
+                            if should_reg:
+                                assert self.prefix_cache is not None
+                                with self._lock:
+                                    self.prefix_cache.register_completed_blocks(
+                                        req.req_key,
+                                        reg_ids,
+                                        tenant_id=req.tenant_id,
+                                        include_final_block=True,
+                                        **self.prefix_namespace_kwargs,
+                                    )
                             self._deliver_done(req)
                             if self.latency_tracker is not None:
                                 self.latency_tracker.record(
@@ -734,6 +737,8 @@ class ContinuousBatchScheduler:
                                 heapq.heappush(self._free_slots, sid)
                                 self._sync_slot_metrics_locked()
                         else:
+                            if should_reg:
+                                deferred_regs.append((req.req_key, reg_ids, req.tenant_id))
                             new_actives.append(
                                 _ActiveSlot(
                                     slot_id=sid,
@@ -743,6 +748,16 @@ class ContinuousBatchScheduler:
                                     generated=total_gen,
                                 )
                             )
+                    if deferred_regs and self.prefix_cache is not None:
+                        with self._lock:
+                            for rkey, rids, tid in deferred_regs:
+                                self.prefix_cache.register_completed_blocks(
+                                    rkey,
+                                    rids,
+                                    tenant_id=tid,
+                                    include_final_block=True,
+                                    **self.prefix_namespace_kwargs,
+                                )
                     with self._lock:
                         self._admitting_count = 0
                         for slot_obj in new_actives:
