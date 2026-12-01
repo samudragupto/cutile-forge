@@ -574,11 +574,13 @@ class ModelLifecycleManager:
                 block_pool=pool,
             )
             if rt.use_cuda_graph and getattr(rt, "_all_layers_on_gpu", False):
-                first_ctx = rt.context_buckets[0]
-                for b_cap in (1, 2, 4, 8, 16, 32):
-                    if b_cap <= manifest.max_batch_size:
-                        ws = rt._get_or_create_workspace(b_cap)
-                        _ = rt._capture_full_step_graph(ws, first_ctx)
+                b_cap = 1
+                while b_cap <= manifest.max_batch_size:
+                    ws = rt._get_or_create_workspace(b_cap)
+                    for ctx_b in rt.context_buckets:
+                        if ctx_b <= manifest.max_seq_len:
+                            _ = rt._capture_full_step_graph(ws, ctx_b)
+                    b_cap *= 2
             return _ManagedServingAdapter(rt, target=self.target), rt, tok, model
 
         if rkind == "native_fp16":
@@ -631,11 +633,13 @@ class ModelLifecycleManager:
                 block_pool=pool,
             )
             if rt_fp16.use_cuda_graph and device == "cuda":
-                first_ctx = rt_fp16.context_buckets[0]
-                for b_cap in (1, 2, 4, 8, 16):
-                    if b_cap <= manifest.max_batch_size:
-                        ws_fp16 = rt_fp16._get_or_create_workspace(b_cap)
-                        _ = rt_fp16._capture_full_step_graph(ws_fp16, first_ctx)
+                b_cap = 1
+                while b_cap <= manifest.max_batch_size:
+                    ws_fp16 = rt_fp16._get_or_create_workspace(b_cap)
+                    for ctx_b in rt_fp16.context_buckets:
+                        if ctx_b <= manifest.max_seq_len:
+                            _ = rt_fp16._capture_full_step_graph(ws_fp16, ctx_b)
+                    b_cap *= 2
             return _ManagedServingAdapter(rt_fp16, target=self.target), rt_fp16, tok, None
 
         raise UnsupportedArchitectureFeatureError(f"Unsupported runtime_kind='{rkind}'")
@@ -644,10 +648,33 @@ class ModelLifecycleManager:
         if not (hasattr(runtime, "prefill_into_slots") and hasattr(runtime, "decode_slots_step")):
             return
         dev = getattr(runtime, "device", torch.device("cpu"))
-        p_t = torch.tensor([[1, 2, 3]], dtype=torch.long, device=dev)
+        is_cuda = str(dev).startswith("cuda") and torch.cuda.is_available()
+        max_seq = int(getattr(runtime, "max_seq_len", 3))
+        max_bsz = int(getattr(runtime, "max_batch_size", 1))
+        lengths = (
+            [ln for ln in (3, 16, 37, 64, 128, 256, 512, 1024) if ln <= max_seq]
+            if (is_cuda and getattr(runtime, "use_cuda_graph", False))
+            else [3]
+        )
         with self.gpu_lock:
-            tok_t = runtime.prefill_into_slots([0], p_t)
-            _ = runtime.decode_slots_step([0], tok_t.view(1), [3])
+            last_tok = None
+            for plen in lengths:
+                p_t = torch.ones((1, plen), dtype=torch.long, device=dev)
+                last_tok = runtime.prefill_into_slots([0], p_t)
+            if last_tok is not None:
+                _ = runtime.decode_slots_step([0], last_tok.view(1), [lengths[-1]])
+            if (
+                is_cuda
+                and getattr(runtime, "use_cuda_graph", False)
+                and max_bsz >= 2
+                and max_seq >= 64
+            ):
+                bsz = min(16, max_bsz)
+                p_b = torch.ones((bsz, 37), dtype=torch.long, device=dev)
+                _ = runtime.prefill_into_slots(list(range(bsz)), p_b)
+                for sid in range(1, bsz):
+                    if hasattr(runtime, "clear_slot"):
+                        runtime.clear_slot(sid)
             if hasattr(runtime, "clear_slot"):
                 runtime.clear_slot(0)
             if hasattr(runtime, "reset"):

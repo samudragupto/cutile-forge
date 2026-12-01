@@ -46,6 +46,7 @@ class _BlockMeta:
     host_v: list[torch.Tensor] | None = None
     host_k_sc: list[torch.Tensor] | None = None
     host_v_sc: list[torch.Tensor] | None = None
+    dirty: bool = False
 
 
 @ct.kernel(occupancy=4)
@@ -797,6 +798,7 @@ class DynamicBlockPool:
                 self.k_scales[l_idx][:, start:end].fill_(1.0)
                 self.v_scales[l_idx][:, start:end].fill_(1.0)
         meta = self._blocks[block_id]
+        meta.dirty = False
         meta.offloaded = False
         meta.host_k = None
         meta.host_v = None
@@ -901,8 +903,9 @@ class DynamicBlockPool:
                 if meta.retire_event is not None and self.use_cuda:
                     torch.cuda.current_stream().wait_event(meta.retire_event)
                     meta.retire_event = None
-                if zero_init:
+                if zero_init and meta.dirty:
                     self._zero_block_storage(bid)
+                meta.dirty = True
                 meta.state = BlockState.OWNED
                 meta.ref_count = 1
                 meta.owners = {req_id}
@@ -951,11 +954,9 @@ class DynamicBlockPool:
                 meta.pos_offset = int(pos_offset)
             if namespace is not None:
                 meta.namespace = namespace
-            if req_id is not None:
+            if req_id is not None and req_id not in meta.owners:
                 meta.owners.add(req_id)
-                req_list = self._req_blocks.setdefault(req_id, [])
-                if block_id not in req_list:
-                    req_list.append(block_id)
+                self._req_blocks.setdefault(req_id, []).append(block_id)
             meta.ref_count = len(meta.owners)
             if meta.ref_count > 0:
                 meta.state = BlockState.SHARED
@@ -980,7 +981,12 @@ class DynamicBlockPool:
             self._req_blocks.setdefault(req_id, []).append(block_id)
             self.blocks_shared += 1
 
-    def _retire_or_free_block(self, bid: int, record_stream_event: bool) -> None:
+    def _retire_or_free_block(
+        self,
+        bid: int,
+        record_stream_event: bool,
+        shared_event: Any | None = None,
+    ) -> None:
         meta = self._blocks[bid]
         meta.owners.clear()
         meta.ref_count = 0
@@ -989,8 +995,11 @@ class DynamicBlockPool:
         meta.pos_offset = 0
         meta.namespace = None
         if record_stream_event and self.use_cuda:
-            ev = torch.cuda.Event(enable_timing=False)
-            ev.record(torch.cuda.current_stream())
+            if shared_event is None:
+                ev = torch.cuda.Event(enable_timing=False)
+                ev.record(torch.cuda.current_stream())
+            else:
+                ev = shared_event
             meta.retire_event = ev
             meta.state = BlockState.RETIRING
             self._retiring_set.add(bid)
@@ -1005,6 +1014,16 @@ class DynamicBlockPool:
             blk_list = self._req_blocks.pop(req_id, [])
             released = 0
             seen: set[int] = set()
+            shared_ev: Any | None = None
+
+            def _get_event() -> Any:
+                nonlocal shared_ev
+                if shared_ev is None:
+                    ev = torch.cuda.Event(enable_timing=False)
+                    ev.record(torch.cuda.current_stream())
+                    shared_ev = ev
+                return shared_ev
+
             for bid in blk_list:
                 if bid is None or bid in seen:
                     continue
@@ -1016,9 +1035,7 @@ class DynamicBlockPool:
                 if meta.prefix_key is not None:
                     if meta.ref_count == 0:
                         if record_stream_event and self.use_cuda:
-                            ev = torch.cuda.Event(enable_timing=False)
-                            ev.record(torch.cuda.current_stream())
-                            meta.retire_event = ev
+                            meta.retire_event = _get_event()
                         meta.state = BlockState.RECLAIMABLE
                         self._reclaimable_lru[bid] = meta.prefix_key
                         self._reclaimable_lru.move_to_end(bid)
@@ -1027,7 +1044,13 @@ class DynamicBlockPool:
                 elif meta.ref_count > 0:
                     meta.state = BlockState.SHARED if meta.ref_count > 1 else BlockState.OWNED
                 else:
-                    self._retire_or_free_block(bid, record_stream_event=record_stream_event)
+                    self._retire_or_free_block(
+                        bid,
+                        record_stream_event=record_stream_event,
+                        shared_event=(
+                            _get_event() if (record_stream_event and self.use_cuda) else None
+                        ),
+                    )
             return released
 
     def invalidate_prefix_blocks(self, predicate: Callable[[Any], bool] | None = None) -> int:
@@ -1097,6 +1120,8 @@ class DynamicBlockPool:
         end_pos: int,
         sliding_window: int = 0,
         record_stream_event: bool = True,
+        *,
+        zero_init: bool = True,
     ) -> list[int]:
         """Reclaim expired window blocks and allocate any missing blocks up to `end_pos`."""
         with self._lock:
@@ -1111,7 +1136,7 @@ class DynamicBlockPool:
             cur_list = self._req_blocks.setdefault(req_id, [])
             missing = max(0, needed_logical - len(cur_list))
             if missing > 0:
-                return self.alloc_blocks(req_id, missing)
+                return self.alloc_blocks(req_id, missing, zero_init=zero_init)
             return []
 
     def get_request_block_ids(self, req_id: str | int) -> list[int | None]:

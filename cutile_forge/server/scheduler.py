@@ -556,7 +556,7 @@ class ContinuousBatchScheduler:
                         rem_blks = max(0, need_blks - len(shared_blks))
                         try:
                             if rem_blks > 0:
-                                self.block_pool.alloc_blocks(req.req_key, rem_blks)
+                                self.block_pool.alloc_blocks(req.req_key, rem_blks, zero_init=False)
                         except KVCapacityError:
                             if shared_blks:
                                 self.block_pool.free_request_blocks(
@@ -695,6 +695,15 @@ class ContinuousBatchScheduler:
                                 ttft_ms=(t_first_tok - req.enqueued_at) * 1000.0
                             )
                         ctx_len = len(req.prompt_ids) + req._base_generated
+                        reg_ids = (
+                            req.prompt_ids + req._emitted_tokens
+                            if req._emitted_tokens
+                            else req.prompt_ids
+                        )
+                        hit_stop = tok0 in req.stop_token_ids
+                        if hit_stop:
+                            req.finish_reason = "stop"
+                        self._deliver_token(req, tok0)
                         if (
                             self.block_pool is not None
                             and not req._read_only_kv
@@ -702,11 +711,6 @@ class ContinuousBatchScheduler:
                             and req.allow_prefix_reuse
                             and req.tenant_id
                         ):
-                            reg_ids = (
-                                req.prompt_ids + req._emitted_tokens
-                                if req._emitted_tokens
-                                else req.prompt_ids
-                            )
                             with self._lock:
                                 self.prefix_cache.register_completed_blocks(
                                     req.req_key,
@@ -715,10 +719,6 @@ class ContinuousBatchScheduler:
                                     include_final_block=True,
                                     **self.prefix_namespace_kwargs,
                                 )
-                        hit_stop = tok0 in req.stop_token_ids
-                        if hit_stop:
-                            req.finish_reason = "stop"
-                        self._deliver_token(req, tok0)
                         total_gen = req._base_generated + 1
                         if total_gen >= req.max_tokens or hit_stop:
                             self._deliver_done(req)
@@ -808,6 +808,7 @@ class ContinuousBatchScheduler:
                                     s.req.req_key,
                                     s.pos + num_steps,
                                     sliding_window=self.sliding_window,
+                                    zero_init=False,
                                 )
                                 if added and hasattr(self.runtime, "set_slot_block_table"):
                                     self.runtime.set_slot_block_table(

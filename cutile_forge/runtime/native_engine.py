@@ -384,14 +384,9 @@ class NativeModelRuntime:
 
     @torch.inference_mode()
     def clear_slot(self, slot_idx: int) -> None:
-        """Clear host KV state & block_table row for a finished/cancelled request slot."""
+        """Clear host KV state & slot block table tracking for a finished/cancelled slot."""
         self._slot_cpu_kv.pop(slot_idx, None)
         self._slot_block_tables.pop(int(slot_idx), None)
-        if self.block_pool is not None:
-            scratch = int(self.block_pool.scratch_block_id)
-            for ws in self._workspaces.values():
-                if ws.block_table_buf is not None and 0 <= slot_idx < ws.batch_size:
-                    ws.block_table_buf[slot_idx].fill_(scratch)
         if slot_idx in self._last_active_slots:
             self._last_slot_bucket = -1
             self._last_active_slots = ()

@@ -847,11 +847,12 @@ def attention_gqa_paged_prefill_kernel(
             k_tile = ct.astype(k_raw, q_ptr.dtype)
             v_tile = ct.astype(v_raw, q_ptr.dtype)
 
+        valid_kv = k_pos < s_kv
         if is_causal and sliding_window > 0:
-            if kv_tile * bk < min_k:
-                valid_col = ct.reshape(k_pos >= min_k, (bk, 1))
-                k_tile = ct.where(valid_col, k_tile, ct.astype(0.0, q_ptr.dtype))
-                v_tile = ct.where(valid_col, v_tile, ct.astype(0.0, q_ptr.dtype))
+            valid_kv = valid_kv & (k_pos >= min_k)
+        valid_col = ct.reshape(valid_kv, (bk, 1))
+        k_tile = ct.where(valid_col, k_tile, ct.astype(0.0, q_ptr.dtype))
+        v_tile = ct.where(valid_col, v_tile, ct.astype(0.0, q_ptr.dtype))
 
         qk = ct.mma(q, ct.transpose(k_tile), ct.zeros((bq, bk), dtype=ct.float32))
         scores = qk * sm_scale
