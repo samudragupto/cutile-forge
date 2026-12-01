@@ -1,0 +1,41 @@
+services:
+  cutile-forge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cutile-forge:5.0.0-candidate
+    ports:
+      - "8000:8000"
+    environment:
+      CUTILE_ARCH: sm_120
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ${CUTILE_MODEL_DIR:-/home/arrhat/models}:/models:ro
+    command:
+      - --model
+      - /models/mistral_7b_4bit
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --target
+      - sm_120
+      - --native-runtime
+      - --vram-budget-gb
+      - "16.0"
+      - --request-timeout-s
+      - "60.0"
+      - --log-json
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8000/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

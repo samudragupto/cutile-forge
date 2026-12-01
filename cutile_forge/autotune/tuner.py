@@ -2,11 +2,31 @@
 
 from __future__ import annotations
 
+import statistics
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
 import torch
 
 from cutile_forge.autotune.db import TuningDatabase, TuningRecord
 from cutile_forge.forge.tile_autotuner import TileAutotuner
 from cutile_forge.forge.tile_pipeliner import resolve_target_specs
+
+
+@dataclass
+class BoundedTuningResult:
+    """Result returned by `CostGuidedAutotuner.tune_bounded` including rejections & rollback."""
+
+    selected_config: dict[str, Any]
+    selected_tile: tuple[int, int, int]
+    latency_ms: float
+    verified: bool
+    rolled_back: bool
+    trials_run: int
+    rejected_candidates: list[dict[str, Any]]
+    record: TuningRecord
 
 
 class CostGuidedAutotuner:
@@ -403,3 +423,190 @@ class CostGuidedAutotuner:
         )
         self.db.save(rec)
         return rec
+
+    def tune_bounded(
+        self,
+        op: str,
+        shape: tuple[int, ...],
+        candidates: list[dict[str, Any]],
+        eval_fn: Callable[[dict[str, Any]], torch.Tensor],
+        *,
+        reference_fn: Callable[[], torch.Tensor] | None = None,
+        max_trials: int = 8,
+        max_wall_time_s: float = 10.0,
+        default_config: dict[str, Any] | None = None,
+        dtype: str = "float16",
+        model_id: str = "",
+        quant_format: str = "",
+        kv_dtype: str = "fp16",
+        atol: float = 1e-2,
+        rtol: float = 1e-2,
+        warmup: int = 1,
+        iters: int = 3,
+    ) -> BoundedTuningResult:
+        """Run correctness-gated candidate search bounded by trial count and wall clock."""
+        if max_trials < 1:
+            raise ValueError("max_trials must be >= 1")
+        if max_wall_time_s <= 0.0:
+            raise ValueError("max_wall_time_s must be > 0")
+        if not candidates:
+            raise ValueError("candidates must be non-empty")
+
+        ref_out = reference_fn() if reference_fn is not None else None
+        t_start = time.monotonic()
+        rejected: list[dict[str, Any]] = []
+        best_cfg: dict[str, Any] | None = None
+        best_ms = float("inf")
+        trials_run = 0
+
+        for cand in candidates[:max_trials]:
+            if trials_run > 0 and (time.monotonic() - t_start) >= max_wall_time_s:
+                break
+            trials_run += 1
+            try:
+                out = eval_fn(cand)
+                if not torch.is_tensor(out) or out.numel() == 0 or not torch.isfinite(out).all():
+                    rejected.append({"config": dict(cand), "reason": "non_finite_output"})
+                    continue
+                if ref_out is not None:
+                    diff = (out.float() - ref_out.float()).abs().max().item()
+                    if not torch.allclose(out.float(), ref_out.float(), atol=atol, rtol=rtol):
+                        rejected.append(
+                            {
+                                "config": dict(cand),
+                                "reason": f"accuracy_mismatch(max_diff={diff:.4g})",
+                            }
+                        )
+                        continue
+                for _ in range(max(0, warmup)):
+                    _ = eval_fn(cand)
+                timings: list[float] = []
+                for _ in range(max(1, iters)):
+                    if out.is_cuda:
+                        torch.cuda.synchronize()
+                    ts = time.perf_counter()
+                    _ = eval_fn(cand)
+                    if out.is_cuda:
+                        torch.cuda.synchronize()
+                    timings.append((time.perf_counter() - ts) * 1000.0)
+                med_ms = float(statistics.median(timings))
+                if med_ms < best_ms:
+                    best_ms = med_ms
+                    best_cfg = dict(cand)
+            except Exception as exc:
+                rejected.append({"config": dict(cand), "reason": str(exc)})
+                continue
+
+        if best_cfg is None:
+            fallback = dict(default_config) if default_config is not None else dict(candidates[0])
+            raw_tile = tuple(int(x) for x in fallback.get("tile_shape", (16, 64, 32)))
+            tile_3 = (raw_tile[0], raw_tile[1], raw_tile[2]) if len(raw_tile) == 3 else (16, 64, 32)
+            rec = TuningRecord(
+                op=op,
+                arch=self.arch,
+                shape=shape,
+                dtype=dtype,
+                tile_shape=tile_3,
+                occupancy=int(fallback.get("occupancy", 2)),
+                pipeline_stages=int(fallback.get("pipeline_stages", 2)),
+                latency_ms=0.0,
+                verified=False,
+                model_id=model_id,
+                quant_format=quant_format,
+                kv_dtype=kv_dtype,
+                extra_config=fallback,
+            )
+            self.db.save(rec)
+            return BoundedTuningResult(
+                selected_config=fallback,
+                selected_tile=tile_3,
+                latency_ms=0.0,
+                verified=False,
+                rolled_back=True,
+                trials_run=trials_run,
+                rejected_candidates=rejected,
+                record=rec,
+            )
+
+        raw_tile = tuple(int(x) for x in best_cfg.get("tile_shape", (16, 64, 32)))
+        tile_3 = (raw_tile[0], raw_tile[1], raw_tile[2]) if len(raw_tile) == 3 else (16, 64, 32)
+        rec = TuningRecord(
+            op=op,
+            arch=self.arch,
+            shape=shape,
+            dtype=dtype,
+            tile_shape=tile_3,
+            occupancy=int(best_cfg.get("occupancy", 2)),
+            pipeline_stages=int(best_cfg.get("pipeline_stages", 3)),
+            latency_ms=round(best_ms, 4),
+            verified=True,
+            model_id=model_id,
+            quant_format=quant_format,
+            kv_dtype=kv_dtype,
+            extra_config=best_cfg,
+        )
+        self.db.save(rec)
+        return BoundedTuningResult(
+            selected_config=best_cfg,
+            selected_tile=tile_3,
+            latency_ms=round(best_ms, 4),
+            verified=True,
+            rolled_back=False,
+            trials_run=trials_run,
+            rejected_candidates=rejected,
+            record=rec,
+        )
+
+    def rollback(
+        self,
+        op: str,
+        shape: tuple[int, ...],
+        *,
+        dtype: str = "float16",
+        model_id: str = "",
+        quant_format: str = "",
+        kv_dtype: str = "fp16",
+        default_config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Roll back an autotuned entry, optionally restoring a deterministic default config."""
+        removed = self.db.delete(
+            op,
+            self.arch,
+            shape,
+            dtype,
+            model_id=model_id,
+            quant_format=quant_format,
+            kv_dtype=kv_dtype,
+        )
+        restored_record: TuningRecord | None = None
+        if default_config is not None:
+            raw_tile = tuple(int(x) for x in default_config.get("tile_shape", (16, 64, 32)))
+            tile_3 = (raw_tile[0], raw_tile[1], raw_tile[2]) if len(raw_tile) == 3 else (16, 64, 32)
+            restored_record = TuningRecord(
+                op=op,
+                arch=self.arch,
+                shape=shape,
+                dtype=dtype,
+                tile_shape=tile_3,
+                occupancy=int(default_config.get("occupancy", 2)),
+                pipeline_stages=int(default_config.get("pipeline_stages", 2)),
+                latency_ms=0.0,
+                verified=True,
+                model_id=model_id,
+                quant_format=quant_format,
+                kv_dtype=kv_dtype,
+                extra_config=dict(default_config),
+            )
+            self.db.save(restored_record)
+        return {
+            "rolled_back": True,
+            "removed_previous": removed,
+            "op": op,
+            "arch": self.arch,
+            "shape": list(shape),
+            "dtype": dtype,
+            "model_id": model_id,
+            "quant_format": quant_format,
+            "kv_dtype": kv_dtype,
+            "restored_config": dict(default_config) if default_config is not None else {},
+        }

@@ -96,6 +96,17 @@ def main() -> None:
     serve_p.add_argument("--batch-wait-ms", type=float, default=2.0)
     serve_p.add_argument("--max-prompt-tokens", type=int, default=2048)
     serve_p.add_argument("--native-runtime", action="store_true")
+    serve_p.add_argument(
+        "--extra-model",
+        action="append",
+        default=None,
+        help="Repeatable ID=PATH (or PATH) additional model to co-host on this single GPU",
+    )
+    serve_p.add_argument("--vram-budget-gb", type=float, default=16.0)
+    serve_p.add_argument("--max-queue-depth", type=int, default=None)
+    serve_p.add_argument("--request-timeout-s", type=float, default=60.0)
+    serve_p.add_argument("--admin-api-key", default=None)
+    serve_p.add_argument("--log-json", action="store_true")
 
     bench_p = sub.add_parser("bench", help="Run CuTileForge benchmark suite")
     bench_p.add_argument("target_suite", nargs="?", default=None, help="Optional suite: release")
@@ -149,6 +160,52 @@ def main() -> None:
         help="Optional HARDWARE_SUPPORT_MATRIX.md path to update on successful import",
     )
 
+    models_p = sub.add_parser(
+        "models", help="Inspect and validate verified offline model checkpoints"
+    )
+    models_sub = models_p.add_subparsers(dest="models_action", required=True)
+    models_list_p = models_sub.add_parser("list", help="List validated local checkpoint candidates")
+    models_list_p.add_argument("--path", type=Path, default=Path("/home/arrhat/models"))
+    models_list_p.add_argument("--json", action="store_true")
+
+    models_val_p = models_sub.add_parser("validate", help="Validate model contract & revision pin")
+    models_val_p.add_argument("--model", required=True, help="Local path or offline HF repo ID")
+    models_val_p.add_argument("--model-id", default=None)
+    models_val_p.add_argument("--revision", default="main")
+    models_val_p.add_argument("--max-seq-len", type=int, default=1024)
+    models_val_p.add_argument("--max-batch-size", type=int, default=16)
+    models_val_p.add_argument("--kv-dtype", default="fp16")
+    models_val_p.add_argument("--allow-remote-code", action="store_true")
+    models_val_p.add_argument("--json", action="store_true")
+
+    load_p = sub.add_parser("load", help="Validate, load, warm up, smoke-test, and unload a model")
+    load_p.add_argument("--model", required=True)
+    load_p.add_argument("--model-id", default=None)
+    load_p.add_argument("--revision", default="main")
+    load_p.add_argument("--max-seq-len", type=int, default=1024)
+    load_p.add_argument("--max-batch-size", type=int, default=16)
+    load_p.add_argument("--kv-dtype", default="fp16")
+    load_p.add_argument("--vram-budget-gb", type=float, default=16.0)
+    load_p.add_argument("--prompt", default="Hello")
+    load_p.add_argument("--max-tokens", type=int, default=8)
+    load_p.add_argument("--allow-remote-code", action="store_true")
+    load_p.add_argument("--json", action="store_true")
+
+    auto_p = sub.add_parser(
+        "autotune", help="Run or roll back persistent bounded kernel autotuning"
+    )
+    auto_p.add_argument("--op", choices=["gemm", "quant_gemm"], default="gemm")
+    auto_p.add_argument("--shape", default="16x4096x4096", help="MxNxK tuple like 16x4096x4096")
+    auto_p.add_argument("--dtype", default="float16")
+    auto_p.add_argument("--model-id", default="")
+    auto_p.add_argument("--quant-format", default="gptq")
+    auto_p.add_argument("--kv-dtype", default="fp16")
+    auto_p.add_argument("--target", default="sm_120")
+    auto_p.add_argument("--db", type=Path, default=None)
+    auto_p.add_argument("--benchmark-gpu", action="store_true")
+    auto_p.add_argument("--rollback", action="store_true")
+    auto_p.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     target = getattr(args, "target", None)
     if target is not None:
@@ -182,7 +239,75 @@ def main() -> None:
         from cutile_forge.engine import InferenceEngine, Mistral7B, ModelConfig
         from cutile_forge.engine.config import GPUConfig
         from cutile_forge.engine.weight_loader import load_gptq_weights
-        from cutile_forge.server import create_app
+        from cutile_forge.server import ModelLifecycleManager, ModelManifest, create_app
+
+        tenant_keys: dict[str, str] | None = None
+        if args.tenant_api_key:
+            tenant_keys = {}
+            for spec in args.tenant_api_key:
+                if "=" not in spec:
+                    raise ValueError(
+                        f"Invalid --tenant-api-key {spec!r}; expected TENANT_ID=API_KEY"
+                    )
+                t_id, t_key = spec.split("=", 1)
+                if not t_id or not t_key:
+                    raise ValueError("TENANT_ID and API_KEY in --tenant-api-key must be non-empty")
+                tenant_keys[t_key] = t_id
+
+        if args.extra_model:
+            mgr = ModelLifecycleManager(
+                vram_budget_mb=float(args.vram_budget_gb) * 1024.0,
+                target=args.target,
+                max_queue_depth=args.max_queue_depth,
+                batch_wait_ms=args.batch_wait_ms,
+            )
+            primary_id = args.model.name
+            mgr.load_model(
+                ModelManifest(
+                    model_id=primary_id,
+                    model_path=str(args.model),
+                    max_seq_len=max(512, args.max_prompt_tokens),
+                    max_batch_size=args.max_batch_size,
+                    use_cuda_graph=bool(args.native_runtime),
+                )
+            )
+            for extra_spec in args.extra_model:
+                if "=" in extra_spec:
+                    ex_id, ex_path = extra_spec.split("=", 1)
+                else:
+                    ex_path = extra_spec
+                    ex_id = Path(ex_path).name or extra_spec
+                mgr.load_model(
+                    ModelManifest(
+                        model_id=ex_id.strip(),
+                        model_path=ex_path.strip(),
+                        max_seq_len=max(512, args.max_prompt_tokens),
+                        max_batch_size=min(16, args.max_batch_size),
+                        use_cuda_graph=True,
+                    )
+                )
+            app = create_app(
+                engine=None,
+                model_id=primary_id,
+                max_batch_size=args.max_batch_size,
+                batch_wait_ms=args.batch_wait_ms,
+                api_key=args.api_key,
+                tenant_api_keys=tenant_keys,
+                max_concurrent_requests=args.max_concurrent,
+                max_prompt_tokens=args.max_prompt_tokens,
+                model_manager=mgr,
+                request_timeout_s=args.request_timeout_s,
+                max_queue_depth=args.max_queue_depth,
+                structured_logging=args.log_json,
+                admin_api_key=args.admin_api_key,
+            )
+            try:
+                uvicorn.run(
+                    app, host=args.host, port=args.port, timeout_keep_alive=60, access_log=False
+                )
+            finally:
+                mgr.close_all()
+            return
 
         tok = None
         if (args.model / "config.json").exists():
@@ -235,18 +360,6 @@ def main() -> None:
             engine: Any = _NativeServingAdapter(rt, target=args.target)
         else:
             engine = InferenceEngine(model, target=args.target)
-        tenant_keys: dict[str, str] | None = None
-        if args.tenant_api_key:
-            tenant_keys = {}
-            for spec in args.tenant_api_key:
-                if "=" not in spec:
-                    raise ValueError(
-                        f"Invalid --tenant-api-key {spec!r}; expected TENANT_ID=API_KEY"
-                    )
-                t_id, t_key = spec.split("=", 1)
-                if not t_id or not t_key:
-                    raise ValueError("TENANT_ID and API_KEY in --tenant-api-key must be non-empty")
-                tenant_keys[t_key] = t_id
         app = create_app(
             engine,
             tokenizer=tok,
@@ -257,6 +370,10 @@ def main() -> None:
             tenant_api_keys=tenant_keys,
             max_concurrent_requests=args.max_concurrent,
             max_prompt_tokens=args.max_prompt_tokens,
+            request_timeout_s=args.request_timeout_s,
+            max_queue_depth=args.max_queue_depth,
+            structured_logging=args.log_json,
+            admin_api_key=args.admin_api_key,
         )
         uvicorn.run(app, host=args.host, port=args.port, timeout_keep_alive=60, access_log=False)
     elif args.command == "bench":
@@ -307,6 +424,130 @@ def main() -> None:
             matrix_path=args.update_matrix,
         )
         print(json.dumps(result, indent=2))
+    elif args.command == "models":
+        from cutile_forge.sdk.platform import inspect_model
+
+        if args.models_action == "list":
+            root = args.path
+            found: list[dict[str, Any]] = []
+            if root.exists():
+                for sub_dir in sorted(root.iterdir()):
+                    if sub_dir.is_dir() and (sub_dir / "config.json").exists():
+                        try:
+                            info = inspect_model(sub_dir)
+                            info["status"] = "valid"
+                        except Exception as exc:
+                            info = {
+                                "model_id": sub_dir.name,
+                                "resolved_path": str(sub_dir),
+                                "status": f"rejected: {exc}",
+                            }
+                        found.append(info)
+            if args.json:
+                print(json.dumps({"models": found}, indent=2))
+            else:
+                for item in found:
+                    print(
+                        f"{item.get('model_id')} | {item.get('status')} | "
+                        f"type={item.get('model_type', '-')} | est_vram_mb={item.get('estimated_vram_mb', '-')}"
+                    )
+        elif args.models_action == "validate":
+            try:
+                val_summary = inspect_model(
+                    args.model,
+                    model_id=args.model_id,
+                    revision=args.revision,
+                    max_seq_len=args.max_seq_len,
+                    max_batch_size=args.max_batch_size,
+                    kv_dtype=args.kv_dtype,
+                    allow_remote_code=args.allow_remote_code,
+                )
+                val_summary["valid"] = True
+                print(
+                    json.dumps(val_summary, indent=2)
+                    if args.json
+                    else f"VALID: {val_summary['model_id']}"
+                )
+            except Exception as exc:
+                err_out = {"valid": False, "model": str(args.model), "error": str(exc)}
+                print(json.dumps(err_out, indent=2) if args.json else f"INVALID: {exc}")
+                sys.exit(1)
+    elif args.command == "load":
+        from cutile_forge.sdk.platform import load_model
+
+        with load_model(
+            args.model,
+            model_id=args.model_id,
+            revision=args.revision,
+            max_seq_len=args.max_seq_len,
+            max_batch_size=args.max_batch_size,
+            kv_dtype=args.kv_dtype,
+            vram_budget_mb=float(args.vram_budget_gb) * 1024.0,
+            allow_remote_code=args.allow_remote_code,
+        ) as session:
+            gen = session.generate(args.prompt, max_new_tokens=args.max_tokens)
+            payload = {
+                "model_id": session.model_id,
+                "revision": session.revision,
+                "loaded_vram_mb": round(session.loaded_vram_mb, 2),
+                "output_preview": str(gen)[:120],
+            }
+            print(json.dumps(payload, indent=2) if args.json else f"Loaded {payload}")
+    elif args.command == "autotune":
+        from cutile_forge.autotune import CostGuidedAutotuner, TuningDatabase
+
+        shape = tuple(int(d) for d in args.shape.lower().split("x"))
+        if len(shape) != 3:
+            raise ValueError(f"Expected MxNxK --shape, got {args.shape!r}")
+        db = TuningDatabase(args.db) if args.db else TuningDatabase()
+        tuner = CostGuidedAutotuner(target=args.target, db=db)
+        if args.rollback:
+            rb = tuner.rollback(
+                args.op,
+                shape,
+                dtype=args.dtype,
+                model_id=args.model_id,
+                quant_format=args.quant_format if args.op == "quant_gemm" else "",
+                kv_dtype=args.kv_dtype,
+                default_config={"tile_shape": [16, 64, 32], "occupancy": 2, "pipeline_stages": 2},
+            )
+            print(json.dumps(rb, indent=2) if args.json else f"Rolled back: {rb}")
+        elif args.op == "quant_gemm":
+            rec = tuner.tune_quantized_gemm(
+                shape[0],
+                shape[1],
+                shape[2],
+                quant_format=args.quant_format or "gptq",
+                benchmark_on_gpu=args.benchmark_gpu,
+            )
+            res = {
+                "op": rec.op,
+                "arch": rec.arch,
+                "shape": list(rec.shape),
+                "tile_shape": list(rec.tile_shape),
+                "latency_ms": rec.latency_ms,
+                "verified": rec.verified,
+                "fingerprint": rec.fingerprint,
+            }
+            print(json.dumps(res, indent=2) if args.json else f"Autotuned: {res}")
+        else:
+            rec = tuner.tune_gemm(
+                shape[0],
+                shape[1],
+                shape[2],
+                dtype=args.dtype,
+                benchmark_on_gpu=args.benchmark_gpu,
+            )
+            res = {
+                "op": rec.op,
+                "arch": rec.arch,
+                "shape": list(rec.shape),
+                "tile_shape": list(rec.tile_shape),
+                "latency_ms": rec.latency_ms,
+                "verified": rec.verified,
+                "fingerprint": rec.fingerprint,
+            }
+            print(json.dumps(res, indent=2) if args.json else f"Autotuned: {res}")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import heapq
 import itertools
 import threading
@@ -14,6 +15,14 @@ from typing import Any
 import torch
 
 from cutile_forge.runtime.native_kv_cache import DynamicBlockPool, KVCapacityError
+
+
+class QueueOverloadError(RuntimeError):
+    """Raised when scheduler queue depth or queued token budget is exceeded (`HTTP 429`)."""
+
+
+class SchedulerDrainingError(RuntimeError):
+    """Raised when new requests arrive while scheduler is draining (`HTTP 503`)."""
 
 
 @dataclass
@@ -33,6 +42,13 @@ class ScheduledRequest:
     tokens_acc: list[int] = field(default_factory=list)
     cancel_event: threading.Event = field(default_factory=threading.Event)
     enqueued_at: float = field(default_factory=time.perf_counter)
+    stop_token_ids: frozenset[int] = frozenset()
+    finish_reason: str = "length"
+    matched_prefix_tokens: int = 0
+    _prefill_ids: list[int] | None = None
+    _pos_offset: int = 0
+    _cached_kv: dict[int, tuple[torch.Tensor, torch.Tensor]] | None = None
+    _first_token_at: float | None = None
 
 
 @dataclass
@@ -45,7 +61,7 @@ class _ActiveSlot:
 
 
 class ContinuousBatchScheduler:
-    """Continuous-batching prefill+decode scheduler over `NativeModelRuntime` KV slots."""
+    """Continuous-batching prefill+decode scheduler over `NativeModelRuntime` / FP16 KV slots."""
 
     def __init__(
         self,
@@ -57,6 +73,14 @@ class ContinuousBatchScheduler:
         max_bypass_count: int = 4,
         sliding_window: int = 0,
         prefix_cache: Any | None = None,
+        *,
+        gpu_lock: threading.RLock | None = None,
+        radix_cache: Any | None = None,
+        prefix_namespace_kwargs: dict[str, Any] | None = None,
+        max_queue_depth: int | None = None,
+        max_queued_tokens: int | None = None,
+        eos_token_id: int | None = None,
+        latency_tracker: Any | None = None,
     ) -> None:
         self.runtime = runtime
         self.max_batch_size = max(1, int(max_batch_size))
@@ -66,15 +90,25 @@ class ContinuousBatchScheduler:
         self.max_bypass_count = max(1, int(max_bypass_count))
         self.sliding_window = max(0, int(sliding_window))
         self.prefix_cache = prefix_cache
+        self._gpu_lock = gpu_lock
+        self.radix_cache = radix_cache
+        self.prefix_namespace_kwargs = dict(prefix_namespace_kwargs or {})
+        self.max_queue_depth = max_queue_depth
+        self.max_queued_tokens = max_queued_tokens
+        self.eos_token_id = eos_token_id
+        self.latency_tracker = latency_tracker
+        self.block_size = int(getattr(runtime, "block_size", 16))
         self._req_counter = itertools.count(1)
 
         self._lock = threading.Lock()
         self._wake = threading.Condition(self._lock)
+        self._drain_cond = threading.Condition(self._lock)
         self._pending: deque[ScheduledRequest] = deque()
         self._free_slots: list[int] = list(range(self.max_batch_size))
         heapq.heapify(self._free_slots)
         self._active: dict[int, _ActiveSlot] = {}
         self._stop = False
+        self._draining = False
         self._gpu_inputs_dirty = True
 
         if self._telemetry is not None:
@@ -82,6 +116,7 @@ class ContinuousBatchScheduler:
             self._telemetry.setdefault("free_kv_slots", self.max_batch_size)
             self._telemetry.setdefault("prefix_cache_hits", 0)
             self._telemetry.setdefault("prefix_cache_misses", 0)
+            self._telemetry.setdefault("prefix_cache_saved_tokens", 0)
 
         self._thread = threading.Thread(
             target=self._worker_loop, name="cutile-continuous-batcher", daemon=True
@@ -105,6 +140,7 @@ class ContinuousBatchScheduler:
         stream: bool = True,
         tenant_id: str = "default",
         allow_prefix_reuse: bool = False,
+        stop_token_ids: set[int] | frozenset[int] | None = None,
     ) -> ScheduledRequest:
         """Enqueue a prompt onto the continuous batching GPU loop."""
         ids = [int(x) for x in prompt_ids]
@@ -128,6 +164,9 @@ class ContinuousBatchScheduler:
                     f"{self.block_pool.total_blocks}"
                 )
 
+        stops = set(int(x) for x in (stop_token_ids or ()))
+        if self.eos_token_id is not None:
+            stops.add(int(self.eos_token_id))
         loop = asyncio.get_running_loop()
         q: asyncio.Queue[int | None | Exception] | None = asyncio.Queue() if stream else None
         fut: asyncio.Future[list[int]] | None = None if stream else loop.create_future()
@@ -141,11 +180,37 @@ class ContinuousBatchScheduler:
             tenant_id=tenant_id,
             allow_prefix_reuse=bool(allow_prefix_reuse and tenant_id),
             req_key=req_key,
+            stop_token_ids=frozenset(stops),
         )
         with self._lock:
+            if self._draining or self._stop:
+                raise SchedulerDrainingError("Scheduler is draining; cannot admit new requests")
+            if self.max_queue_depth is not None and len(self._pending) >= self.max_queue_depth:
+                raise QueueOverloadError(
+                    f"Scheduler queue depth {len(self._pending)} >= max_queue_depth={self.max_queue_depth}"
+                )
+            if self.max_queued_tokens is not None:
+                queued_toks = sum(len(r.prompt_ids) for r in self._pending)
+                if queued_toks + len(ids) > self.max_queued_tokens:
+                    raise QueueOverloadError(
+                        f"Queued prompt tokens {queued_toks + len(ids)} > max_queued_tokens={self.max_queued_tokens}"
+                    )
             self._pending.append(req)
             self._wake.notify_all()
         return req
+
+    def drain(self, timeout_s: float = 30.0) -> int:
+        """Stop admitting new requests and wait until pending/active requests complete."""
+        deadline = time.perf_counter() + max(0.0, float(timeout_s))
+        with self._lock:
+            self._draining = True
+            self._wake.notify_all()
+            while self._pending or self._active:
+                rem = deadline - time.perf_counter()
+                if rem <= 0.0:
+                    break
+                self._drain_cond.wait(timeout=min(0.05, rem))
+            return len(self._pending) + len(self._active)
 
     def close(self, timeout_s: float = 2.0) -> None:
         """Signal worker thread shutdown and wait briefly for drain."""
@@ -241,6 +306,85 @@ class ContinuousBatchScheduler:
         if self._telemetry is not None:
             self._telemetry["active_kv_slots"] = len(self._active)
             self._telemetry["free_kv_slots"] = len(self._free_slots)
+        if self._draining and not self._pending and not self._active:
+            self._drain_cond.notify_all()
+
+    def _gpu_ctx(self) -> contextlib.AbstractContextManager[Any]:
+        return self._gpu_lock if self._gpu_lock is not None else contextlib.nullcontext()
+
+    def _apply_cached_prefix_to_slot(
+        self,
+        sid: int,
+        m_len: int,
+        cached_kv: dict[int, tuple[torch.Tensor, torch.Tensor]],
+    ) -> None:
+        kv_cache = self.runtime.kv_cache
+        kv_cache.ensure_batch_capacity(sid + 1)
+        for l_idx, (k_c, v_c) in cached_kv.items():
+            if kv_cache.storage_dtype in (torch.float16, torch.bfloat16):
+                kv_cache.k_pools[l_idx][sid : sid + 1, :, :m_len, :].copy_(
+                    k_c.to(device=kv_cache.device, dtype=kv_cache.storage_dtype)
+                )
+                kv_cache.v_pools[l_idx][sid : sid + 1, :, :m_len, :].copy_(
+                    v_c.to(device=kv_cache.device, dtype=kv_cache.storage_dtype)
+                )
+            else:
+                k_f = k_c.to(device=kv_cache.device).float()
+                v_f = v_c.to(device=kv_cache.device).float()
+                req_k_sc64 = (k_f.abs().amax(dim=(1, 3)).double() / 448.0).clamp(min=1e-6)
+                req_v_sc64 = (v_f.abs().amax(dim=(1, 3)).double() / 448.0).clamp(min=1e-6)
+                inv_k = (1.0 / req_k_sc64).float().unsqueeze(1).unsqueeze(-1)
+                inv_v = (1.0 / req_v_sc64).float().unsqueeze(1).unsqueeze(-1)
+                kv_cache.k_scales[l_idx][sid : sid + 1, :m_len] = req_k_sc64.float()
+                kv_cache.v_scales[l_idx][sid : sid + 1, :m_len] = req_v_sc64.float()
+                kv_cache.k_pools[l_idx][sid : sid + 1, :, :m_len, :] = (
+                    (k_f * inv_k).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                )
+                kv_cache.v_pools[l_idx][sid : sid + 1, :, :m_len, :] = (
+                    (v_f * inv_v).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                )
+
+    def _insert_prefix_from_slot(self, sid: int, req: ScheduledRequest, tok0: int) -> None:
+        if self.radix_cache is None or not req.allow_prefix_reuse or not req.tenant_id:
+            return
+        kv_cache = getattr(self.runtime, "kv_cache", None)
+        if kv_cache is None:
+            return
+        aligned_end = (len(req.prompt_ids) // self.block_size) * self.block_size
+        if aligned_end < self.block_size or aligned_end <= req.matched_prefix_tokens:
+            return
+        num_layers = int(getattr(kv_cache, "num_layers", len(kv_cache.k_pools)))
+        if kv_cache.storage_dtype in (torch.float16, torch.bfloat16):
+            snap = {
+                l_idx: (
+                    kv_cache.k_pools[l_idx][sid : sid + 1, :, :aligned_end, :].clone(),
+                    kv_cache.v_pools[l_idx][sid : sid + 1, :, :aligned_end, :].clone(),
+                )
+                for l_idx in range(num_layers)
+            }
+        else:
+            snap = {}
+            for l_idx in range(num_layers):
+                ks = (
+                    kv_cache.k_scales[l_idx][sid : sid + 1, :aligned_end].unsqueeze(1).unsqueeze(-1)
+                )
+                vs = (
+                    kv_cache.v_scales[l_idx][sid : sid + 1, :aligned_end].unsqueeze(1).unsqueeze(-1)
+                )
+                kf = (kv_cache.k_pools[l_idx][sid : sid + 1, :, :aligned_end, :].float() * ks).to(
+                    kv_cache.output_dtype
+                )
+                vf = (kv_cache.v_pools[l_idx][sid : sid + 1, :, :aligned_end, :].float() * vs).to(
+                    kv_cache.output_dtype
+                )
+                snap[l_idx] = (kf, vf)
+        self.radix_cache.insert(
+            req.prompt_ids[:aligned_end],
+            snap,
+            torch.tensor([[float(tok0)]]),
+            tenant_id=req.tenant_id,
+            **self.prefix_namespace_kwargs,
+        )
 
     def _worker_loop(self) -> None:
         while True:
@@ -281,6 +425,39 @@ class ContinuousBatchScheduler:
                         if req.cancel_event.is_set():
                             continue
                         sid = heapq.heappop(self._free_slots)
+                        if (
+                            self.radix_cache is not None
+                            and req.allow_prefix_reuse
+                            and req.tenant_id
+                            and len(req.prompt_ids) > self.block_size
+                        ):
+                            m_len, cached_kv, _ = self.radix_cache.match_prefix(
+                                req.prompt_ids,
+                                tenant_id=req.tenant_id,
+                                **self.prefix_namespace_kwargs,
+                            )
+                            m_len = min(
+                                m_len,
+                                ((len(req.prompt_ids) - 1) // self.block_size) * self.block_size,
+                            )
+                            if m_len > 0 and cached_kv is not None:
+                                req.matched_prefix_tokens = m_len
+                                req._pos_offset = m_len
+                                req._prefill_ids = req.prompt_ids[m_len:]
+                                req._cached_kv = cached_kv
+                                if self._telemetry is not None:
+                                    self._telemetry["prefix_cache_hits"] = (
+                                        int(self._telemetry.get("prefix_cache_hits", 0)) + 1
+                                    )
+                                    self._telemetry["prefix_cache_saved_tokens"] = (
+                                        int(self._telemetry.get("prefix_cache_saved_tokens", 0))
+                                        + m_len
+                                    )
+                            else:
+                                if self._telemetry is not None:
+                                    self._telemetry["prefix_cache_misses"] = (
+                                        int(self._telemetry.get("prefix_cache_misses", 0)) + 1
+                                    )
                         admit.append((sid, req))
                 else:
                     head_blocked = False
@@ -343,7 +520,7 @@ class ContinuousBatchScheduler:
 
                 decode_list = list(self._active.values())
 
-            # 1. Execute prefill for newly admitted requests grouped by exact prompt length
+            # 1. Execute prefill for newly admitted requests grouped by (tail_len, pos_offset)
             if admit:
                 t_admit = time.perf_counter()
                 if self._telemetry is not None:
@@ -358,39 +535,62 @@ class ContinuousBatchScheduler:
                         self._telemetry["queue_wait_ms_max"] = max(
                             float(self._telemetry["queue_wait_ms_max"]), wait_ms
                         )
+                        if self.latency_tracker is not None:
+                            self.latency_tracker.record(queue_wait_ms=wait_ms)
 
-                by_len: dict[int, list[tuple[int, ScheduledRequest]]] = {}
+                by_len: dict[tuple[int, int], list[tuple[int, ScheduledRequest]]] = {}
                 for sid, req in admit:
-                    by_len.setdefault(len(req.prompt_ids), []).append((sid, req))
+                    p_ids = req._prefill_ids if req._prefill_ids is not None else req.prompt_ids
+                    by_len.setdefault((len(p_ids), int(req._pos_offset)), []).append((sid, req))
 
                 new_actives: list[_ActiveSlot] = []
                 pending_deliver: list[tuple[int, ScheduledRequest, int]] = []
                 try:
                     nxt_groups: list[tuple[list[tuple[int, ScheduledRequest]], torch.Tensor]] = []
-                    for _, grp in by_len.items():
-                        slot_ids = [sid for sid, _ in grp]
-                        inp_t = torch.tensor(
-                            [req.prompt_ids for _, req in grp],
-                            dtype=torch.long,
-                            device=self.runtime.device,
-                        )
-                        nxt = self.runtime.prefill_into_slots(slot_ids, inp_t)
-                        nxt_groups.append((grp, nxt.view(len(grp))))
-                    if len(nxt_groups) == 1:
-                        grp0, t0 = nxt_groups[0]
-                        for (sid, req), t_val in zip(grp0, t0.cpu().tolist(), strict=True):
-                            pending_deliver.append((sid, req, int(t_val)))
-                    elif nxt_groups:
-                        all_toks = torch.cat([t for _, t in nxt_groups], dim=0).cpu().tolist()
-                        offset = 0
-                        for grp, _ in nxt_groups:
-                            g_len = len(grp)
-                            for (sid, req), t_val in zip(
-                                grp, all_toks[offset : offset + g_len], strict=True
-                            ):
+                    with self._gpu_ctx():
+                        for sid, req in admit:
+                            if req._cached_kv is not None and req._pos_offset > 0:
+                                self._apply_cached_prefix_to_slot(
+                                    sid, req._pos_offset, req._cached_kv
+                                )
+                                req._cached_kv = None
+                        for (_, pos_off), grp in by_len.items():
+                            slot_ids = [sid for sid, _ in grp]
+                            inp_rows = [
+                                (r._prefill_ids if r._prefill_ids is not None else r.prompt_ids)
+                                for _, r in grp
+                            ]
+                            inp_t = torch.tensor(
+                                inp_rows,
+                                dtype=torch.long,
+                                device=self.runtime.device,
+                            )
+                            if pos_off > 0:
+                                nxt = self.runtime.prefill_into_slots(
+                                    slot_ids, inp_t, pos_offset=pos_off
+                                )
+                            else:
+                                nxt = self.runtime.prefill_into_slots(slot_ids, inp_t)
+                            nxt_groups.append((grp, nxt.view(len(grp))))
+                        if len(nxt_groups) == 1:
+                            grp0, t0 = nxt_groups[0]
+                            for (sid, req), t_val in zip(grp0, t0.cpu().tolist(), strict=True):
                                 pending_deliver.append((sid, req, int(t_val)))
-                            offset += g_len
+                        elif nxt_groups:
+                            all_toks = torch.cat([t for _, t in nxt_groups], dim=0).cpu().tolist()
+                            offset = 0
+                            for grp, _ in nxt_groups:
+                                g_len = len(grp)
+                                for (sid, req), t_val in zip(
+                                    grp, all_toks[offset : offset + g_len], strict=True
+                                ):
+                                    pending_deliver.append((sid, req, int(t_val)))
+                                offset += g_len
+                        for sid, req, tok0 in pending_deliver:
+                            if not req.cancel_event.is_set():
+                                self._insert_prefix_from_slot(sid, req, tok0)
 
+                    t_first_tok = time.perf_counter()
                     for sid, req, tok0 in pending_deliver:
                         if req.cancel_event.is_set():
                             with self._lock:
@@ -399,7 +599,13 @@ class ContinuousBatchScheduler:
                                 if hasattr(self.runtime, "clear_slot"):
                                     self.runtime.clear_slot(sid)
                                 heapq.heappush(self._free_slots, sid)
+                                self._sync_slot_metrics_locked()
                             continue
+                        req._first_token_at = t_first_tok
+                        if self.latency_tracker is not None:
+                            self.latency_tracker.record(
+                                ttft_ms=(t_first_tok - req.enqueued_at) * 1000.0
+                            )
                         if (
                             self.block_pool is not None
                             and self.prefix_cache is not None
@@ -410,15 +616,23 @@ class ContinuousBatchScheduler:
                                 self.prefix_cache.register_completed_blocks(
                                     req.req_key, req.prompt_ids, tenant_id=req.tenant_id
                                 )
+                        hit_stop = tok0 in req.stop_token_ids
+                        if hit_stop:
+                            req.finish_reason = "stop"
                         self._deliver_token(req, tok0)
-                        if req.max_tokens <= 1:
+                        if req.max_tokens <= 1 or hit_stop:
                             self._deliver_done(req)
+                            if self.latency_tracker is not None:
+                                self.latency_tracker.record(
+                                    e2e_ms=(time.perf_counter() - req.enqueued_at) * 1000.0
+                                )
                             with self._lock:
                                 if self.block_pool is not None:
                                     self.block_pool.free_request_blocks(req.req_key)
                                 if hasattr(self.runtime, "clear_slot"):
                                     self.runtime.clear_slot(sid)
                                 heapq.heappush(self._free_slots, sid)
+                                self._sync_slot_metrics_locked()
                         else:
                             new_actives.append(
                                 _ActiveSlot(
@@ -480,6 +694,7 @@ class ContinuousBatchScheduler:
                     not has_pending
                     and len(decode_list) >= self.max_batch_size
                     and not any(s.req.stream for s in decode_list)
+                    and not any(s.req.stop_token_ids for s in decode_list)
                     and hasattr(self.runtime, "decode_slots_steps")
                 )
                 num_steps = 1
@@ -501,13 +716,14 @@ class ContinuousBatchScheduler:
                 sync_inputs = self._gpu_inputs_dirty
                 self._gpu_inputs_dirty = False
                 if num_steps > 1:
-                    multi_toks = self.runtime.decode_slots_steps(
-                        active_sids,
-                        in_toks,
-                        in_pos,
-                        num_steps=num_steps,
-                        sync_inputs=sync_inputs,
-                    )
+                    with self._gpu_ctx():
+                        multi_toks = self.runtime.decode_slots_steps(
+                            active_sids,
+                            in_toks,
+                            in_pos,
+                            num_steps=num_steps,
+                            sync_inputs=sync_inputs,
+                        )
                     with self._lock:
                         for slot_obj, tok_seq in zip(decode_list, multi_toks, strict=True):
                             if slot_obj.req.cancel_event.is_set():
@@ -517,19 +733,27 @@ class ContinuousBatchScheduler:
                                 slot_obj.last_tok = int(nxt_tok)
                                 slot_obj.pos += 1
                                 slot_obj.generated += 1
+                                hit_stop = int(nxt_tok) in slot_obj.req.stop_token_ids
+                                if hit_stop:
+                                    slot_obj.req.finish_reason = "stop"
                                 self._deliver_token(slot_obj.req, int(nxt_tok))
-                                if slot_obj.generated >= slot_obj.req.max_tokens:
+                                if slot_obj.generated >= slot_obj.req.max_tokens or hit_stop:
                                     self._deliver_done(slot_obj.req)
                                     self._release_slot_locked(slot_obj.slot_id)
                                     break
                         self._sync_slot_metrics_locked()
                 else:
-                    try:
-                        next_toks = self.runtime.decode_slots_step(
-                            active_sids, in_toks, in_pos, sync_inputs=sync_inputs
-                        )
-                    except TypeError:
-                        next_toks = self.runtime.decode_slots_step(active_sids, in_toks, in_pos)
+                    t_dec_step0 = time.perf_counter()
+                    with self._gpu_ctx():
+                        try:
+                            next_toks = self.runtime.decode_slots_step(
+                                active_sids, in_toks, in_pos, sync_inputs=sync_inputs
+                            )
+                        except TypeError:
+                            next_toks = self.runtime.decode_slots_step(active_sids, in_toks, in_pos)
+                    step_itl_ms = (time.perf_counter() - t_dec_step0) * 1000.0
+                    if self.latency_tracker is not None and decode_list:
+                        self.latency_tracker.record(itl_ms=step_itl_ms)
                     with self._lock:
                         for slot_obj, nxt_tok in zip(decode_list, next_toks, strict=True):
                             if slot_obj.req.cancel_event.is_set():
@@ -538,9 +762,17 @@ class ContinuousBatchScheduler:
                             slot_obj.last_tok = int(nxt_tok)
                             slot_obj.pos += 1
                             slot_obj.generated += 1
+                            hit_stop = int(nxt_tok) in slot_obj.req.stop_token_ids
+                            if hit_stop:
+                                slot_obj.req.finish_reason = "stop"
                             self._deliver_token(slot_obj.req, int(nxt_tok))
-                            if slot_obj.generated >= slot_obj.req.max_tokens:
+                            if slot_obj.generated >= slot_obj.req.max_tokens or hit_stop:
                                 self._deliver_done(slot_obj.req)
+                                if self.latency_tracker is not None:
+                                    self.latency_tracker.record(
+                                        e2e_ms=(time.perf_counter() - slot_obj.req.enqueued_at)
+                                        * 1000.0
+                                    )
                                 self._release_slot_locked(slot_obj.slot_id)
                         self._sync_slot_metrics_locked()
             except Exception as exc:

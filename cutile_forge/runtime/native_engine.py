@@ -1373,8 +1373,9 @@ class NativeModelRuntime:
         self,
         slot_indices: list[int],
         input_ids: torch.Tensor,
+        pos_offset: int = 0,
     ) -> torch.Tensor:
-        """Prefill `(B_group, S)` into specific KV cache slots without resetting active slots."""
+        """Prefill `(B_group, S)` into specific KV cache slots starting at `pos_offset`."""
         if not slot_indices:
             return torch.empty((0, 1), dtype=torch.long, device=self.device)
         ids = input_ids.to(self.device)
@@ -1383,7 +1384,7 @@ class NativeModelRuntime:
         bsz, seq_len = int(ids.shape[0]), int(ids.shape[1])
         if bsz != len(slot_indices):
             raise ValueError(f"slot_indices length {len(slot_indices)} != batch size {bsz}")
-        self._validate_context_end(seq_len)
+        self._validate_context_end(pos_offset + seq_len)
         needed_cap = max(slot_indices) + 1
         if needed_cap > self.kv_cache.max_batch_size:
             self.kv_cache.ensure_batch_capacity(needed_cap)
@@ -1396,7 +1397,7 @@ class NativeModelRuntime:
             h = self._forward_layer_native(
                 idx,
                 h,
-                pos_offset=0,
+                pos_offset=pos_offset,
                 seq_len=seq_len,
                 batch_size=bsz,
                 slot_indices=slot_indices,

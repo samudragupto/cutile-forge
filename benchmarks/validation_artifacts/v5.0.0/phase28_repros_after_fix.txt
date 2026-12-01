@@ -1,0 +1,16 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/arrhat/cutile-forge/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /var/tmp/arrhat_models/cutile_forge_p28
+configfile: pyproject.toml
+plugins: timeout-2.4.0, anyio-4.16.0, platformdirs-4.14.7
+collecting ... collected 6 items
+
+tests/test_phase28_repros.py::test_repro_openai_request_params_and_finish_reason_length PASSED [ 16%]
+tests/test_phase28_repros.py::test_repro_unknown_model_routing_and_ready_endpoint PASSED [ 33%]
+tests/test_phase28_repros.py::test_repro_model_registry_lifecycle_drain_unload_and_rollback PASSED [ 50%]
+tests/test_phase28_repros.py::test_repro_fp16_runtime_slot_batching_and_scheduler_prefix_reuse PASSED [ 66%]
+tests/test_phase28_repros.py::test_repro_scheduler_request_timeout_and_queue_budget PASSED [ 83%]
+tests/test_phase28_repros.py::test_repro_bounded_autotuner_model_keying_and_rollback PASSED [100%]
+
+============================== 6 passed in 0.87s ===============================

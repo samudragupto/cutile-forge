@@ -266,7 +266,7 @@ def test_app_capacity_503_and_context_400_isolation() -> None:
     pool = DynamicBlockPool(1, 2, 32, block_size=16, gpu_budget_bytes=4096 * 3, device="cpu")
     rt = _DummySchedRuntime(delay_s=0.002)
     sched = ContinuousBatchScheduler(rt, max_batch_size=4, batch_wait_ms=0.5, block_pool=pool)
-    app = create_app(_MockEngine(), max_prompt_tokens=2048, scheduler=sched)
+    app = create_app(_MockEngine(), model_id="m", max_prompt_tokens=2048, scheduler=sched)
     try:
         with TestClient(app) as client:
             # 1) Valid short prompt succeeds with 200
@@ -535,6 +535,7 @@ def test_http_serving_trusted_tenant_isolation_and_spoof_resistance() -> None:
     app_trusted = create_app(
         eng_trusted,
         tokenizer=tok,
+        model_id="m",
         tenant_api_keys={"sk-tenant-a": "tenant_a", "sk-tenant-b": "tenant_b"},
         max_batch_size=4,
         batch_wait_ms=1.0,
@@ -605,7 +606,9 @@ def test_http_serving_trusted_tenant_isolation_and_spoof_resistance() -> None:
             use_cuda_graph=False,
             enable_radix_cache=True,
         )
-        app_noshare = create_app(eng_noshare, tokenizer=tok, api_key=shared_key, batch_wait_ms=1.0)
+        app_noshare = create_app(
+            eng_noshare, tokenizer=tok, model_id="m", api_key=shared_key, batch_wait_ms=1.0
+        )
         hdrs_base = {"Authorization": f"Bearer {shared_key}"} if shared_key else {}
         with TestClient(app_noshare) as client:
             for forged in ("tenant_a", "tenant_a", "tenant_b"):
@@ -634,6 +637,7 @@ def test_http_serving_trusted_tenant_isolation_and_spoof_resistance() -> None:
     app_sched = create_app(
         InferenceEngine(Mistral7B.from_random(cfg, device="cpu", seed=7), use_cuda_graph=False),
         tokenizer=tok,
+        model_id="m",
         scheduler=sched,
         block_pool=pool,
         tenant_api_keys={"sk-alpha": "alpha", "sk-beta": "beta"},

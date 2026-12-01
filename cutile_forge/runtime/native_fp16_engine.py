@@ -94,6 +94,8 @@ class NativeFP16DecoderRuntime:
         model_revision: str = "default",
         adapter_id: str = "",
     ) -> None:
+        from types import SimpleNamespace
+
         from cutile_forge.models.model_graph import (
             DenseTransformerBlock,
             compute_scaled_rope_freqs,
@@ -162,6 +164,17 @@ class NativeFP16DecoderRuntime:
         self._norm_w = weights["norm_w"].contiguous()
         self._lm_head_rows = weights["lm_head"].t().contiguous()
         self.vocab_size = int(self._lm_head_rows.shape[0])
+        self.config = SimpleNamespace(
+            vocab_size=self.vocab_size,
+            hidden_size=self.hidden_size,
+            num_hidden_layers=self.num_layers,
+            num_attention_heads=self.num_attention_heads,
+            num_key_value_heads=self.num_key_value_heads,
+            head_dim=self.head_dim,
+            rms_norm_eps=self.rms_norm_eps,
+            sliding_window=self.sliding_window,
+            max_position_embeddings=self.max_position_embeddings,
+        )
 
         self._packed_layers: list[_PackedFP16Layer] = []
         for blk, bw in zip(graph.blocks, weights["blocks"], strict=True):
@@ -208,6 +221,8 @@ class NativeFP16DecoderRuntime:
             stream_manager=self.stream_manager,
         )
         self._workspaces: dict[int, _DecodeFP16Workspace] = {}
+        self._last_slot_bucket: int = -1
+        self._last_active_slots: tuple[int, ...] = ()
         self.enable_prefix_cache: bool = enable_prefix_cache
         self.model_revision: str = model_revision
         self.adapter_id: str = adapter_id
@@ -229,6 +244,25 @@ class NativeFP16DecoderRuntime:
 
     def reset(self) -> None:
         self.kv_cache.reset()
+        self._last_slot_bucket = -1
+        self._last_active_slots = ()
+
+    def clear_slot(self, slot_idx: int) -> None:
+        """Clear cached slot tracking when a request finishes or cancels."""
+        if slot_idx in self._last_active_slots:
+            self._last_slot_bucket = -1
+            self._last_active_slots = ()
+
+    def bucket_len_for_pos(self, pos: int) -> int:
+        """Return the context bucket length selected for position `pos`."""
+        return self._select_bucket(pos)
+
+    @staticmethod
+    def _batch_bucket_for(needed_slots: int) -> int:
+        for b in (1, 2, 4, 8, 16, 32, 64):
+            if needed_slots <= b:
+                return b
+        return _next_pow2(needed_slots)
 
     def invalidate_prefix_cache(
         self,
@@ -475,7 +509,14 @@ class NativeFP16DecoderRuntime:
         return g
 
     def _forward_prefill_layer(
-        self, idx: int, x_2d: torch.Tensor, pos_offset: int, seq_len: int, batch_size: int
+        self,
+        idx: int,
+        x_2d: torch.Tensor,
+        pos_offset: int,
+        seq_len: int,
+        batch_size: int,
+        slot_indices: list[int] | None = None,
+        slot_tensor: torch.Tensor | None = None,
     ) -> torch.Tensor:
         pl = self._packed_layers[idx]
         q_dim = self.num_attention_heads * self.head_dim
@@ -503,10 +544,55 @@ class NativeFP16DecoderRuntime:
 
         q = apply_rope(q, self._cos, self._sin, position_offset=pos_offset)
         k = apply_rope(k, self._cos, self._sin, position_offset=pos_offset)
-        k_full, v_full = self.kv_cache.append_and_get(idx, k, v, start_pos=pos_offset)
-        if k_full.dtype != q.dtype:
-            k_full = k_full.to(q.dtype)
-            v_full = v_full.to(q.dtype)
+        if slot_indices is not None:
+            end_p = pos_offset + seq_len
+            self._validate_context_end(end_p)
+            slot_t = (
+                slot_tensor
+                if slot_tensor is not None
+                else torch.tensor(slot_indices, device=self.device, dtype=torch.long)
+            )
+            if self.kv_cache.storage_dtype == torch.float8_e4m3fn and self.kv_cache.k_scales:
+                req_k_sc64 = (k.abs().amax(dim=(1, 3)).double() / 448.0).clamp(min=1e-6)
+                req_v_sc64 = (v.abs().amax(dim=(1, 3)).double() / 448.0).clamp(min=1e-6)
+                inv_k = (1.0 / req_k_sc64).float().unsqueeze(1).unsqueeze(-1)
+                inv_v = (1.0 / req_v_sc64).float().unsqueeze(1).unsqueeze(-1)
+                self.kv_cache.k_scales[idx][slot_t, pos_offset:end_p] = req_k_sc64.float()
+                self.kv_cache.v_scales[idx][slot_t, pos_offset:end_p] = req_v_sc64.float()
+                self.kv_cache.k_pools[idx][slot_t, :, pos_offset:end_p, :] = (
+                    (k.float() * inv_k).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                )
+                self.kv_cache.v_pools[idx][slot_t, :, pos_offset:end_p, :] = (
+                    (v.float() * inv_v).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                )
+                if pos_offset == 0:
+                    k_full, v_full = k, v
+                else:
+                    ks = self.kv_cache.k_scales[idx][slot_t, :end_p].unsqueeze(1).unsqueeze(-1)
+                    vs = self.kv_cache.v_scales[idx][slot_t, :end_p].unsqueeze(1).unsqueeze(-1)
+                    k_full = (self.kv_cache.k_pools[idx][slot_t, :, :end_p, :].float() * ks).to(
+                        q.dtype
+                    )
+                    v_full = (self.kv_cache.v_pools[idx][slot_t, :, :end_p, :].float() * vs).to(
+                        q.dtype
+                    )
+            else:
+                self.kv_cache.k_pools[idx][slot_t, :, pos_offset:end_p, :] = k.to(
+                    self.kv_cache.storage_dtype
+                )
+                self.kv_cache.v_pools[idx][slot_t, :, pos_offset:end_p, :] = v.to(
+                    self.kv_cache.storage_dtype
+                )
+                if pos_offset == 0:
+                    k_full, v_full = k, v
+                else:
+                    k_full = self.kv_cache.k_pools[idx][slot_t, :, :end_p, :].to(q.dtype)
+                    v_full = self.kv_cache.v_pools[idx][slot_t, :, :end_p, :].to(q.dtype)
+        else:
+            k_full, v_full = self.kv_cache.append_and_get(idx, k, v, start_pos=pos_offset)
+            if k_full.dtype != q.dtype:
+                k_full = k_full.to(q.dtype)
+                v_full = v_full.to(q.dtype)
         attn_out = fused_attention_gqa(
             q, k_full, v_full, causal=True, sliding_window=self.sliding_window
         )
@@ -871,3 +957,209 @@ class NativeFP16DecoderRuntime:
             "ms_per_token": round(t_decode / gen_n, 2),
             "prefix_matched_tokens": self.last_prefix_matched_tokens,
         }
+
+    @torch.inference_mode()
+    def prefill_into_slots(
+        self,
+        slot_indices: list[int],
+        input_ids: torch.Tensor,
+        pos_offset: int = 0,
+    ) -> torch.Tensor:
+        """Prefill `(B_group, S)` into specific KV cache slots starting at `pos_offset`."""
+        if not slot_indices:
+            return torch.empty((0, 1), dtype=torch.long, device=self.device)
+        ids = input_ids.to(self.device)
+        if ids.ndim == 1:
+            ids = ids.unsqueeze(0)
+        bsz, seq_len = int(ids.shape[0]), int(ids.shape[1])
+        if bsz != len(slot_indices):
+            raise ValueError(f"slot_indices length {len(slot_indices)} != batch size {bsz}")
+        self._validate_context_end(pos_offset + seq_len)
+        needed_cap = max(slot_indices) + 1
+        if needed_cap > self.kv_cache.max_batch_size:
+            self.kv_cache.ensure_batch_capacity(needed_cap)
+
+        slot_t = torch.tensor(slot_indices, device=self.device, dtype=torch.long)
+        h = cutile_embedding_lookup(ids.reshape(bsz * seq_len), self._embed_w).view(
+            bsz * seq_len, self.hidden_size
+        )
+        for idx in range(self.num_layers):
+            h = self._forward_prefill_layer(
+                idx,
+                h,
+                pos_offset=pos_offset,
+                seq_len=seq_len,
+                batch_size=bsz,
+                slot_indices=slot_indices,
+                slot_tensor=slot_t,
+            )
+        h_last = h.view(bsz, seq_len, self.hidden_size)[:, -1, :].contiguous()
+        _, next_tok = cutile_lm_head_fused(
+            h_last,
+            self._norm_w,
+            self._lm_head_rows,
+            eps=self.rms_norm_eps,
+            top_k=1,
+            unit_offset=self.norm_unit_offset,
+        )
+        return next_tok.view(bsz, 1)
+
+    @torch.inference_mode()
+    def decode_slots_step(
+        self,
+        active_slots: list[int],
+        token_ids: list[int],
+        positions: list[int],
+        sync_inputs: bool = True,
+    ) -> list[int]:
+        """Run one decode step across ragged per-slot `(token_id, pos)` pairs."""
+        if not active_slots:
+            return []
+        if not (len(active_slots) == len(token_ids) == len(positions)):
+            raise ValueError("active_slots, token_ids, and positions must have matching lengths")
+        self._validate_context_end(max(int(p) for p in positions) + 1)
+
+        if self.use_cuda:
+            b_cap = self._batch_bucket_for(max(active_slots) + 1)
+            ws = self._get_or_create_workspace(b_cap)
+            bucket_len = self._select_bucket(max(positions))
+
+            slots_key = tuple(active_slots)
+            need_sync = (
+                sync_inputs
+                or b_cap != self._last_slot_bucket
+                or slots_key != self._last_active_slots
+            )
+            if need_sync:
+                tok_vals = [1] * b_cap
+                pos_vals = [0] * b_cap
+                for sid, tid, pos in zip(active_slots, token_ids, positions, strict=True):
+                    tok_vals[sid] = int(tid)
+                    pos_vals[sid] = int(pos)
+                ws.token_id[:, 0].copy_(
+                    torch.tensor(tok_vals, dtype=torch.int32, device=self.device)
+                )
+                ws.pos_buf.copy_(torch.tensor(pos_vals, dtype=torch.int32, device=self.device))
+            ws.step_buf.fill_(0)
+
+            ran_graph = False
+            if self.use_cuda_graph:
+                try:
+                    graph = self._capture_full_step_graph(ws, bucket_len)
+                    graph.replay()
+                    ran_graph = True
+                except RuntimeError:
+                    self.use_cuda_graph = False
+                    self.graph_fallback_count += 1
+            if not ran_graph:
+                self._execute_decode_step_in_workspace(ws, bucket_len)
+
+            self._last_slot_bucket = b_cap
+            self._last_active_slots = slots_key
+            out_cpu = ws.token_id[:b_cap, 0].cpu().tolist()
+            return [int(out_cpu[sid]) for sid in active_slots]
+
+        out_tokens: list[int] = []
+        for sid, tid, pos in zip(active_slots, token_ids, positions, strict=True):
+            t_in = torch.tensor([tid], dtype=torch.long, device=self.device)
+            slot_t = torch.tensor([sid], dtype=torch.long, device=self.device)
+            h = cutile_embedding_lookup(t_in, self._embed_w).view(1, self.hidden_size)
+            for idx in range(self.num_layers):
+                h = self._forward_prefill_layer(
+                    idx,
+                    h,
+                    pos_offset=int(pos),
+                    seq_len=1,
+                    batch_size=1,
+                    slot_indices=[sid],
+                    slot_tensor=slot_t,
+                )
+            _, next_tok = cutile_lm_head_fused(
+                h,
+                self._norm_w,
+                self._lm_head_rows,
+                eps=self.rms_norm_eps,
+                top_k=1,
+                unit_offset=self.norm_unit_offset,
+            )
+            out_tokens.append(int(next_tok.item()))
+        return out_tokens
+
+    @torch.inference_mode()
+    def decode_slots_steps(
+        self,
+        active_slots: list[int],
+        token_ids: list[int],
+        positions: list[int],
+        num_steps: int = 1,
+        sync_inputs: bool = True,
+    ) -> list[list[int]]:
+        """Run `num_steps` chained decode steps per active slot with one D2H sync."""
+        if not active_slots:
+            return []
+        if not (len(active_slots) == len(token_ids) == len(positions)):
+            raise ValueError("active_slots, token_ids, and positions must have matching lengths")
+        steps = max(1, int(num_steps))
+        self._validate_context_end(max(int(p) for p in positions) + steps)
+        if steps == 1:
+            one = self.decode_slots_step(
+                active_slots, token_ids, positions, sync_inputs=sync_inputs
+            )
+            return [[t] for t in one]
+
+        if self.use_cuda:
+            steps = min(steps, self.max_seq_len)
+            b_cap = self._batch_bucket_for(max(active_slots) + 1)
+            ws = self._get_or_create_workspace(b_cap)
+            max_pos = max(positions)
+            bucket_len = self._select_bucket(max_pos + steps - 1)
+
+            slots_key = tuple(active_slots)
+            need_sync = (
+                sync_inputs
+                or b_cap != self._last_slot_bucket
+                or slots_key != self._last_active_slots
+            )
+            if need_sync:
+                tok_vals = [1] * b_cap
+                pos_vals = [0] * b_cap
+                for sid, tid, pos in zip(active_slots, token_ids, positions, strict=True):
+                    tok_vals[sid] = int(tid)
+                    pos_vals[sid] = int(pos)
+                ws.token_id[:, 0].copy_(
+                    torch.tensor(tok_vals, dtype=torch.int32, device=self.device)
+                )
+                ws.pos_buf.copy_(torch.tensor(pos_vals, dtype=torch.int32, device=self.device))
+            ws.step_buf.fill_(0)
+
+            ran_graph = False
+            if self.use_cuda_graph:
+                try:
+                    graph = self._capture_full_step_graph(ws, bucket_len)
+                    for _ in range(steps):
+                        graph.replay()
+                    ran_graph = True
+                except RuntimeError:
+                    self.use_cuda_graph = False
+                    self.graph_fallback_count += 1
+            if not ran_graph:
+                for _ in range(steps):
+                    self._execute_decode_step_in_workspace(ws, bucket_len)
+
+            self._last_slot_bucket = b_cap
+            self._last_active_slots = slots_key
+            hist_cpu = ws.history_buf[:steps, :b_cap].cpu().tolist()
+            return [[int(hist_cpu[st_i][sid]) for st_i in range(steps)] for sid in active_slots]
+
+        per_slot: list[list[int]] = [[] for _ in active_slots]
+        cur_toks = list(token_ids)
+        cur_pos = list(positions)
+        for step_i in range(steps):
+            nxt = self.decode_slots_step(
+                active_slots, cur_toks, cur_pos, sync_inputs=(sync_inputs and step_i == 0)
+            )
+            for idx_s, tok in enumerate(nxt):
+                per_slot[idx_s].append(int(tok))
+                cur_toks[idx_s] = int(tok)
+                cur_pos[idx_s] += 1
+        return per_slot

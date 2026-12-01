@@ -63,7 +63,7 @@ def test_http_streaming_coalesces_concurrent_requests() -> None:
     """Concurrent stream=True HTTP requests must coalesce into multi-request GPU batches."""
     rt = _build_small_native_runtime(max_batch_size=8)
     adapter = _NativeServingAdapter(rt)
-    app = create_app(adapter, max_batch_size=8, batch_wait_ms=10.0)
+    app = create_app(adapter, model_id="tiny", max_batch_size=8, batch_wait_ms=10.0)
 
     async def _run() -> dict[str, object]:
         transport = httpx.ASGITransport(app=app)
@@ -115,7 +115,7 @@ def test_http_stream_disconnect_releases_kv_slots_and_counts_disconnect() -> Non
 
     rt = _build_small_native_runtime(max_batch_size=8)
     adapter = _NativeServingAdapter(rt)
-    app = create_app(adapter, max_batch_size=8, batch_wait_ms=4.0)
+    app = create_app(adapter, model_id="tiny", max_batch_size=8, batch_wait_ms=4.0)
 
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
@@ -171,7 +171,7 @@ def test_http_nonstream_chained_decode_slots_steps_parity() -> None:
     rt = _build_small_native_runtime(max_batch_size=8)
     prompts_txt = ["alpha beta", "gamma delta epsilon", "zeta", "eta theta iota"]
     adapter = _NativeServingAdapter(rt)
-    app = create_app(adapter, max_batch_size=8, batch_wait_ms=8.0)
+    app = create_app(adapter, model_id="tiny", max_batch_size=8, batch_wait_ms=8.0)
 
     async def _run() -> tuple[list[str], list[str], dict[str, object]]:
         transport = httpx.ASGITransport(app=app)

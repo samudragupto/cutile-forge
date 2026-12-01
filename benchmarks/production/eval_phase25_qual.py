@@ -1409,6 +1409,7 @@ def run_serving_isolation_suite() -> dict[str, Any]:
         app_t = create_app(
             eng,
             tokenizer=tok,
+            model_id="m",
             tenant_api_keys={"sk-tenant-a": "tenant_a", "sk-tenant-b": "tenant_b"},
             batch_wait_ms=1.0,
         )
@@ -1468,7 +1469,9 @@ def run_serving_isolation_suite() -> dict[str, Any]:
             eng_off = InferenceEngine(
                 Mistral7B.from_random(cfg, device=dev, seed=42), use_cuda_graph=False
             )
-            app_off = create_app(eng_off, tokenizer=tok, api_key=akey, batch_wait_ms=1.0)
+            app_off = create_app(
+                eng_off, tokenizer=tok, model_id="m", api_key=akey, batch_wait_ms=1.0
+            )
             base_hdr = {"Authorization": f"Bearer {akey}"} if akey else {}
             async with app_off.router.lifespan_context(app_off):
                 async with httpx.AsyncClient(
@@ -1527,6 +1530,7 @@ def run_serving_isolation_suite() -> dict[str, Any]:
         app_s = create_app(
             eng_dummy,
             tokenizer=tok,
+            model_id="m",
             scheduler=sched,
             block_pool=pool_http,
             tenant_api_keys={"sk-alpha": "alpha", "sk-beta": "beta"},
