@@ -1,5 +1,8 @@
 # Phase 25 Real-Checkpoint Precision, Memory & Prefix Caching Evaluation
 
+> [!WARNING]
+> **SUPERSEDED (Prefix Caching Claims):** See [`PHASE25E_PREFIX_CACHE_CORRECTION.md`](../PHASE25E_PREFIX_CACHE_CORRECTION.md). The prefix caching table below measured single-sequence cloned dense KV tensors in `RadixPrefixCache` (`hit_rate` logged `0.0`, `0` physical `DynamicBlockPool` blocks shared) rather than physical KV block sharing through `ContinuousBatchScheduler`, which yielded `0/32` hits on `v5.0.0`. The KV dtype rows remain historical dtype layout records only.
+
 - Commit: `e43cda76e830824fd079707644cf47bd3307db66`
 
 | Checkpoint | KV Dtype | Greedy vs FP16 | Bytes/tok/layer | Decode tok/s | Peak VRAM (MB) |

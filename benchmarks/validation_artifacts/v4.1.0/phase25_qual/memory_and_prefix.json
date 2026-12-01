@@ -1,4 +1,8 @@
 {
+  "status": "SUPERSEDED",
+  "superseded_by": "Phase 29A/29B (see ../PHASE25E_PREFIX_CACHE_CORRECTION.md)",
+  "superseded_scope": "prefix_cache subsections are superseded; kv_dtypes measurements remain historical records for dtype layout only",
+  "superseded_reason": "Phase 25E measured single-sequence cloned KV tensors in RadixPrefixCache (hit_rate logged 0.0, 0 physical DynamicBlockPool blocks shared), not physical block sharing through ContinuousBatchScheduler.",
   "commit": "e43cda76e830824fd079707644cf47bd3307db66",
   "models": {
     "qwen2.5-0.5b": {

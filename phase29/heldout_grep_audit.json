@@ -1,0 +1,62 @@
+{
+  "schema_version": "phase29_heldout_grep_audit_v1",
+  "base_commit_sha": "d14ad846ba28441a384b4064a9c41a807ab99001",
+  "heldout_file": "phase29/workloads/heldout_prompts.json",
+  "heldout_sha256": "857d51a53498ef8db08520f18ee4877f8a35734b3d52475867360555eca5567d",
+  "prompt_count": 7,
+  "prompts": [
+    {
+      "id": "hel_0_mid_53",
+      "length": 53,
+      "sha256_token_ids": "5b57b734f3caa908ef016e9566fc46dd86836d648121763baa2a63ac034059ff",
+      "decoded_prefix_64": "Quantum error correction relies on surface codes arranged across"
+    },
+    {
+      "id": "hel_1_exact_64",
+      "length": 64,
+      "sha256_token_ids": "7f41eb2bb45efe232d2c0feb466aaf39657f97083d15e97c269d7ce6076156b7",
+      "decoded_prefix_64": "Hydrothermal vents along mid-ocean ridges circulate superheated "
+    },
+    {
+      "id": "hel_2_mid_137",
+      "length": 137,
+      "sha256_token_ids": "bfce17fc2b79c80d43b2104760dd54e1d32c0a7d87cc757767a311711612cb6a",
+      "decoded_prefix_64": "Medieval astrolabes engraved with stereographic projections enab"
+    },
+    {
+      "id": "hel_3_exact_256",
+      "length": 256,
+      "sha256_token_ids": "7029fce9006deb6b4df5ec8ad22503adbc9b5f034259519103b0a31686b87ac6",
+      "decoded_prefix_64": "Compiler register allocation models variable interference graphs"
+    },
+    {
+      "id": "hel_4_mid_311",
+      "length": 311,
+      "sha256_token_ids": "6db75c62c38d458813ecd8abe94fb2bbd9cecf7315d82f9f5174acb3804ae8ca",
+      "decoded_prefix_64": "Catalytic converters reduce nitrogen oxides and carbon monoxide "
+    },
+    {
+      "id": "hel_5_long_1056",
+      "length": 1056,
+      "sha256_token_ids": "b00815191d8ef20c5eda4f1091d1852eab2662bf6e1f9ad07d7bc983cb16563e",
+      "decoded_prefix_64": "B-tree storage engines maintain balanced page fanout through nod"
+    },
+    {
+      "id": "hel_6_long_2048",
+      "length": 2048,
+      "sha256_token_ids": "5ca9236d2ba55f151584e773da97fc784593c3f99ac956342836a8f9eff82656",
+      "decoded_prefix_64": "Adaptive mesh refinement discretizes hyperbolic conservation law"
+    }
+  ],
+  "group_file_counts": {
+    "frozen_targets": 1,
+    "regress_and_runtime": 101,
+    "phase21_to_28_artifacts": 247,
+    "benchmarks_and_tuning": 51,
+    "tests": 65
+  },
+  "unique_files_scanned": 481,
+  "total_matches": 0,
+  "matches": [],
+  "status": "CLEAN_ZERO_MATCHES"
+}
