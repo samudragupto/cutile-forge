@@ -1,0 +1,43 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/arrhat/cutile-forge/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /var/tmp/arrhat_models/cutile_forge_p29
+configfile: pyproject.toml
+plugins: timeout-2.4.0, anyio-4.16.0, platformdirs-4.14.7
+collecting ... collected 4 items
+
+tests/test_phase29c_chunked_prefill_repros.py::test_29c_1_scheduler_chunked_prefill_parity_24_50_64_256 FAILED [ 25%]
+tests/test_phase29c_chunked_prefill_repros.py::test_29c_2_decode_first_interleaving_and_zero_cudagraph_fallback FAILED [ 50%]
+tests/test_phase29c_chunked_prefill_repros.py::test_29c_3_http_serving_decode_itl_non_starvation_and_telemetry FAILED [ 75%]
+tests/test_phase29c_chunked_prefill_repros.py::test_29c_4_fairness_forward_progress_and_mid_chunk_cancel_cleanup FAILED [100%]
+
+=================================== FAILURES ===================================
+___________ test_29c_1_scheduler_chunked_prefill_parity_24_50_64_256 ___________
+tests/test_phase29c_chunked_prefill_repros.py:225: in test_29c_1_scheduler_chunked_prefill_parity_24_50_64_256
+    sched_unchunked = sched_base_cls(
+E   TypeError: ContinuousBatchScheduler.__init__() got an unexpected keyword argument 'enable_chunked_prefill'
+---------------------------- Captured stderr setup -----------------------------
+W1202 00:01:17.860000 792610 torch/utils/_pytree.py:646] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1202 00:01:17.875000 792610 torch/utils/_pytree.py:646] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 5648.55it/s]
+------------------------------ Captured log setup ------------------------------
+WARNING  torch.utils._pytree:_pytree.py:646 <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+WARNING  torch.utils._pytree:_pytree.py:646 <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+_______ test_29c_2_decode_first_interleaving_and_zero_cudagraph_fallback _______
+tests/test_phase29c_chunked_prefill_repros.py:355: in test_29c_2_decode_first_interleaving_and_zero_cudagraph_fallback
+    sched = sched_cls(
+E   TypeError: ContinuousBatchScheduler.__init__() got an unexpected keyword argument 'enable_chunked_prefill'
+_______ test_29c_3_http_serving_decode_itl_non_starvation_and_telemetry ________
+tests/test_phase29c_chunked_prefill_repros.py:410: in test_29c_3_http_serving_decode_itl_non_starvation_and_telemetry
+    manifest = manifest_cls(
+E   TypeError: ModelManifest.__init__() got an unexpected keyword argument 'enable_chunked_prefill'
+______ test_29c_4_fairness_forward_progress_and_mid_chunk_cancel_cleanup _______
+tests/test_phase29c_chunked_prefill_repros.py:540: in test_29c_4_fairness_forward_progress_and_mid_chunk_cancel_cleanup
+    sched_a = sched_cls(
+E   TypeError: ContinuousBatchScheduler.__init__() got an unexpected keyword argument 'enable_chunked_prefill'
+=========================== short test summary info ============================
+FAILED tests/test_phase29c_chunked_prefill_repros.py::test_29c_1_scheduler_chunked_prefill_parity_24_50_64_256 - TypeError: ContinuousBatchScheduler.__init__() got an unexpected keyword argument 'enable_chunked_prefill'
+FAILED tests/test_phase29c_chunked_prefill_repros.py::test_29c_2_decode_first_interleaving_and_zero_cudagraph_fallback - TypeError: ContinuousBatchScheduler.__init__() got an unexpected keyword argument 'enable_chunked_prefill'
+FAILED tests/test_phase29c_chunked_prefill_repros.py::test_29c_3_http_serving_decode_itl_non_starvation_and_telemetry - TypeError: ModelManifest.__init__() got an unexpected keyword argument 'enable_chunked_prefill'
+FAILED tests/test_phase29c_chunked_prefill_repros.py::test_29c_4_fairness_forward_progress_and_mid_chunk_cancel_cleanup - TypeError: ContinuousBatchScheduler.__init__() got an unexpected keyword argument 'enable_chunked_prefill'
+============================== 4 failed in 2.32s ===============================
