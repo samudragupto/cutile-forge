@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections import OrderedDict, deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -37,6 +38,9 @@ class _BlockMeta:
     owners: set[str | int] = field(default_factory=set)
     retire_event: Any | None = None
     prefix_key: Any | None = None
+    token_ids: tuple[int, ...] = ()
+    pos_offset: int = 0
+    namespace: Any = None
     offloaded: bool = False
     host_k: list[torch.Tensor] | None = None
     host_v: list[torch.Tensor] | None = None
@@ -48,19 +52,26 @@ class _BlockMeta:
 def cutile_kv_cache_write_hm_kernel(
     k_src,  # (B * H_kv, S_new, D)
     v_src,  # (B * H_kv, S_new, D)
-    k_pool,  # (B * H_kv, S_total, D)
-    v_pool,  # (B * H_kv, S_total, D)
-    slots_ptr,  # (S_new,) int32
+    k_pool,  # (pool_rows * H_kv, S_total, D)
+    v_pool,  # (pool_rows * H_kv, S_total, D)
+    slots_ptr,  # (B, S_new) int32
+    h_kv: ct.Constant[int],
     d_head: ct.Constant[int],
     d_pad: ct.Constant[int],
+    is_shared_pool: ct.Constant[int],
 ) -> None:
     """Write `(B * H_kv, S_new, D)` K/V slices directly into head-major physical HBM blocks."""
     tok_id = ct.bid(0)
     bh_id = ct.bid(1)
+    b_idx = bh_id // h_kv
+    kv_h = bh_id % h_kv
+    pool_bh = kv_h if is_shared_pool == 1 else bh_id
 
-    slot_val = ct.load(slots_ptr, index=(tok_id,), shape=(1,), padding_mode=ct.PaddingMode.ZERO)
+    slot_val = ct.load(
+        slots_ptr, index=(b_idx, tok_id), shape=(1, 1), padding_mode=ct.PaddingMode.ZERO
+    )
     slot_3d = ct.reshape(ct.astype(slot_val, ct.int32), (1, 1, 1))
-    bh_3d = ct.reshape(ct.full((1,), bh_id, dtype=ct.int32), (1, 1, 1))
+    bh_3d = ct.reshape(ct.full((1,), pool_bh, dtype=ct.int32), (1, 1, 1))
     d_idx = ct.arange(d_pad, dtype=ct.int32)
     d_3d = ct.reshape(d_idx, (1, 1, d_pad))
     d_mask = d_3d < d_head
@@ -297,14 +308,28 @@ def cutile_kv_cache_write(
 
     k_src = k_new.contiguous().view(bsz * h_kv, s_new, d_head)
     v_src = v_new.contiguous().view(bsz * h_kv, s_new, d_head)
-    k_flat = k_pool[:bsz].view(bsz * h_kv, total_slots, d_head)
-    v_flat = v_pool[:bsz].view(bsz * h_kv, total_slots, d_head)
+    if shared_pool:
+        k_flat = k_pool.view(pool_rows * h_kv, total_slots, d_head)
+        v_flat = v_pool.view(pool_rows * h_kv, total_slots, d_head)
+    else:
+        k_flat = k_pool[:bsz].view(bsz * h_kv, total_slots, d_head)
+        v_flat = v_pool[:bsz].view(bsz * h_kv, total_slots, d_head)
     d_pad = 1 << max(0, (d_head - 1).bit_length())
     ct.launch(
         torch.cuda.current_stream(),
         (s_new, bsz * h_kv, 1),
         cutile_kv_cache_write_hm_kernel,
-        (k_src, v_src, k_flat, v_flat, slots_2d[0].contiguous(), d_head, d_pad),
+        (
+            k_src,
+            v_src,
+            k_flat,
+            v_flat,
+            slots_2d.contiguous(),
+            h_kv,
+            d_head,
+            d_pad,
+            1 if shared_pool else 0,
+        ),
     )
 
 
@@ -691,7 +716,9 @@ class DynamicBlockPool:
             )
 
         self.total_blocks: int = resolved_blocks
-        self.total_slots: int = self.total_blocks * self.block_size
+        # Reserve one trailing internal sink block for padded CUDA Graph lanes and graph capture
+        self.scratch_block_id: int = self.total_blocks
+        self.total_slots: int = (self.total_blocks + 1) * self.block_size
         self.allocated_pool_bytes: int = self.total_blocks * self.bytes_per_block_all_layers
 
         self.k_pools: list[torch.Tensor] = [
@@ -728,6 +755,7 @@ class DynamicBlockPool:
         )
         self._dummy_scale = torch.ones((1, 1), device=self.device, dtype=torch.float32)
 
+        self._lock = threading.RLock()
         self._blocks: dict[int, _BlockMeta] = {
             bid: _BlockMeta(block_id=bid) for bid in range(self.total_blocks)
         }
@@ -738,10 +766,19 @@ class DynamicBlockPool:
         self._reclaim_callbacks: list[Callable[[int, Any], None]] = []
 
         self.evictions: int = 0
+        self.evictions_by_reason: dict[str, int] = {
+            "lru_capacity": 0,
+            "namespace_invalidation": 0,
+            "explicit_reclaim": 0,
+        }
         self.offloads: int = 0
         self.restores: int = 0
         self.capacity_rejections: int = 0
         self.window_reclamations: int = 0
+        self.kv_copy_count: int = 0
+        self.cow_events: int = 0
+        self.blocks_shared: int = 0
+        self.shared_page_mutation_bytes: int = 0
 
     def register_reclaim_callback(self, cb: Callable[[int, Any], None]) -> None:
         self._reclaim_callbacks.append(cb)
@@ -768,44 +805,53 @@ class DynamicBlockPool:
 
     def poll_retired(self) -> int:
         """Transition any `RETIRING` blocks whose CUDA stream event completed to `FREE`."""
-        completed = 0
-        for bid in list(self._retiring_set):
-            meta = self._blocks[bid]
-            ev = meta.retire_event
-            done = True if (ev is None or not self.use_cuda) else bool(ev.query())
-            if done:
+        with self._lock:
+            completed = 0
+            for bid in list(self._retiring_set):
+                meta = self._blocks[bid]
+                ev = meta.retire_event
+                done = True if (ev is None or not self.use_cuda) else bool(ev.query())
+                if done:
+                    self._retiring_set.discard(bid)
+                    meta.retire_event = None
+                    meta.state = BlockState.FREE
+                    meta.ref_count = 0
+                    meta.owners.clear()
+                    meta.token_ids = ()
+                    meta.pos_offset = 0
+                    meta.namespace = None
+                    self._free_queue.append(bid)
+                    completed += 1
+            return completed
+
+    def synchronize_retired(self) -> int:
+        """Wait for all pending `RETIRING` CUDA events and recycle their blocks to `FREE`."""
+        with self._lock:
+            completed = 0
+            for bid in sorted(self._retiring_set):
+                meta = self._blocks[bid]
+                ev = meta.retire_event
+                if ev is not None and self.use_cuda:
+                    ev.synchronize()
                 self._retiring_set.discard(bid)
                 meta.retire_event = None
                 meta.state = BlockState.FREE
                 meta.ref_count = 0
                 meta.owners.clear()
+                meta.token_ids = ()
+                meta.pos_offset = 0
+                meta.namespace = None
                 self._free_queue.append(bid)
                 completed += 1
-        return completed
-
-    def synchronize_retired(self) -> int:
-        """Wait for all pending `RETIRING` CUDA events and recycle their blocks to `FREE`."""
-        completed = 0
-        for bid in sorted(self._retiring_set):
-            meta = self._blocks[bid]
-            ev = meta.retire_event
-            if ev is not None and self.use_cuda:
-                ev.synchronize()
-            self._retiring_set.discard(bid)
-            meta.retire_event = None
-            meta.state = BlockState.FREE
-            meta.ref_count = 0
-            meta.owners.clear()
-            self._free_queue.append(bid)
-            completed += 1
-        return completed
+            return completed
 
     def available_blocks_count(self, include_retiring: bool = False) -> int:
-        self.poll_retired()
-        total = len(self._free_queue) + len(self._reclaimable_lru)
-        if include_retiring:
-            total += len(self._retiring_set)
-        return total
+        with self._lock:
+            self.poll_retired()
+            total = len(self._free_queue) + len(self._reclaimable_lru)
+            if include_retiring:
+                total += len(self._retiring_set)
+            return total
 
     def alloc_blocks(
         self,
@@ -817,79 +863,131 @@ class DynamicBlockPool:
         """Allocate `count` private `OWNED` blocks atomically, or raise `KVCapacityError`."""
         if count <= 0:
             return []
-        self.poll_retired()
-        avail = len(self._free_queue) + (len(self._reclaimable_lru) if allow_reclaim else 0)
-        if avail < count and self._retiring_set:
-            self.synchronize_retired()
+        with self._lock:
+            self.poll_retired()
             avail = len(self._free_queue) + (len(self._reclaimable_lru) if allow_reclaim else 0)
-        if avail < count:
-            self.capacity_rejections += 1
-            raise KVCapacityError(
-                f"Cannot allocate {count} KV blocks for request {req_id!r}: "
-                f"available={avail}, free={len(self._free_queue)}, "
-                f"reclaimable={len(self._reclaimable_lru)}, retiring={len(self._retiring_set)}"
-            )
+            if avail < count and self._retiring_set:
+                self.synchronize_retired()
+                avail = len(self._free_queue) + (len(self._reclaimable_lru) if allow_reclaim else 0)
+            if avail < count:
+                self.capacity_rejections += 1
+                raise KVCapacityError(
+                    f"Cannot allocate {count} KV blocks for request {req_id!r}: "
+                    f"available={avail}, free={len(self._free_queue)}, "
+                    f"reclaimable={len(self._reclaimable_lru)}, retiring={len(self._retiring_set)}"
+                )
 
-        acquired: list[int] = []
-        while len(acquired) < count and self._free_queue:
-            acquired.append(self._free_queue.popleft())
-        while len(acquired) < count and allow_reclaim and self._reclaimable_lru:
-            bid, pkey = self._reclaimable_lru.popitem(last=False)
-            meta = self._blocks[bid]
-            meta.prefix_key = None
-            self.evictions += 1
-            self._notify_reclaimed(bid, pkey)
-            acquired.append(bid)
+            acquired: list[int] = []
+            while len(acquired) < count and self._free_queue:
+                acquired.append(self._free_queue.popleft())
+            while len(acquired) < count and allow_reclaim and self._reclaimable_lru:
+                bid, pkey = self._reclaimable_lru.popitem(last=False)
+                meta = self._blocks[bid]
+                if meta.retire_event is not None and self.use_cuda:
+                    torch.cuda.current_stream().wait_event(meta.retire_event)
+                    meta.retire_event = None
+                meta.prefix_key = None
+                meta.token_ids = ()
+                meta.pos_offset = 0
+                meta.namespace = None
+                self.evictions += 1
+                self.evictions_by_reason["lru_capacity"] += 1
+                self._notify_reclaimed(bid, pkey)
+                acquired.append(bid)
 
-        req_list = self._req_blocks.setdefault(req_id, [])
-        for bid in acquired:
-            if zero_init:
-                self._zero_block_storage(bid)
-            meta = self._blocks[bid]
-            meta.state = BlockState.OWNED
-            meta.ref_count = 1
-            meta.owners = {req_id}
-            meta.prefix_key = None
-            meta.retire_event = None
-            req_list.append(bid)
-        return acquired
+            req_list = self._req_blocks.setdefault(req_id, [])
+            for bid in acquired:
+                meta = self._blocks[bid]
+                if meta.retire_event is not None and self.use_cuda:
+                    torch.cuda.current_stream().wait_event(meta.retire_event)
+                    meta.retire_event = None
+                if zero_init:
+                    self._zero_block_storage(bid)
+                meta.state = BlockState.OWNED
+                meta.ref_count = 1
+                meta.owners = {req_id}
+                meta.prefix_key = None
+                meta.token_ids = ()
+                meta.pos_offset = 0
+                meta.namespace = None
+                req_list.append(bid)
+            return acquired
+
+    def touch_block(self, block_id: int) -> None:
+        """Refresh LRU position of a reclaimable prefix block on cache hit."""
+        with self._lock:
+            if block_id in self._reclaimable_lru:
+                self._reclaimable_lru.move_to_end(block_id)
 
     def mark_prefix_block(
-        self, block_id: int, prefix_key: Any, req_id: str | int | None = None
+        self,
+        block_id: int,
+        prefix_key: Any,
+        req_id: str | int | None = None,
+        *,
+        token_ids: tuple[int, ...] | None = None,
+        pos_offset: int | None = None,
+        namespace: Any = None,
     ) -> None:
         """Promote a populated block to immutable `SHARED` (or `RECLAIMABLE` if unowned)."""
-        meta = self._blocks[block_id]
-        meta.prefix_key = prefix_key
-        if req_id is not None:
-            meta.owners.add(req_id)
-            req_list = self._req_blocks.setdefault(req_id, [])
-            if block_id not in req_list:
-                req_list.append(block_id)
-        meta.ref_count = len(meta.owners)
-        if meta.ref_count > 0:
-            meta.state = BlockState.SHARED
-            self._reclaimable_lru.pop(block_id, None)
-        else:
-            meta.state = BlockState.RECLAIMABLE
-            self._reclaimable_lru[block_id] = prefix_key
+        with self._lock:
+            meta = self._blocks[block_id]
+            meta.prefix_key = prefix_key
+            if token_ids is not None:
+                meta.token_ids = tuple(int(x) for x in token_ids)
+            elif (
+                isinstance(prefix_key, tuple)
+                and len(prefix_key) >= 3
+                and isinstance(prefix_key[2], tuple)
+            ):
+                blk_idx_in = int(prefix_key[1])
+                raw_toks = prefix_key[2]
+                meta.token_ids = tuple(int(x) for x in raw_toks[-self.block_size :])
+                if pos_offset is None:
+                    pos_offset = blk_idx_in * self.block_size
+                if namespace is None:
+                    namespace = prefix_key[0]
+            if pos_offset is not None:
+                meta.pos_offset = int(pos_offset)
+            if namespace is not None:
+                meta.namespace = namespace
+            if req_id is not None:
+                meta.owners.add(req_id)
+                req_list = self._req_blocks.setdefault(req_id, [])
+                if block_id not in req_list:
+                    req_list.append(block_id)
+            meta.ref_count = len(meta.owners)
+            if meta.ref_count > 0:
+                meta.state = BlockState.SHARED
+                self._reclaimable_lru.pop(block_id, None)
+            else:
+                meta.state = BlockState.RECLAIMABLE
+                self._reclaimable_lru[block_id] = prefix_key
+                self._reclaimable_lru.move_to_end(block_id)
 
     def share_block(self, req_id: str | int, block_id: int) -> None:
         """Attach `req_id` as a shared reader of immutable prefix block `block_id`."""
-        meta = self._blocks[block_id]
-        if meta.state not in (BlockState.SHARED, BlockState.RECLAIMABLE, BlockState.OWNED):
-            raise RuntimeError(f"Cannot share block {block_id} in state {meta.state}")
-        if meta.state == BlockState.RECLAIMABLE:
-            self._reclaimable_lru.pop(block_id, None)
-        meta.owners.add(req_id)
-        meta.ref_count = len(meta.owners)
-        meta.state = BlockState.SHARED
-        self._req_blocks.setdefault(req_id, []).append(block_id)
+        with self._lock:
+            meta = self._blocks[block_id]
+            if meta.state not in (BlockState.SHARED, BlockState.RECLAIMABLE, BlockState.OWNED):
+                raise RuntimeError(f"Cannot share block {block_id} in state {meta.state}")
+            if meta.state == BlockState.RECLAIMABLE:
+                self._reclaimable_lru.pop(block_id, None)
+            meta.retire_event = None
+            meta.owners.add(req_id)
+            meta.ref_count = len(meta.owners)
+            meta.state = BlockState.SHARED
+            self._req_blocks.setdefault(req_id, []).append(block_id)
+            self.blocks_shared += 1
 
     def _retire_or_free_block(self, bid: int, record_stream_event: bool) -> None:
         meta = self._blocks[bid]
         meta.owners.clear()
         meta.ref_count = 0
         meta.prefix_key = None
+        meta.token_ids = ()
+        meta.pos_offset = 0
+        meta.namespace = None
         if record_stream_event and self.use_cuda:
             ev = torch.cuda.Event(enable_timing=False)
             ev.record(torch.cuda.current_stream())
@@ -903,46 +1001,61 @@ class DynamicBlockPool:
 
     def free_request_blocks(self, req_id: str | int, record_stream_event: bool = True) -> int:
         """Release all blocks held by `req_id` cleanly without dropping shared blocks."""
-        blk_list = self._req_blocks.pop(req_id, [])
-        released = 0
-        seen: set[int] = set()
-        for bid in blk_list:
-            if bid is None or bid in seen:
-                continue
-            seen.add(bid)
-            meta = self._blocks[bid]
-            meta.owners.discard(req_id)
-            meta.ref_count = len(meta.owners)
-            released += 1
-            if meta.prefix_key is not None:
-                if meta.ref_count == 0:
-                    meta.state = BlockState.RECLAIMABLE
-                    self._reclaimable_lru[bid] = meta.prefix_key
+        with self._lock:
+            blk_list = self._req_blocks.pop(req_id, [])
+            released = 0
+            seen: set[int] = set()
+            for bid in blk_list:
+                if bid is None or bid in seen:
+                    continue
+                seen.add(bid)
+                meta = self._blocks[bid]
+                meta.owners.discard(req_id)
+                meta.ref_count = len(meta.owners)
+                released += 1
+                if meta.prefix_key is not None:
+                    if meta.ref_count == 0:
+                        if record_stream_event and self.use_cuda:
+                            ev = torch.cuda.Event(enable_timing=False)
+                            ev.record(torch.cuda.current_stream())
+                            meta.retire_event = ev
+                        meta.state = BlockState.RECLAIMABLE
+                        self._reclaimable_lru[bid] = meta.prefix_key
+                        self._reclaimable_lru.move_to_end(bid)
+                    else:
+                        meta.state = BlockState.SHARED
+                elif meta.ref_count > 0:
+                    meta.state = BlockState.SHARED if meta.ref_count > 1 else BlockState.OWNED
                 else:
-                    meta.state = BlockState.SHARED
-            elif meta.ref_count > 0:
-                meta.state = BlockState.SHARED if meta.ref_count > 1 else BlockState.OWNED
-            else:
-                self._retire_or_free_block(bid, record_stream_event=record_stream_event)
-        return released
+                    self._retire_or_free_block(bid, record_stream_event=record_stream_event)
+            return released
 
     def invalidate_prefix_blocks(self, predicate: Callable[[Any], bool] | None = None) -> int:
         """Invalidate cached prefix blocks matching `predicate` (or all if None)."""
-        invalidated = 0
-        for bid, meta in self._blocks.items():
-            if meta.prefix_key is None:
-                continue
-            if predicate is not None and not predicate(meta.prefix_key):
-                continue
-            meta.prefix_key = None
-            invalidated += 1
-            if meta.state == BlockState.RECLAIMABLE:
-                self._reclaimable_lru.pop(bid, None)
-                meta.state = BlockState.FREE
-                self._free_queue.append(bid)
-            elif meta.state == BlockState.SHARED and meta.ref_count == 1:
-                meta.state = BlockState.OWNED
-        return invalidated
+        with self._lock:
+            invalidated = 0
+            for bid, meta in self._blocks.items():
+                if meta.prefix_key is None:
+                    continue
+                if predicate is not None and not predicate(meta.prefix_key):
+                    continue
+                meta.prefix_key = None
+                meta.token_ids = ()
+                meta.pos_offset = 0
+                meta.namespace = None
+                invalidated += 1
+                self.evictions_by_reason["namespace_invalidation"] += 1
+                if meta.state == BlockState.RECLAIMABLE:
+                    self._reclaimable_lru.pop(bid, None)
+                    if meta.retire_event is not None and self.use_cuda:
+                        meta.state = BlockState.RETIRING
+                        self._retiring_set.add(bid)
+                    else:
+                        meta.state = BlockState.FREE
+                        self._free_queue.append(bid)
+                elif meta.state == BlockState.SHARED and meta.ref_count == 1:
+                    meta.state = BlockState.OWNED
+            return invalidated
 
     def release_expired_window_blocks(
         self,
@@ -954,27 +1067,29 @@ class DynamicBlockPool:
         """Reclaim leading private blocks strictly outside `current_pos - sliding_window`."""
         if sliding_window <= 0:
             return []
-        req_list = self._req_blocks.get(req_id)
-        if not req_list:
-            return []
-        cutoff = current_pos - sliding_window
-        reclaimed_ids: list[int] = []
-        for log_idx, bid in enumerate(req_list):
-            if bid is None:
-                continue
-            block_end_pos = (log_idx + 1) * self.block_size - 1
-            if block_end_pos <= cutoff:
-                meta = self._blocks[bid]
-                if (
-                    meta.state == BlockState.OWNED
-                    and meta.owners == {req_id}
-                    and meta.prefix_key is None
-                ):
-                    req_list[log_idx] = None
-                    self._retire_or_free_block(bid, record_stream_event=record_stream_event)
-                    reclaimed_ids.append(bid)
-                    self.window_reclamations += 1
-        return reclaimed_ids
+        with self._lock:
+            req_list = self._req_blocks.get(req_id)
+            if not req_list:
+                return []
+            cutoff = current_pos - sliding_window
+            reclaimed_ids: list[int] = []
+            for log_idx, bid in enumerate(req_list):
+                if bid is None:
+                    continue
+                block_end_pos = (log_idx + 1) * self.block_size - 1
+                if block_end_pos <= cutoff:
+                    meta = self._blocks[bid]
+                    if (
+                        meta.state == BlockState.OWNED
+                        and meta.owners == {req_id}
+                        and meta.prefix_key is None
+                    ):
+                        req_list[log_idx] = None
+                        self._retire_or_free_block(bid, record_stream_event=record_stream_event)
+                        reclaimed_ids.append(bid)
+                        self.window_reclamations += 1
+                        self.evictions_by_reason["explicit_reclaim"] += 1
+            return reclaimed_ids
 
     def ensure_blocks_for_pos(
         self,
@@ -984,35 +1099,86 @@ class DynamicBlockPool:
         record_stream_event: bool = True,
     ) -> list[int]:
         """Reclaim expired window blocks and allocate any missing blocks up to `end_pos`."""
-        if sliding_window > 0:
-            self.release_expired_window_blocks(
-                req_id,
-                current_pos=max(0, end_pos - 1),
-                sliding_window=sliding_window,
-                record_stream_event=record_stream_event,
-            )
-        needed_logical = (end_pos + self.block_size - 1) // self.block_size
-        cur_list = self._req_blocks.setdefault(req_id, [])
-        missing = max(0, needed_logical - len(cur_list))
-        if missing > 0:
-            return self.alloc_blocks(req_id, missing)
-        return []
+        with self._lock:
+            if sliding_window > 0:
+                self.release_expired_window_blocks(
+                    req_id,
+                    current_pos=max(0, end_pos - 1),
+                    sliding_window=sliding_window,
+                    record_stream_event=record_stream_event,
+                )
+            needed_logical = (end_pos + self.block_size - 1) // self.block_size
+            cur_list = self._req_blocks.setdefault(req_id, [])
+            missing = max(0, needed_logical - len(cur_list))
+            if missing > 0:
+                return self.alloc_blocks(req_id, missing)
+            return []
 
     def get_request_block_ids(self, req_id: str | int) -> list[int | None]:
-        return list(self._req_blocks.get(req_id, ()))
+        with self._lock:
+            return list(self._req_blocks.get(req_id, ()))
+
+    def block_table_row_list(self, req_id: str | int, max_blocks: int) -> list[int]:
+        """Build `max_blocks`-len physical block list padding missing/retired slots with `scratch_block_id`."""
+        with self._lock:
+            raw = self._req_blocks.get(req_id, [])
+            resolved = [int(self.scratch_block_id if b is None else b) for b in raw[:max_blocks]]
+            if len(resolved) < max_blocks:
+                resolved.extend([self.scratch_block_id] * (max_blocks - len(resolved)))
+            return resolved
 
     def block_table_for_request(
         self, req_id: str | int, max_blocks: int | None = None
     ) -> torch.Tensor:
         """Build `(1, num_blocks)` int32 physical block table substituting safe live block for None."""
-        raw = self._req_blocks.get(req_id, [])
-        fallback = next((b for b in raw if b is not None), 0)
-        resolved = [int(fallback if b is None else b) for b in raw]
-        if max_blocks is not None and len(resolved) < max_blocks:
-            resolved.extend([fallback] * (max_blocks - len(resolved)))
-        elif not resolved:
-            resolved = [0]
-        return torch.tensor([resolved], device=self.device, dtype=torch.int32)
+        with self._lock:
+            raw = self._req_blocks.get(req_id, [])
+            fallback = next((b for b in raw if b is not None), self.scratch_block_id)
+            resolved = [int(fallback if b is None else b) for b in raw]
+            if max_blocks is not None and len(resolved) < max_blocks:
+                resolved.extend([fallback] * (max_blocks - len(resolved)))
+            elif not resolved:
+                resolved = [self.scratch_block_id]
+            return torch.tensor([resolved], device=self.device, dtype=torch.int32)
+
+    def _cow_clone_block_locked(self, req_id: str | int, log_idx: int, old_bid: int) -> int:
+        """Clone an immutable/shared physical block to a fresh private `OWNED` block for `req_id`."""
+        old_meta = self._blocks[old_bid]
+        self.restore_block(old_bid)
+        new_bid = self.alloc_blocks(req_id, 1, zero_init=False)[0]
+        blk_list = self._req_blocks[req_id]
+        # `alloc_blocks` appends `new_bid` at the end; move it to `log_idx`.
+        blk_list.pop()
+        blk_list[log_idx] = new_bid
+
+        src0 = old_bid * self.block_size
+        src1 = src0 + self.block_size
+        dst0 = new_bid * self.block_size
+        dst1 = dst0 + self.block_size
+        for l_idx in range(self.num_layers):
+            self.k_pools[l_idx][:, :, dst0:dst1, :].copy_(self.k_pools[l_idx][:, :, src0:src1, :])
+            self.v_pools[l_idx][:, :, dst0:dst1, :].copy_(self.v_pools[l_idx][:, :, src0:src1, :])
+            if self.k_scales:
+                self.k_scales[l_idx][:, dst0:dst1].copy_(self.k_scales[l_idx][:, src0:src1])
+                self.v_scales[l_idx][:, dst0:dst1].copy_(self.v_scales[l_idx][:, src0:src1])
+
+        old_meta.owners.discard(req_id)
+        old_meta.ref_count = len(old_meta.owners)
+        if old_meta.prefix_key is not None:
+            if old_meta.ref_count == 0:
+                old_meta.state = BlockState.RECLAIMABLE
+                self._reclaimable_lru[old_bid] = old_meta.prefix_key
+                self._reclaimable_lru.move_to_end(old_bid)
+            else:
+                old_meta.state = BlockState.SHARED
+        elif old_meta.ref_count == 1:
+            old_meta.state = BlockState.OWNED
+        elif old_meta.ref_count == 0:
+            self._retire_or_free_block(old_bid, record_stream_event=True)
+
+        self.cow_events += 1
+        self.kv_copy_count += 1
+        return new_bid
 
     def write_kv(
         self,
@@ -1022,18 +1188,37 @@ class DynamicBlockPool:
         req_id: str | int,
         start_pos: int,
     ) -> None:
-        """Write `(1, H_kv, S_new, D)` into request's physical blocks at `start_pos`."""
+        """Write `(1, H_kv, S_new, D)` into request's physical blocks at `start_pos` (COW on shared)."""
         s_new = int(k_new.shape[2])
+        if s_new <= 0:
+            return
         end_pos = start_pos + s_new
-        self.ensure_blocks_for_pos(req_id, end_pos)
-        blk_list = self._req_blocks[req_id]
-        slots = []
-        for pos in range(start_pos, end_pos):
-            bid = blk_list[pos // self.block_size]
-            if bid is None:
-                raise RuntimeError(f"Attempted write into retired logical block at pos={pos}")
-            self.restore_block(bid)
-            slots.append(bid * self.block_size + (pos % self.block_size))
+        with self._lock:
+            self.ensure_blocks_for_pos(req_id, end_pos)
+            blk_list = self._req_blocks[req_id]
+            first_blk = start_pos // self.block_size
+            last_blk = (end_pos - 1) // self.block_size
+            for log_idx in range(first_blk, last_blk + 1):
+                bid = blk_list[log_idx]
+                if bid is None:
+                    raise RuntimeError(
+                        f"Attempted write into retired logical block at log_idx={log_idx}"
+                    )
+                meta = self._blocks[bid]
+                if (
+                    meta.state in (BlockState.SHARED, BlockState.RECLAIMABLE)
+                    or meta.ref_count > 1
+                    or meta.prefix_key is not None
+                ):
+                    self._cow_clone_block_locked(req_id, log_idx, bid)
+
+            slots = []
+            for pos in range(start_pos, end_pos):
+                bid = blk_list[pos // self.block_size]
+                if bid is None:
+                    raise RuntimeError(f"Attempted write into retired logical block at pos={pos}")
+                self.restore_block(bid)
+                slots.append(bid * self.block_size + (pos % self.block_size))
         slot_t = torch.tensor(slots, device=self.device, dtype=torch.int32)
         k_sc = self.k_scales[layer_idx] if self.k_scales else None
         v_sc = self.v_scales[layer_idx] if self.v_scales else None
@@ -1173,38 +1358,45 @@ class DynamicBlockPool:
 
     def check_invariants(self) -> dict[str, int]:
         """Assert strict state conservation and refcount consistency across all blocks."""
-        counts = {s.value: 0 for s in BlockState}
-        for bid, meta in self._blocks.items():
-            counts[meta.state.value] += 1
-            if meta.state == BlockState.FREE:
-                assert meta.ref_count == 0 and not meta.owners and bid in self._free_queue
-            elif meta.state == BlockState.OWNED:
-                assert meta.ref_count == 1 and len(meta.owners) == 1 and meta.prefix_key is None
-            elif meta.state == BlockState.SHARED:
-                assert meta.ref_count >= 1 and len(meta.owners) == meta.ref_count
-            elif meta.state == BlockState.RECLAIMABLE:
-                assert meta.ref_count == 0 and not meta.owners and bid in self._reclaimable_lru
-            elif meta.state == BlockState.RETIRING:
-                assert meta.ref_count == 0 and not meta.owners and bid in self._retiring_set
-        total = sum(counts.values())
-        assert (
-            total == self.total_blocks
-        ), f"Block conservation violated: {total} != {self.total_blocks}"
-        return counts
+        with self._lock:
+            counts = {s.value: 0 for s in BlockState}
+            for bid, meta in self._blocks.items():
+                counts[meta.state.value] += 1
+                if meta.state == BlockState.FREE:
+                    assert meta.ref_count == 0 and not meta.owners and bid in self._free_queue
+                elif meta.state == BlockState.OWNED:
+                    assert meta.ref_count == 1 and len(meta.owners) == 1 and meta.prefix_key is None
+                elif meta.state == BlockState.SHARED:
+                    assert meta.ref_count >= 1 and len(meta.owners) == meta.ref_count
+                elif meta.state == BlockState.RECLAIMABLE:
+                    assert meta.ref_count == 0 and not meta.owners and bid in self._reclaimable_lru
+                elif meta.state == BlockState.RETIRING:
+                    assert meta.ref_count == 0 and not meta.owners and bid in self._retiring_set
+            total = sum(counts.values())
+            assert (
+                total == self.total_blocks
+            ), f"Block conservation violated: {total} != {self.total_blocks}"
+            return counts
 
     def stats(self) -> dict[str, Any]:
-        self.poll_retired()
-        counts = self.check_invariants()
-        return {
-            "total_blocks": self.total_blocks,
-            "block_size": self.block_size,
-            "gpu_budget_bytes": self.gpu_budget_bytes,
-            "allocated_pool_bytes": self.allocated_pool_bytes,
-            "active_requests": len(self._req_blocks),
-            **counts,
-            "evictions": self.evictions,
-            "offloads": self.offloads,
-            "restores": self.restores,
-            "capacity_rejections": self.capacity_rejections,
-            "window_reclamations": self.window_reclamations,
-        }
+        with self._lock:
+            self.poll_retired()
+            counts = self.check_invariants()
+            return {
+                "total_blocks": self.total_blocks,
+                "block_size": self.block_size,
+                "gpu_budget_bytes": self.gpu_budget_bytes,
+                "allocated_pool_bytes": self.allocated_pool_bytes,
+                "active_requests": len(self._req_blocks),
+                **counts,
+                "evictions": self.evictions,
+                "evictions_by_reason": dict(self.evictions_by_reason),
+                "offloads": self.offloads,
+                "restores": self.restores,
+                "capacity_rejections": self.capacity_rejections,
+                "window_reclamations": self.window_reclamations,
+                "kv_copy_count": self.kv_copy_count,
+                "cow_events": self.cow_events,
+                "blocks_shared": self.blocks_shared,
+                "shared_page_mutation_bytes": self.shared_page_mutation_bytes,
+            }

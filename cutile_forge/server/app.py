@@ -400,6 +400,17 @@ def create_app(
         "prefix_cache_misses": 0,
         "prefix_cache_rejected": 0,
         "prefix_cache_saved_tokens": 0,
+        "prefix_blocks_shared": 0,
+        "prefix_cached_blocks": 0,
+        "kv_copy_count": 0,
+        "kv_cow_events": 0,
+        "kv_evictions_total": 0,
+        "kv_evictions_by_reason": {},
+        "prefix_bytes_saved": 0,
+        "prefix_index_overhead_bytes": 0,
+        "prefix_index_bytes_per_cached_block": 0.0,
+        "shared_page_mutation_bytes": 0,
+        "double_cache_advance_count": 0,
         "prefix_reuse_enabled": allow_http_prefix_cache,
         "peak_vram_allocated_mb": 0.0,
         "peak_vram_reserved_mb": 0.0,
@@ -614,6 +625,44 @@ def create_app(
         return used, total
 
     def _collect_metrics_dict() -> dict[str, Any]:
+        kv_copies = 0
+        blocks_shared = 0
+        cached_blocks = 0
+        cow_events = 0
+        evictions_total = 0
+        evictions_by_reason: dict[str, int] = {}
+        bytes_saved = 0
+        idx_bytes = 0
+        mut_bytes = 0
+        double_adv = 0
+
+        def _accum_pool(pool_obj: Any, saved_toks: int) -> tuple[int, int]:
+            nonlocal kv_copies, blocks_shared, cow_events, evictions_total, bytes_saved, mut_bytes
+            u_b, t_b = _pool_block_counts(pool_obj)
+            kv_copies += int(getattr(pool_obj, "kv_copy_count", 0))
+            blocks_shared += int(getattr(pool_obj, "blocks_shared", 0))
+            cow_events += int(getattr(pool_obj, "cow_events", 0))
+            evictions_total += int(getattr(pool_obj, "evictions", 0))
+            mut_bytes += int(getattr(pool_obj, "shared_page_mutation_bytes", 0))
+            by_r = getattr(pool_obj, "evictions_by_reason", None)
+            if isinstance(by_r, dict):
+                for rk, rv in by_r.items():
+                    evictions_by_reason[str(rk)] = evictions_by_reason.get(str(rk), 0) + int(rv)
+            blk_sz = int(getattr(pool_obj, "block_size", 16))
+            bpb = int(getattr(pool_obj, "bytes_per_block_all_layers", 0))
+            if saved_toks > 0 and blk_sz > 0 and bpb > 0:
+                bytes_saved += (saved_toks // blk_sz) * bpb
+            return u_b, t_b
+
+        def _accum_pc(pc_obj: Any) -> None:
+            nonlocal cached_blocks, idx_bytes, kv_copies
+            if hasattr(pc_obj, "active_cached_blocks"):
+                cached_blocks += int(pc_obj.active_cached_blocks)
+            if hasattr(pc_obj, "index_overhead_bytes"):
+                idx_bytes += int(pc_obj.index_overhead_bytes())
+            if hasattr(pc_obj, "kv_copy_count"):
+                kv_copies += int(pc_obj.kv_copy_count)
+
         if model_manager is not None:
             active_slots = 0
             free_slots = 0
@@ -627,19 +676,26 @@ def create_app(
                 entry = model_manager.get_entry(minfo["id"])
                 if entry is None:
                     continue
+                entry_saved = 0
                 if entry.scheduler is not None:
                     active_slots += entry.scheduler.active_count
                     free_slots += entry.scheduler.free_count
-                    pc_saved += int(getattr(entry.scheduler, "prefix_saved_tokens", 0))
+                    entry_saved = int(getattr(entry.scheduler, "prefix_saved_tokens", 0))
+                    pc_saved += entry_saved
+                    double_adv += int(getattr(entry.scheduler, "double_cache_advance_count", 0))
                     pool = getattr(entry.scheduler, "block_pool", None)
                     if pool is not None:
-                        u_b, t_b = _pool_block_counts(pool)
+                        u_b, t_b = _accum_pool(pool, entry_saved)
                         kv_used += u_b
                         kv_total += t_b
+                    bpc = getattr(entry.scheduler, "prefix_cache", None)
+                    if bpc is not None and bpc is not entry.radix_cache:
+                        _accum_pc(bpc)
                 if entry.radix_cache is not None:
                     pc_hits += int(entry.radix_cache.hits)
                     pc_lookups += int(entry.radix_cache.lookups)
                     pc_rejected += int(entry.radix_cache.rejected_lookups)
+                    _accum_pc(entry.radix_cache)
             telemetry["active_kv_slots"] = active_slots
             telemetry["free_kv_slots"] = free_slots
             telemetry["prefix_cache_hits"] = pc_hits
@@ -652,16 +708,20 @@ def create_app(
         elif scheduler is not None:
             telemetry["active_kv_slots"] = scheduler.active_count
             telemetry["free_kv_slots"] = scheduler.free_count
-            telemetry["prefix_cache_saved_tokens"] = int(
-                getattr(scheduler, "prefix_saved_tokens", 0)
-            )
+            saved_s = int(getattr(scheduler, "prefix_saved_tokens", 0))
+            telemetry["prefix_cache_saved_tokens"] = saved_s
+            double_adv += int(getattr(scheduler, "double_cache_advance_count", 0))
             pc = getattr(scheduler, "prefix_cache", None)
             if pc is not None:
                 telemetry["prefix_cache_block_hits"] = int(getattr(pc, "block_hits", 0))
+                telemetry["prefix_cache_hits"] = int(getattr(pc, "hits", 0))
+                lookups_p = int(getattr(pc, "lookups", 0))
+                telemetry["prefix_cache_misses"] = max(0, lookups_p - int(getattr(pc, "hits", 0)))
                 telemetry["prefix_cache_rejected"] = int(getattr(pc, "rejected_lookups", 0))
+                _accum_pc(pc)
             pool = getattr(scheduler, "block_pool", None)
             if pool is not None:
-                u_b, t_b = _pool_block_counts(pool)
+                u_b, t_b = _accum_pool(pool, saved_s)
                 telemetry["kv_blocks_used"] = u_b
                 telemetry["kv_blocks_total"] = t_b
             rc_sched = getattr(scheduler, "radix_cache", None)
@@ -672,6 +732,7 @@ def create_app(
                     0, lookups - int(getattr(rc_sched, "hits", 0))
                 )
                 telemetry["prefix_cache_rejected"] = int(getattr(rc_sched, "rejected_lookups", 0))
+                _accum_pc(rc_sched)
         if model_manager is None and single_radix_cache is not None:
             telemetry["prefix_cache_hits"] = int(getattr(single_radix_cache, "hits", 0))
             lookups = int(getattr(single_radix_cache, "lookups", 0))
@@ -681,6 +742,21 @@ def create_app(
             telemetry["prefix_cache_rejected"] = int(
                 getattr(single_radix_cache, "rejected_lookups", 0)
             )
+            _accum_pc(single_radix_cache)
+
+        telemetry["kv_copy_count"] = kv_copies
+        telemetry["prefix_blocks_shared"] = blocks_shared
+        telemetry["prefix_cached_blocks"] = cached_blocks
+        telemetry["kv_cow_events"] = cow_events
+        telemetry["kv_evictions_total"] = evictions_total
+        telemetry["kv_evictions_by_reason"] = evictions_by_reason
+        telemetry["prefix_bytes_saved"] = bytes_saved
+        telemetry["prefix_index_overhead_bytes"] = idx_bytes
+        telemetry["prefix_index_bytes_per_cached_block"] = (
+            round(float(idx_bytes) / float(cached_blocks), 2) if cached_blocks > 0 else 0.0
+        )
+        telemetry["shared_page_mutation_bytes"] = mut_bytes
+        telemetry["double_cache_advance_count"] = double_adv
         v_alloc, v_resv = _vram_metrics_mb()
         telemetry["peak_vram_allocated_mb"] = round(v_alloc, 2)
         telemetry["peak_vram_reserved_mb"] = round(v_resv, 2)

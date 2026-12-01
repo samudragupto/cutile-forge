@@ -16,15 +16,49 @@ from typing import Any
 import torch
 
 from cutile_forge.engine.kv_cache import KVCapacityError
-from cutile_forge.engine.radix_cache import RadixPrefixCache
+from cutile_forge.engine.radix_cache import BlockRadixPrefixCache, RadixPrefixCache
 from cutile_forge.models.contracts import (
     ArchitectureConfigContract,
     UnsupportedArchitectureFeatureError,
 )
+from cutile_forge.runtime.native_kv_cache import DynamicBlockPool
 from cutile_forge.server.observability import LatencyTracker
 from cutile_forge.server.scheduler import ContinuousBatchScheduler, SchedulerDrainingError
 
 SUPPORTED_KV_DTYPES: frozenset[str] = frozenset({"fp16", "bf16", "fp8_e4m3fn"})
+
+
+def _create_serving_block_pool(
+    *,
+    num_layers: int,
+    num_kv_heads: int,
+    head_dim: int,
+    manifest: ModelManifest,
+    device: str,
+) -> DynamicBlockPool:
+    """Create shared physical KV `DynamicBlockPool` sized for serving concurrency + prefix reuse."""
+    block_size = 16
+    use_cuda = str(device) == "cuda" and torch.cuda.is_available()
+    is_fp8 = manifest.kv_dtype == "fp8_e4m3fn" and use_cuda
+    elem_b = 1 if is_fp8 else 2
+    scale_b = (2 * block_size * 4) if is_fp8 else 0
+    bpb = num_layers * (2 * num_kv_heads * block_size * head_dim * elem_b + scale_b)
+    blocks_full = manifest.max_batch_size * ((manifest.max_seq_len + block_size - 1) // block_size)
+    default_blocks = min(
+        blocks_full + min(64, max(16, blocks_full // 4)),
+        max(64, manifest.max_batch_size * 128),
+    )
+    num_blocks = max(4, int(manifest.extra.get("num_kv_blocks", default_blocks)))
+    return DynamicBlockPool(
+        num_layers=num_layers,
+        num_kv_heads=num_kv_heads,
+        head_dim=head_dim,
+        block_size=block_size,
+        num_blocks=num_blocks,
+        gpu_budget_bytes=max(bpb * (num_blocks + 2), 64 * 1024),
+        kv_dtype=manifest.kv_dtype,
+        device=device,
+    )
 
 
 class ModelState(StrEnum):
@@ -125,7 +159,7 @@ class ManagedModelEntry:
     runtime: Any
     tokenizer: Any | None
     scheduler: ContinuousBatchScheduler | None
-    radix_cache: RadixPrefixCache | None
+    radix_cache: BlockRadixPrefixCache | RadixPrefixCache | None
     latency_tracker: LatencyTracker
     resolved_path: str = ""
     resolved_revision: str = ""
@@ -483,6 +517,13 @@ class ModelLifecycleManager:
                 max_position_embeddings=max(manifest.max_seq_len, 256),
             )
             model = Mistral7B.from_random(cfg, device=device)
+            pool = _create_serving_block_pool(
+                num_layers=cfg.num_hidden_layers,
+                num_kv_heads=cfg.num_key_value_heads,
+                head_dim=cfg.head_dim,
+                manifest=manifest,
+                device=device,
+            )
             rt = NativeModelRuntime(
                 model,
                 max_seq_len=manifest.max_seq_len,
@@ -491,6 +532,7 @@ class ModelLifecycleManager:
                 max_batch_size=manifest.max_batch_size,
                 enable_prefix_cache=manifest.enable_prefix_cache,
                 model_revision=f"{manifest.model_id}@{resolved_rev}",
+                block_pool=pool,
             )
             return _ManagedServingAdapter(rt, target=self.target), rt, None, model
 
@@ -514,6 +556,13 @@ class ModelLifecycleManager:
                 local_files_only=True,
                 trust_remote_code=manifest.allow_remote_code,
             )
+            pool = _create_serving_block_pool(
+                num_layers=model.config.num_hidden_layers,
+                num_kv_heads=model.config.num_key_value_heads,
+                head_dim=model.config.head_dim,
+                manifest=manifest,
+                device=device,
+            )
             rt = NativeModelRuntime(
                 model,
                 max_seq_len=manifest.max_seq_len,
@@ -522,6 +571,7 @@ class ModelLifecycleManager:
                 max_batch_size=manifest.max_batch_size,
                 enable_prefix_cache=manifest.enable_prefix_cache,
                 model_revision=f"{manifest.model_id}@{resolved_rev}",
+                block_pool=pool,
             )
             if rt.use_cuda_graph and getattr(rt, "_all_layers_on_gpu", False):
                 first_ctx = rt.context_buckets[0]
@@ -561,6 +611,14 @@ class ModelLifecycleManager:
                 local_files_only=True,
                 trust_remote_code=manifest.allow_remote_code,
             )
+            b0: Any = graph.blocks[0]
+            pool = _create_serving_block_pool(
+                num_layers=len(graph.blocks),
+                num_kv_heads=int(b0.num_key_value_heads),
+                head_dim=int(b0.head_dim),
+                manifest=manifest,
+                device=device,
+            )
             rt_fp16 = NativeFP16DecoderRuntime(
                 graph,
                 fp16_weights,
@@ -570,6 +628,7 @@ class ModelLifecycleManager:
                 max_batch_size=manifest.max_batch_size,
                 enable_prefix_cache=manifest.enable_prefix_cache,
                 model_revision=f"{manifest.model_id}@{resolved_rev}",
+                block_pool=pool,
             )
             if rt_fp16.use_cuda_graph and device == "cuda":
                 first_ctx = rt_fp16.context_buckets[0]
@@ -648,28 +707,45 @@ class ModelLifecycleManager:
                     f"{self.vram_budget_mb:.1f} MB while loading '{manifest.model_id}'"
                 )
 
-            radix_cache = (
-                RadixPrefixCache(max_entries=manifest.radix_cache_entries)
-                if manifest.enable_prefix_cache
-                else None
-            )
             eos_id = getattr(tokenizer, "eos_token_id", None) if tokenizer is not None else None
             resolved_rev = str(validation["resolved_revision"])
             ns_kwargs = {
                 "model_revision": f"{manifest.model_id}@{resolved_rev}",
                 "kv_dtype": manifest.kv_dtype,
                 "kv_layout": "paged_bh_sd",
+                "rope_config_hash": str(getattr(runtime, "_rope_config_hash", "")),
+                "sliding_window": int(
+                    getattr(getattr(runtime, "config", None), "sliding_window", 0) or 0
+                ),
             }
+            block_pool = getattr(runtime, "block_pool", None) or getattr(
+                getattr(runtime, "kv_cache", None), "block_pool", None
+            )
+            prefix_cache_obj: BlockRadixPrefixCache | RadixPrefixCache | None
+            if block_pool is not None:
+                block_pc = (
+                    BlockRadixPrefixCache(block_pool) if manifest.enable_prefix_cache else None
+                )
+                prefix_cache_obj = block_pc
+                legacy_radix_cache = None
+            else:
+                block_pc = None
+                legacy_radix_cache = (
+                    RadixPrefixCache(max_entries=manifest.radix_cache_entries)
+                    if manifest.enable_prefix_cache
+                    else None
+                )
+                prefix_cache_obj = legacy_radix_cache
             if hasattr(runtime, "prefill_into_slots") and hasattr(runtime, "decode_slots_step"):
-                block_pool = getattr(getattr(runtime, "kv_cache", None), "block_pool", None)
                 scheduler = ContinuousBatchScheduler(
                     runtime,
                     max_batch_size=manifest.max_batch_size,
                     batch_wait_ms=self.batch_wait_ms,
                     telemetry=None,
                     block_pool=block_pool,
+                    prefix_cache=block_pc,
                     gpu_lock=self.gpu_lock,
-                    radix_cache=radix_cache,
+                    radix_cache=legacy_radix_cache,
                     prefix_namespace_kwargs=ns_kwargs,
                     max_queue_depth=self.max_queue_depth,
                     max_queued_tokens=self.max_queued_tokens,
@@ -684,7 +760,7 @@ class ModelLifecycleManager:
                 runtime=runtime,
                 tokenizer=tokenizer,
                 scheduler=scheduler,
-                radix_cache=radix_cache,
+                radix_cache=prefix_cache_obj,
                 latency_tracker=self.shared_latency_tracker,
                 resolved_path=str(validation["resolved_path"]),
                 resolved_revision=resolved_rev,

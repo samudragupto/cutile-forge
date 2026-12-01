@@ -15,6 +15,7 @@ from cutile_forge.kernels.activations import cutile_scale
 from cutile_forge.kernels.attention_gqa import (
     fused_attention_gqa,
     fused_attention_gqa_decode_pos,
+    fused_attention_gqa_paged_prefill,
 )
 from cutile_forge.kernels.embedding_lmhead import (
     cutile_embedding_lookup,
@@ -32,7 +33,7 @@ from cutile_forge.runtime.native_engine import (
     _next_pow2,
     extend_context_buckets,
 )
-from cutile_forge.runtime.native_kv_cache import NativePagedKVCache
+from cutile_forge.runtime.native_kv_cache import NativePagedKVCache, cutile_kv_cache_write
 from cutile_forge.runtime.native_stream import NativeStreamManager
 
 if TYPE_CHECKING:
@@ -74,6 +75,14 @@ class _DecodeFP16Workspace:
     splitk_part2: torch.Tensor
     lm_scratch: dict[str, torch.Tensor]
     graphs_by_bucket: dict[int, torch.cuda.CUDAGraph]
+    block_table_buf: torch.Tensor | None = None
+
+
+def _det_prefill_tile_shape(m: int, n: int, k: int) -> tuple[int, int, int] | None:
+    """Force split_k=1, tk=64 for short suffix/read-only prefills when dims align cleanly."""
+    if m <= 64 and k >= 64 and k % 64 == 0 and n >= 64 and n % 64 == 0:
+        return (16, 64, 64) if m <= 16 else (64, 64, 64)
+    return None
 
 
 class NativeFP16DecoderRuntime:
@@ -93,6 +102,7 @@ class NativeFP16DecoderRuntime:
         enable_prefix_cache: bool = False,
         model_revision: str = "default",
         adapter_id: str = "",
+        block_pool: Any | None = None,
     ) -> None:
         from types import SimpleNamespace
 
@@ -209,13 +219,17 @@ class NativeFP16DecoderRuntime:
         )
 
         self.stream_manager = NativeStreamManager(self.device)
+        self.block_pool: Any | None = block_pool
+        self._slot_block_tables: dict[int, list[int]] = {}
+        self._block_tables_dirty: bool = True
+        self._max_pool_blocks: int = (self.max_seq_len + self.block_size - 1) // self.block_size
         self.kv_cache = NativePagedKVCache(
             num_layers=self.num_layers,
             num_kv_heads=self.num_key_value_heads,
             head_dim=self.head_dim,
             block_size=block_size,
-            max_seq_len=self.max_seq_len,
-            max_batch_size=self.max_batch_size,
+            max_seq_len=(self.block_size if block_pool is not None else self.max_seq_len),
+            max_batch_size=(1 if block_pool is not None else self.max_batch_size),
             kv_dtype=kv_dtype,
             device=self.device,
             stream_manager=self.stream_manager,
@@ -242,16 +256,42 @@ class NativeFP16DecoderRuntime:
         ).hexdigest()[:16]
         self.last_prefix_matched_tokens: int = 0
 
+    def attach_block_pool(self, pool: Any) -> None:
+        """Bind a shared `DynamicBlockPool` for zero-copy serving and rebuild workspaces."""
+        self.block_pool = pool
+        self._workspaces.clear()
+        self._slot_block_tables.clear()
+        self._last_slot_bucket = -1
+        self._last_active_slots = ()
+        self._block_tables_dirty = True
+
+    def set_slot_block_table(self, slot_idx: int, block_ids: list[int | None]) -> None:
+        """Record current physical block IDs for serving slot `slot_idx`."""
+        scratch = int(getattr(self.block_pool, "scratch_block_id", 0)) if self.block_pool else 0
+        self._slot_block_tables[int(slot_idx)] = [
+            int(scratch if b is None else b) for b in block_ids
+        ]
+        self._block_tables_dirty = True
+
     def reset(self) -> None:
         self.kv_cache.reset()
         self._last_slot_bucket = -1
         self._last_active_slots = ()
+        self._block_tables_dirty = True
 
+    @torch.inference_mode()
     def clear_slot(self, slot_idx: int) -> None:
-        """Clear cached slot tracking when a request finishes or cancels."""
+        """Clear cached slot tracking and reset slot block_table row to `scratch_block_id`."""
+        self._slot_block_tables.pop(int(slot_idx), None)
+        if self.block_pool is not None:
+            scratch = int(self.block_pool.scratch_block_id)
+            for ws in self._workspaces.values():
+                if ws.block_table_buf is not None and 0 <= slot_idx < ws.batch_size:
+                    ws.block_table_buf[slot_idx].fill_(scratch)
         if slot_idx in self._last_active_slots:
             self._last_slot_bucket = -1
             self._last_active_slots = ()
+        self._block_tables_dirty = True
 
     def bucket_len_for_pos(self, pos: int) -> int:
         """Return the context bucket length selected for position `pos`."""
@@ -337,6 +377,16 @@ class NativeFP16DecoderRuntime:
             "out_val": torch.zeros((batch_size, 1), device=self.device, dtype=torch.float32),
             "out_idx": token_id,
         }
+        bt_buf = (
+            torch.full(
+                (batch_size, self._max_pool_blocks),
+                int(self.block_pool.scratch_block_id),
+                device=self.device,
+                dtype=torch.int32,
+            )
+            if self.block_pool is not None
+            else None
+        )
         ws = _DecodeFP16Workspace(
             batch_size=batch_size,
             token_id=token_id,
@@ -355,6 +405,7 @@ class NativeFP16DecoderRuntime:
             splitk_part2=splitk_part2,
             lm_scratch=lm_scratch,
             graphs_by_bucket={},
+            block_table_buf=bt_buf,
         )
         self._workspaces[batch_size] = ws
         return ws
@@ -363,6 +414,8 @@ class NativeFP16DecoderRuntime:
         """Execute 1 complete FP16 decode step inside `ws` using only static addresses."""
         bsz = ws.batch_size
         dyn_loop = self.graph_strategy == "bucketed"
+        pool = self.block_pool
+        use_shared = pool is not None and ws.block_table_buf is not None
 
         cutile_embedding_lookup(ws.token_id.view(bsz), self._embed_w, out=ws.hidden)
 
@@ -375,39 +428,53 @@ class NativeFP16DecoderRuntime:
                 unit_offset=self.norm_unit_offset,
             )
             cutile_gemm_fp16(ws.norm, pl.w_qkv, out=ws.qkv, part_buf=ws.splitk_part, bias=pl.b_qkv)
+            if use_shared:
+                assert pool is not None and ws.block_table_buf is not None
+                k_pool_i = pool.k_pools[idx]
+                v_pool_i = pool.v_pools[idx]
+                k_sc_i = pool.k_scales[idx] if pool.k_scales else None
+                v_sc_i = pool.v_scales[idx] if pool.v_scales else None
+                bt_i = ws.block_table_buf
+            else:
+                k_pool_i = self.kv_cache.k_pools[idx][:bsz]
+                v_pool_i = self.kv_cache.v_pools[idx][:bsz]
+                k_sc_i = self.kv_cache.k_scales[idx][:bsz] if self.kv_cache.k_scales else None
+                v_sc_i = self.kv_cache.v_scales[idx][:bsz] if self.kv_cache.v_scales else None
+                bt_i = self.kv_cache.block_tables[idx][:bsz]
+
             apply_rope_qk_kv_write_pos(
                 ws.qkv,
                 self._cos,
                 self._sin,
                 ws.pos_buf,
-                self.kv_cache.block_tables[idx][:bsz],
+                bt_i,
                 ws.q_rot,
-                self.kv_cache.k_pools[idx][:bsz],
-                self.kv_cache.v_pools[idx][:bsz],
+                k_pool_i,
+                v_pool_i,
                 n_q_heads=self.num_attention_heads,
                 n_kv_heads=self.num_key_value_heads,
                 head_dim=self.head_dim,
                 block_size=self.block_size,
-                k_scales=(self.kv_cache.k_scales[idx][:bsz] if self.kv_cache.k_scales else None),
-                v_scales=(self.kv_cache.v_scales[idx][:bsz] if self.kv_cache.v_scales else None),
+                shared_pool=use_shared,
+                k_scales=k_sc_i,
+                v_scales=v_sc_i,
             )
             fused_attention_gqa_decode_pos(
                 ws.q_rot,
-                self.kv_cache.k_pools[idx][:bsz],
-                self.kv_cache.v_pools[idx][:bsz],
+                k_pool_i,
+                v_pool_i,
                 ws.pos_buf,
                 max_kv_len=bucket_len,
                 out=ws.attn_out,
                 dynamic_loop=dyn_loop,
                 sliding_window=self.sliding_window,
-                k_scales=(self.kv_cache.k_scales[idx][:bsz] if self.kv_cache.k_scales else None),
-                v_scales=(self.kv_cache.v_scales[idx][:bsz] if self.kv_cache.v_scales else None),
+                k_scales=k_sc_i,
+                v_scales=v_sc_i,
                 block_table=(
-                    None
-                    if self.kv_cache._is_linear_mapping
-                    else self.kv_cache.block_tables[idx][:bsz]
+                    bt_i if (use_shared or not self.kv_cache._is_linear_mapping) else None
                 ),
                 block_size=self.block_size,
+                shared_pool=use_shared,
             )
             cutile_gemm_fp16(
                 ws.attn_out.view(bsz, self.hidden_size),
@@ -469,6 +536,28 @@ class NativeFP16DecoderRuntime:
         saved_tok = ws.token_id.clone()
         saved_pos = ws.pos_buf.clone()
         saved_step = ws.step_buf.clone()
+        if self.block_pool is not None and ws.block_table_buf is not None:
+            saved_bt = ws.block_table_buf.clone()
+            ws.block_table_buf.fill_(int(self.block_pool.scratch_block_id))
+            ws.pos_buf.fill_(0)
+            ws.step_buf.fill_(0)
+            self._execute_decode_step_in_workspace(ws, bucket_len)
+            torch.cuda.synchronize()
+
+            ws.pos_buf.fill_(0)
+            ws.step_buf.fill_(0)
+            g = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(g):
+                self._execute_decode_step_in_workspace(ws, bucket_len)
+            torch.cuda.synchronize()
+
+            ws.block_table_buf.copy_(saved_bt)
+            ws.token_id.copy_(saved_tok)
+            ws.pos_buf.copy_(saved_pos)
+            ws.step_buf.copy_(saved_step)
+            ws.graphs_by_bucket[bucket_len] = g
+            return g
+
         scratch_slot = min(bucket_len - 1, self.max_seq_len - 1)
         saved_k = [kp[: ws.batch_size, :, scratch_slot, :].clone() for kp in self.kv_cache.k_pools]
         saved_v = [vp[: ws.batch_size, :, scratch_slot, :].clone() for vp in self.kv_cache.v_pools]
@@ -517,15 +606,26 @@ class NativeFP16DecoderRuntime:
         batch_size: int,
         slot_indices: list[int] | None = None,
         slot_tensor: torch.Tensor | None = None,
+        *,
+        read_only_kv: bool = False,
+        slot_block_tables: torch.Tensor | None = None,
+        write_slots_2d: torch.Tensor | None = None,
     ) -> torch.Tensor:
         pl = self._packed_layers[idx]
         q_dim = self.num_attention_heads * self.head_dim
         kv_dim = self.num_key_value_heads * self.head_dim
+        use_pool = self.block_pool is not None and slot_block_tables is not None
+        m_tok = int(x_2d.shape[0])
 
         x_n = cutile_rmsnorm(
             x_2d, pl.in_norm_w, eps=self.rms_norm_eps, unit_offset=self.norm_unit_offset
         )
-        qkv = cutile_gemm_fp16(x_n, pl.w_qkv, bias=pl.b_qkv)
+        qkv_ts = (
+            _det_prefill_tile_shape(m_tok, int(pl.w_qkv.shape[1]), int(pl.w_qkv.shape[0]))
+            if use_pool
+            else None
+        )
+        qkv = cutile_gemm_fp16(x_n, pl.w_qkv, bias=pl.b_qkv, tile_shape=qkv_ts)
         q = (
             qkv[:, :q_dim]
             .reshape(batch_size, seq_len, self.num_attention_heads, self.head_dim)
@@ -544,7 +644,39 @@ class NativeFP16DecoderRuntime:
 
         q = apply_rope(q, self._cos, self._sin, position_offset=pos_offset)
         k = apply_rope(k, self._cos, self._sin, position_offset=pos_offset)
-        if slot_indices is not None:
+        if use_pool:
+            pool = self.block_pool
+            assert pool is not None and slot_block_tables is not None
+            end_p = pos_offset + seq_len
+            self._validate_context_end(end_p)
+            k_sc_ptr = pool.k_scales[idx] if pool.k_scales else None
+            v_sc_ptr = pool.v_scales[idx] if pool.v_scales else None
+            if not read_only_kv:
+                assert write_slots_2d is not None
+                cutile_kv_cache_write(
+                    k,
+                    v,
+                    pool.k_pools[idx],
+                    pool.v_pools[idx],
+                    write_slots_2d,
+                    k_scales=k_sc_ptr,
+                    v_scales=v_sc_ptr,
+                    shared_pool=True,
+                )
+            attn_out = fused_attention_gqa_paged_prefill(
+                q,
+                pool.k_pools[idx],
+                pool.v_pools[idx],
+                slot_block_tables,
+                kv_offset=pos_offset,
+                s_kv=end_p,
+                k_scales=k_sc_ptr,
+                v_scales=v_sc_ptr,
+                block_size=self.block_size,
+                causal=True,
+                sliding_window=self.sliding_window,
+            )
+        elif slot_indices is not None:
             end_p = pos_offset + seq_len
             self._validate_context_end(end_p)
             slot_t = (
@@ -588,20 +720,28 @@ class NativeFP16DecoderRuntime:
                 else:
                     k_full = self.kv_cache.k_pools[idx][slot_t, :, :end_p, :].to(q.dtype)
                     v_full = self.kv_cache.v_pools[idx][slot_t, :, :end_p, :].to(q.dtype)
+            attn_out = fused_attention_gqa(
+                q, k_full, v_full, causal=True, sliding_window=self.sliding_window
+            )
         else:
             k_full, v_full = self.kv_cache.append_and_get(idx, k, v, start_pos=pos_offset)
             if k_full.dtype != q.dtype:
                 k_full = k_full.to(q.dtype)
                 v_full = v_full.to(q.dtype)
-        attn_out = fused_attention_gqa(
-            q, k_full, v_full, causal=True, sliding_window=self.sliding_window
-        )
+            attn_out = fused_attention_gqa(
+                q, k_full, v_full, causal=True, sliding_window=self.sliding_window
+            )
         attn_2d = (
             attn_out.view(batch_size, self.hidden_size)
             if seq_len == 1
             else attn_out.transpose(1, 2).contiguous().view(batch_size * seq_len, self.hidden_size)
         )
-        o_proj = cutile_gemm_fp16(attn_2d, pl.w_o)
+        wo_ts = (
+            _det_prefill_tile_shape(m_tok, int(pl.w_o.shape[1]), int(pl.w_o.shape[0]))
+            if use_pool
+            else None
+        )
+        o_proj = cutile_gemm_fp16(attn_2d, pl.w_o, tile_shape=wo_ts)
         post_norm, res_mid = fused_rmsnorm_residual(
             o_proj,
             x_2d,
@@ -609,12 +749,21 @@ class NativeFP16DecoderRuntime:
             eps=self.rms_norm_eps,
             unit_offset=self.norm_unit_offset,
         )
-        act_mul = (
-            fused_swiglu_fp16(post_norm, pl.w_gate, pl.w_up)
-            if self.activation == "silu"
-            else fused_geglu_fp16(post_norm, pl.w_gate, pl.w_up)
+        if self.activation == "silu":
+            sw_ts = (
+                _det_prefill_tile_shape(m_tok, int(pl.w_gate.shape[1]), int(pl.w_gate.shape[0]))
+                if use_pool
+                else None
+            )
+            act_mul = fused_swiglu_fp16(post_norm, pl.w_gate, pl.w_up, tile_shape=sw_ts)
+        else:
+            act_mul = fused_geglu_fp16(post_norm, pl.w_gate, pl.w_up)
+        wd_ts = (
+            _det_prefill_tile_shape(m_tok, int(pl.w_down.shape[1]), int(pl.w_down.shape[0]))
+            if use_pool
+            else None
         )
-        return cutile_gemm_fp16(act_mul, pl.w_down, residual=res_mid)
+        return cutile_gemm_fp16(act_mul, pl.w_down, residual=res_mid, tile_shape=wd_ts)
 
     def _validate_context_end(self, end_pos: int) -> None:
         limit = min(self.max_seq_len, self.max_position_embeddings)
@@ -702,23 +851,35 @@ class NativeFP16DecoderRuntime:
         tok_list: list[int] = [int(t) for t in ids[0].tolist()] if use_pc else []
         matched_len = 0
         if use_pc:
-            m_len, cached_kv, _ = self.radix_cache.match_prefix(tok_list, **cache_kw)
+            m_len, cached_kv, cached_sc, _ = self.radix_cache.match_prefix_ex(tok_list, **cache_kw)
             # Ensure block-aligned prefix leaves >= 1 uncached tail token
             m_len = min(m_len, ((seq_len - 1) // self.block_size) * self.block_size)
             if m_len > 0 and cached_kv is not None:
                 self.reset()
                 self.kv_cache.ensure_batch_capacity(1)
                 for l_idx, (k_c, v_c) in cached_kv.items():
-                    if self.kv_cache.storage_dtype in (torch.float16, torch.bfloat16):
-                        self.kv_cache.k_pools[l_idx][0:1, :, :m_len, :].copy_(
-                            k_c.to(device=self.device, dtype=self.kv_cache.storage_dtype)
+                    self.kv_cache.k_pools[l_idx][0:1, :, :m_len, :].copy_(
+                        k_c[:, :, :m_len, :].to(
+                            device=self.device, dtype=self.kv_cache.storage_dtype
                         )
-                        self.kv_cache.v_pools[l_idx][0:1, :, :m_len, :].copy_(
-                            v_c.to(device=self.device, dtype=self.kv_cache.storage_dtype)
+                    )
+                    self.kv_cache.v_pools[l_idx][0:1, :, :m_len, :].copy_(
+                        v_c[:, :, :m_len, :].to(
+                            device=self.device, dtype=self.kv_cache.storage_dtype
                         )
-                    else:
-                        self.kv_cache.append_and_get(
-                            l_idx, k_c.to(self.device), v_c.to(self.device), start_pos=0
+                    )
+                    if (
+                        cached_sc is not None
+                        and l_idx in cached_sc
+                        and self.kv_cache.k_scales
+                        and self.kv_cache.v_scales
+                    ):
+                        ks_c, vs_c = cached_sc[l_idx]
+                        self.kv_cache.k_scales[l_idx][0:1, :m_len].copy_(
+                            ks_c[:, :m_len].to(device=self.device, dtype=torch.float32)
+                        )
+                        self.kv_cache.v_scales[l_idx][0:1, :m_len].copy_(
+                            vs_c[:, :m_len].to(device=self.device, dtype=torch.float32)
                         )
                 self.kv_cache.seq_lens = [m_len] * self.num_layers
                 self.last_prefix_matched_tokens = m_len
@@ -785,25 +946,31 @@ class NativeFP16DecoderRuntime:
             next_tok_out = next_tok.view(bsz, 1)
 
         if use_pc:
-            aligned_end = ((seq_len - 1) // self.block_size) * self.block_size
+            aligned_end = (seq_len // self.block_size) * self.block_size
             if aligned_end > matched_len and aligned_end >= self.block_size:
-                if self.kv_cache.storage_dtype in (torch.float16, torch.bfloat16):
-                    snap = {
+                snap = {
+                    l_idx: (
+                        self.kv_cache.k_pools[l_idx][0:1, :, :aligned_end, :].clone(),
+                        self.kv_cache.v_pools[l_idx][0:1, :, :aligned_end, :].clone(),
+                    )
+                    for l_idx in range(self.num_layers)
+                }
+                snap_scales = (
+                    {
                         l_idx: (
-                            self.kv_cache.k_pools[l_idx][0:1, :, :aligned_end, :].clone(),
-                            self.kv_cache.v_pools[l_idx][0:1, :, :aligned_end, :].clone(),
+                            self.kv_cache.k_scales[l_idx][0:1, :aligned_end].clone(),
+                            self.kv_cache.v_scales[l_idx][0:1, :aligned_end].clone(),
                         )
                         for l_idx in range(self.num_layers)
                     }
-                else:
-                    snap = {
-                        l_idx: self.kv_cache.get_kv(l_idx, end_pos=aligned_end, batch_size=1)
-                        for l_idx in range(self.num_layers)
-                    }
+                    if self.kv_cache.k_scales and self.kv_cache.v_scales
+                    else None
+                )
                 self.radix_cache.insert(
                     tok_list[:aligned_end],
                     snap,
                     next_tok_out.float(),
+                    kv_scales_per_layer=snap_scales,
                     **cache_kw,
                 )
         return next_tok_out
@@ -958,12 +1125,62 @@ class NativeFP16DecoderRuntime:
             "prefix_matched_tokens": self.last_prefix_matched_tokens,
         }
 
+    def _build_prefill_pool_tensors(
+        self,
+        slot_indices: list[int],
+        pos_offset: int,
+        seq_len: int,
+        read_only_kv: bool,
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
+        assert self.block_pool is not None
+        scratch = int(self.block_pool.scratch_block_id)
+        end_p = pos_offset + seq_len
+        n_blocks = max(1, (end_p + self.block_size - 1) // self.block_size)
+        rows: list[list[int]] = []
+        write_rows: list[list[int]] = []
+        for sid in slot_indices:
+            bids = self._slot_block_tables.get(sid, [])
+            padded = list(bids[:n_blocks])
+            if len(padded) < n_blocks:
+                padded.extend([scratch] * (n_blocks - len(padded)))
+            rows.append(padded)
+            if not read_only_kv:
+                w_r = [
+                    padded[p // self.block_size] * self.block_size + (p % self.block_size)
+                    for p in range(pos_offset, end_p)
+                ]
+                write_rows.append(w_r)
+        bt_t = torch.tensor(rows, device=self.device, dtype=torch.int32)
+        wr_t = (
+            torch.tensor(write_rows, device=self.device, dtype=torch.int32)
+            if not read_only_kv
+            else None
+        )
+        return bt_t, wr_t
+
+    def _sync_block_tables_to_workspace(
+        self, ws: _DecodeFP16Workspace, active_slots: list[int]
+    ) -> None:
+        if self.block_pool is None or ws.block_table_buf is None:
+            return
+        scratch = int(self.block_pool.scratch_block_id)
+        cols = int(ws.block_table_buf.shape[1])
+        rows = [[scratch] * cols for _ in range(ws.batch_size)]
+        for sid in active_slots:
+            bids = self._slot_block_tables.get(sid, ())
+            n_cp = min(len(bids), cols)
+            rows[sid][:n_cp] = bids[:n_cp]
+        ws.block_table_buf.copy_(torch.tensor(rows, dtype=torch.int32, device=self.device))
+
     @torch.inference_mode()
     def prefill_into_slots(
         self,
         slot_indices: list[int],
         input_ids: torch.Tensor,
         pos_offset: int = 0,
+        *,
+        read_only_kv: bool = False,
+        slot_block_tables: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Prefill `(B_group, S)` into specific KV cache slots starting at `pos_offset`."""
         if not slot_indices:
@@ -975,9 +1192,20 @@ class NativeFP16DecoderRuntime:
         if bsz != len(slot_indices):
             raise ValueError(f"slot_indices length {len(slot_indices)} != batch size {bsz}")
         self._validate_context_end(pos_offset + seq_len)
-        needed_cap = max(slot_indices) + 1
-        if needed_cap > self.kv_cache.max_batch_size:
-            self.kv_cache.ensure_batch_capacity(needed_cap)
+
+        bt_t: torch.Tensor | None = slot_block_tables
+        wr_t: torch.Tensor | None = None
+        if self.block_pool is not None:
+            if bt_t is None or not read_only_kv:
+                built_bt, wr_t = self._build_prefill_pool_tensors(
+                    slot_indices, pos_offset, seq_len, read_only_kv
+                )
+                if bt_t is None:
+                    bt_t = built_bt
+        else:
+            needed_cap = max(slot_indices) + 1
+            if needed_cap > self.kv_cache.max_batch_size:
+                self.kv_cache.ensure_batch_capacity(needed_cap)
 
         slot_t = torch.tensor(slot_indices, device=self.device, dtype=torch.long)
         h = cutile_embedding_lookup(ids.reshape(bsz * seq_len), self._embed_w).view(
@@ -992,6 +1220,9 @@ class NativeFP16DecoderRuntime:
                 batch_size=bsz,
                 slot_indices=slot_indices,
                 slot_tensor=slot_t,
+                read_only_kv=read_only_kv,
+                slot_block_tables=bt_t,
+                write_slots_2d=wr_t,
             )
         h_last = h.view(bsz, seq_len, self.hidden_size)[:, -1, :].contiguous()
         _, next_tok = cutile_lm_head_fused(
@@ -1040,6 +1271,9 @@ class NativeFP16DecoderRuntime:
                     torch.tensor(tok_vals, dtype=torch.int32, device=self.device)
                 )
                 ws.pos_buf.copy_(torch.tensor(pos_vals, dtype=torch.int32, device=self.device))
+            if self.block_pool is not None and (need_sync or self._block_tables_dirty):
+                self._sync_block_tables_to_workspace(ws, active_slots)
+                self._block_tables_dirty = False
             ws.step_buf.fill_(0)
 
             ran_graph = False
@@ -1063,6 +1297,10 @@ class NativeFP16DecoderRuntime:
         for sid, tid, pos in zip(active_slots, token_ids, positions, strict=True):
             t_in = torch.tensor([tid], dtype=torch.long, device=self.device)
             slot_t = torch.tensor([sid], dtype=torch.long, device=self.device)
+            bt_1: torch.Tensor | None = None
+            wr_1: torch.Tensor | None = None
+            if self.block_pool is not None:
+                bt_1, wr_1 = self._build_prefill_pool_tensors([sid], int(pos), 1, False)
             h = cutile_embedding_lookup(t_in, self._embed_w).view(1, self.hidden_size)
             for idx in range(self.num_layers):
                 h = self._forward_prefill_layer(
@@ -1073,6 +1311,8 @@ class NativeFP16DecoderRuntime:
                     batch_size=1,
                     slot_indices=[sid],
                     slot_tensor=slot_t,
+                    slot_block_tables=bt_1,
+                    write_slots_2d=wr_1,
                 )
             _, next_tok = cutile_lm_head_fused(
                 h,
@@ -1130,6 +1370,9 @@ class NativeFP16DecoderRuntime:
                     torch.tensor(tok_vals, dtype=torch.int32, device=self.device)
                 )
                 ws.pos_buf.copy_(torch.tensor(pos_vals, dtype=torch.int32, device=self.device))
+            if self.block_pool is not None and (need_sync or self._block_tables_dirty):
+                self._sync_block_tables_to_workspace(ws, active_slots)
+                self._block_tables_dirty = False
             ws.step_buf.fill_(0)
 
             ran_graph = False
