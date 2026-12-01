@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
@@ -434,18 +435,48 @@ class BlockRadixPrefixCache:
         )
 
     def index_overhead_bytes(self) -> int:
-        """Estimate total host index metadata footprint in bytes across active nodes."""
+        """Accounted metadata estimate (`96 B/node + 64 B/root`); excludes CPython headers, tuples & dicts."""
         with self._lock:
-            # Compact node footprint: ~96 bytes per node (refs + hash + offsets, excluding KV tensors)
             return len(self._by_block_id) * 96 + len(self._roots) * 64
 
     def index_bytes_per_cached_block(self) -> float:
-        """Return amortized host radix-index bytes per active cached block."""
+        """Accounted metadata estimate per active cached block (excludes CPython object/dict overhead)."""
         with self._lock:
             n = len(self._by_block_id)
             if n <= 0:
                 return 0.0
             return float(self.index_overhead_bytes()) / float(n)
+
+    def cpython_index_overhead_bytes(self) -> int:
+        """Measure recursive CPython object-graph byte size (`sys.getsizeof`, deduplicated by `id`)."""
+        with self._lock:
+            seen: set[int] = set()
+
+            def _deep_size(obj: Any) -> int:
+                oid = id(obj)
+                if oid in seen:
+                    return 0
+                seen.add(oid)
+                sz = sys.getsizeof(obj)
+                if isinstance(obj, dict):
+                    for k, v in obj.items():
+                        sz += _deep_size(k) + _deep_size(v)
+                elif isinstance(obj, (list, tuple, set, frozenset)):
+                    for item in obj:
+                        sz += _deep_size(item)
+                elif hasattr(obj, "__dict__"):
+                    sz += _deep_size(obj.__dict__)
+                return sz
+
+            return _deep_size(self._roots) + _deep_size(self._by_block_id)
+
+    def cpython_index_bytes_per_cached_block(self) -> float:
+        """Measured recursive CPython object-graph bytes per active cached block."""
+        with self._lock:
+            n = len(self._by_block_id)
+            if n <= 0:
+                return 0.0
+            return float(self.cpython_index_overhead_bytes()) / float(n)
 
     def _prune_node_locked(self, node: _BlockRadixNode) -> None:
         cur = node

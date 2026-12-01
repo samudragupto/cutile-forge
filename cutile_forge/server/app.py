@@ -404,11 +404,14 @@ def create_app(
         "prefix_cached_blocks": 0,
         "kv_copy_count": 0,
         "kv_cow_events": 0,
+        "kv_cow_block_copies": 0,
         "kv_evictions_total": 0,
         "kv_evictions_by_reason": {},
         "prefix_bytes_saved": 0,
         "prefix_index_overhead_bytes": 0,
         "prefix_index_bytes_per_cached_block": 0.0,
+        "prefix_cpython_index_overhead_bytes": 0,
+        "prefix_cpython_index_bytes_per_cached_block": 0.0,
         "shared_page_mutation_bytes": 0,
         "double_cache_advance_count": 0,
         "prefix_reuse_enabled": allow_http_prefix_cache,
@@ -629,19 +632,22 @@ def create_app(
         blocks_shared = 0
         cached_blocks = 0
         cow_events = 0
+        cow_block_copies = 0
         evictions_total = 0
         evictions_by_reason: dict[str, int] = {}
         bytes_saved = 0
         idx_bytes = 0
+        cpython_idx_bytes = 0
         mut_bytes = 0
         double_adv = 0
 
         def _accum_pool(pool_obj: Any, saved_toks: int) -> tuple[int, int]:
-            nonlocal kv_copies, blocks_shared, cow_events, evictions_total, bytes_saved, mut_bytes
+            nonlocal kv_copies, blocks_shared, cow_events, cow_block_copies, evictions_total, bytes_saved, mut_bytes
             u_b, t_b = _pool_block_counts(pool_obj)
             kv_copies += int(getattr(pool_obj, "kv_copy_count", 0))
             blocks_shared += int(getattr(pool_obj, "blocks_shared", 0))
             cow_events += int(getattr(pool_obj, "cow_events", 0))
+            cow_block_copies += int(getattr(pool_obj, "cow_block_copies", 0))
             evictions_total += int(getattr(pool_obj, "evictions", 0))
             mut_bytes += int(getattr(pool_obj, "shared_page_mutation_bytes", 0))
             by_r = getattr(pool_obj, "evictions_by_reason", None)
@@ -655,11 +661,13 @@ def create_app(
             return u_b, t_b
 
         def _accum_pc(pc_obj: Any) -> None:
-            nonlocal cached_blocks, idx_bytes, kv_copies
+            nonlocal cached_blocks, idx_bytes, cpython_idx_bytes, kv_copies
             if hasattr(pc_obj, "active_cached_blocks"):
                 cached_blocks += int(pc_obj.active_cached_blocks)
             if hasattr(pc_obj, "index_overhead_bytes"):
                 idx_bytes += int(pc_obj.index_overhead_bytes())
+            if hasattr(pc_obj, "cpython_index_overhead_bytes"):
+                cpython_idx_bytes += int(pc_obj.cpython_index_overhead_bytes())
             if hasattr(pc_obj, "kv_copy_count"):
                 kv_copies += int(pc_obj.kv_copy_count)
 
@@ -748,12 +756,17 @@ def create_app(
         telemetry["prefix_blocks_shared"] = blocks_shared
         telemetry["prefix_cached_blocks"] = cached_blocks
         telemetry["kv_cow_events"] = cow_events
+        telemetry["kv_cow_block_copies"] = cow_block_copies
         telemetry["kv_evictions_total"] = evictions_total
         telemetry["kv_evictions_by_reason"] = evictions_by_reason
         telemetry["prefix_bytes_saved"] = bytes_saved
         telemetry["prefix_index_overhead_bytes"] = idx_bytes
         telemetry["prefix_index_bytes_per_cached_block"] = (
             round(float(idx_bytes) / float(cached_blocks), 2) if cached_blocks > 0 else 0.0
+        )
+        telemetry["prefix_cpython_index_overhead_bytes"] = cpython_idx_bytes
+        telemetry["prefix_cpython_index_bytes_per_cached_block"] = (
+            round(float(cpython_idx_bytes) / float(cached_blocks), 2) if cached_blocks > 0 else 0.0
         )
         telemetry["shared_page_mutation_bytes"] = mut_bytes
         telemetry["double_cache_advance_count"] = double_adv

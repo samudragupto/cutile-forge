@@ -778,6 +778,7 @@ class DynamicBlockPool:
         self.window_reclamations: int = 0
         self.kv_copy_count: int = 0
         self.cow_events: int = 0
+        self.cow_block_copies: int = 0
         self.blocks_shared: int = 0
         self.shared_page_mutation_bytes: int = 0
 
@@ -1204,7 +1205,7 @@ class DynamicBlockPool:
             self._retire_or_free_block(old_bid, record_stream_event=True)
 
         self.cow_events += 1
-        self.kv_copy_count += 1
+        self.cow_block_copies += 1
         return new_bid
 
     def write_kv(
@@ -1424,6 +1425,7 @@ class DynamicBlockPool:
                 "window_reclamations": self.window_reclamations,
                 "kv_copy_count": self.kv_copy_count,
                 "cow_events": self.cow_events,
+                "cow_block_copies": self.cow_block_copies,
                 "blocks_shared": self.blocks_shared,
                 "shared_page_mutation_bytes": self.shared_page_mutation_bytes,
             }
