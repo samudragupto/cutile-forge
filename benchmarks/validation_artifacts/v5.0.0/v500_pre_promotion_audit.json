@@ -1,0 +1,51 @@
+{
+  "tested_source_sha": "56bc97840365e66fdd2db4b08f46ca93ce0ec4dc",
+  "cutile_forge_tree_sha": "9e25fb46e15bb2325446f6f950ee28e783f8aa5d",
+  "target_version": "5.0.0",
+  "wheel_500_smoke": {
+    "status": "PASS",
+    "wheel_name": "cutile_forge-5.0.0-py3-none-any.whl",
+    "metadata_version": "5.0.0",
+    "imported_file": "/tmp/cutile_v500_wheel_rrrorbgo/site/cutile_forge/__init__.py",
+    "imported_version": "5.0.0",
+    "health_version": "5.0.0",
+    "cli_load_qwen": {
+      "model_id": "Qwen2.5-0.5B",
+      "revision": "060db6499f32faf8b98477b0a26969ef7d8b9987",
+      "loaded_vram_mb": 1234.77,
+      "output_preview": " What is a CUDA kernel and how does"
+    },
+    "openai_sync_reply": "Hello, how can I help you?",
+    "openai_stream_reply": "Streamv5.0.",
+    "default_admin_disabled_status": 403
+  },
+  "admin_protection_e2e_gpu": {
+    "status": "PASS",
+    "default_disabled_statuses": {
+      "unauthenticated": 403,
+      "regular_api_key": 403,
+      "forged_admin_header": 403
+    },
+    "operator_missing_status": 401,
+    "tenant_key_rejected_status": 403,
+    "wrong_key_swap_rejected_status": 403,
+    "operator_unload_status": 200,
+    "operator_load_status": 200,
+    "reloaded_inference_reply": " Hello, how can I assist you today",
+    "secret_or_prompt_leaks_in_audit": 0
+  },
+  "container_runtime": {
+    "container_deployment_status": "UNVALIDATED",
+    "daemon_execution_status": "BLOCKED",
+    "reason": "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock",
+    "sanctioned_probes": {
+      "docker_binary": "/usr/bin/docker",
+      "podman_binary": null,
+      "newuidmap_binary": null,
+      "nvidia_ctk": null,
+      "nvidia_container_cli": null,
+      "user_docker_socket_exists": false
+    },
+    "note": "No authorized GPU-capable container runtime/daemon is available on this host without escalation; wheel smoke or CI image publish does not establish container runtime support."
+  }
+}

@@ -1,58 +1,72 @@
 {
-  "target_version": "v5.0.0-candidate",
-  "package_version_untouched": "4.2.0",
+  "target_version": "5.0.0",
+  "release_candidate_status": "HOLD: awaiting wheel-first approval (container deployment UNVALIDATED)",
   "baseline_tag": "v4.2.0",
   "baseline_tag_object_sha": "77f4ece010bb49bc257592cc9ad6b4647f61dbea",
   "baseline_sha": "d52bffb9afce2a6962765de7b95aac878ad039bb",
-  "candidate_p28_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
-  "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d",
+  "core_qualification_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
+  "core_qualification_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d",
+  "v500_code_sha": "56bc97840365e66fdd2db4b08f46ca93ce0ec4dc",
+  "cutile_forge_tree_sha": "9e25fb46e15bb2325446f6f950ee28e783f8aa5d",
+  "diff_741cf5a_to_56bc978_cutile_forge": [
+    "cutile_forge/__init__.py (version 4.2.0 -> 5.0.0)",
+    "cutile_forge/cli.py (--admin-api-key help text)",
+    "cutile_forge/server/app.py (fail-closed _authorize_admin & admin audit events)"
+  ],
   "single_gpu_scope": true,
   "phase27_status": "BLOCKED: hardware",
+  "container_deployment_status": "UNVALIDATED",
   "runs": {
+    "v500_pre_promotion_audit": {
+      "artifact": "benchmarks/validation_artifacts/v5.0.0/v500_pre_promotion_audit.json",
+      "tested_sha": "56bc97840365e66fdd2db4b08f46ca93ce0ec4dc",
+      "cutile_forge_tree_sha": "9e25fb46e15bb2325446f6f950ee28e783f8aa5d",
+      "wheel_500_smoke_status": "PASS",
+      "admin_protection_e2e_gpu_status": "PASS",
+      "container_runtime_status": "UNVALIDATED",
+      "daemon_execution_status": "BLOCKED"
+    },
+    "pytest_cpu_v500_rc": {
+      "artifact": "benchmarks/validation_artifacts/v5.0.0/pytest_cpu_v500_rc.txt",
+      "tested_sha": "56bc97840365e66fdd2db4b08f46ca93ce0ec4dc",
+      "summary": "248 passed, 19 skipped in 19.77s"
+    },
+    "pytest_gpu_v500_rc": {
+      "artifact": "benchmarks/validation_artifacts/v5.0.0/pytest_gpu_v500_rc.txt",
+      "tested_sha": "56bc97840365e66fdd2db4b08f46ca93ce0ec4dc",
+      "summary": "358 passed in 81.06s"
+    },
     "repros_after_fix": {
       "artifact": "benchmarks/validation_artifacts/v5.0.0/phase28_repros_after_fix.txt",
       "tested_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
       "summary": "6 passed in 0.83s"
     },
-    "clean_wheel_and_container": {
-      "artifact": "benchmarks/validation_artifacts/v5.0.0/phase28_clean_install_and_container.json",
-      "tested_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
-      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d",
-      "clean_wheel_status": "PASS",
-      "container_runtime_status": "BLOCKED"
-    },
     "phase28_platform_and_soak": {
       "artifact": "benchmarks/validation_artifacts/v5.0.0/phase28_platform_qual.json",
       "tested_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
-      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d"
-    },
-    "pytest_cpu_full": {
-      "artifact": "benchmarks/validation_artifacts/v5.0.0/pytest_cpu_full.txt",
-      "tested_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
-      "summary": "247 passed, 19 skipped"
-    },
-    "pytest_gpu_full": {
-      "artifact": "benchmarks/validation_artifacts/v5.0.0/pytest_gpu_full.txt",
-      "tested_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
-      "summary": "357 passed"
+      "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d",
+      "reuse_justification": "No kernel, scheduler, model_manager, or serving hot-path changes between 741cf5a and 56bc978."
     },
     "phase26_18_checkpoints": {
       "artifact": "benchmarks/validation_artifacts/v5.0.0/phase26_18model_non_regression.json",
       "tested_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
       "cutile_forge_tree_sha": "4299a64bedcabb1f157fcfc59d7801687397965d",
       "passed": 18,
-      "total": 18
+      "total": 18,
+      "reuse_justification": "No model, kernel, or runtime execution changes between 741cf5a and 56bc978."
     },
     "regress_full": {
       "artifact": "benchmarks/validation_artifacts/v5.0.0/regress_full/regress_full.json",
       "tested_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
       "passed": 3,
-      "failed": 5
+      "failed": 5,
+      "reuse_justification": "No kernel, model, or runtime changes between 741cf5a and 56bc978."
     },
     "frozen_15_gates": {
       "artifact": "benchmarks/validation_artifacts/v5.0.0/frozen_15_gates_reconciliation.json",
       "tested_sha": "741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08",
-      "gates_passed": "15/15"
+      "gates_passed": "15/15",
+      "reuse_justification": "No kernel, runtime, scheduler, or /v1/chat/completions serving path changes between 741cf5a and 56bc978."
     }
   }
 }

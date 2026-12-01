@@ -1,11 +1,21 @@
-# Phase 28 Single-GPU Production Platform Qualification Report (`v5.0.0-candidate`)
+# Phase 28 Single-GPU Production Platform Qualification Report (`v5.0.0`)
 
 - **Branch:** `phase28-v5.0.0` (descending from verified `v4.2.0` tag `d52bffb9afce2a6962765de7b95aac878ad039bb`, CI/Release runs `46495463662`, `46495458641`, `46495458226` succeeded)
-- **Qualified Candidate SHA (`CANDIDATE_P28_SHA`):** `741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08`
-- **`cutile_forge/` Source Tree SHA (`HEAD:cutile_forge`):** `4299a64bedcabb1f157fcfc59d7801687397965d`
-- **Package Version State:** Preserved at `4.2.0` (awaiting `STOP 28` approval before version bump, merge, tag, or push)
+- **Release Preparation Commit (`V500_CODE_SHA`):** `56bc97840365e66fdd2db4b08f46ca93ce0ec4dc` (`cutile_forge/` tree `9e25fb46e15bb2325446f6f950ee28e783f8aa5d`, package version `5.0.0`; **hold before merge/tag/push** awaiting explicit wheel-first release decision)
+- **Core Platform & Non-Regression Qualification SHA:** `741cf5a4051a675dc79a26aa4cb4a4ff7e3e8e08` (`cutile_forge/` tree `4299a64bedcabb1f157fcfc59d7801687397965d`). Diff `741cf5a..56bc978 -- cutile_forge/` touches only `__init__.py` (version `"5.0.0"`), `cli.py` (`--admin-api-key` help string), and `server/app.py` (fail-closed `_authorize_admin` hardening + admin audit log events), leaving all kernels, runtimes, scheduler, and `/v1/chat/completions` serving paths unchanged.
 - **Hardware & Environment:** Single `NVIDIA GeForce RTX 5090 (sm_120)`, `CUDA 13.2`, `HF_HUB_OFFLINE=1`
-- **Single-GPU Scope & Phase 27 Status:** Single-GPU deployment only; Phase 27 distributed GPU runtime remains **`BLOCKED: hardware`** (no TP/PP/EP across devices, no NCCL collectives, no distributed KV). Multi-replica horizontal scaling uses independent stateless replicas behind an L7 load balancer without shared KV state ([`docs/SINGLE_GPU_DEPLOYMENT.md`](../../../docs/SINGLE_GPU_DEPLOYMENT.md)).
+- **Single-GPU Scope & Status Boundaries:** Single-GPU deployment and tested workloads only; Phase 27 distributed GPU runtime remains **`BLOCKED: hardware`**, container deployment remains **`UNVALIDATED`** (`/var/run/docker.sock` permission denied; no rootless/GPU container runtime), and the `92.05s` mixed-model soak is measured short-duration loopback soak evidence rather than a long-duration reliability guarantee.
+
+---
+
+## 0. `v5.0.0` Pre-Promotion Verification (`56bc978`, [`v500_pre_promotion_audit.json`](v500_pre_promotion_audit.json))
+
+| Check | Result on `56bc978` | Status |
+|---|---|---:|
+| **`5.0.0` Wheel Smoke (Isolated Install)** | Built `cutile_forge-5.0.0-py3-none-any.whl` from clean commit (`Version: 5.0.0` in `METADATA`), installed via `pip install --no-deps --target`, imported outside source tree (`__version__ == "5.0.0"`), ran CLI `--help` / `models validate` / `doctor --require-gpu` / `load Qwen/Qwen2.5-0.5B` (`1,234.77 MB`) + live `cutile-forge serve` (`/health` `"version": "5.0.0"`, `/ready`, sync + SSE `openai.OpenAI` completions) | **PASS** |
+| **Admin Endpoints Protection (`/v1/admin/models/{load,unload,swap}`)** | Disabled by default (`admin_api_key=None` → `403 admin_disabled` across unauth, regular `api_key`, forged headers, and default `cutile-forge serve` CLI); when `--admin-api-key` is configured: missing bearer `401`, client/tenant/wrong keys `403` with `0` state mutations, valid operator key `200` on live GPU unload/reload + inference, `0` secret/prompt leaks in audit logs | **PASS** |
+| **Full CPU & GPU Suites (`56bc978`)** | CPU (`pytest_cpu_v500_rc.txt`): **`248 passed, 19 skipped` (`19.77s`)**; GPU (`pytest_gpu_v500_rc.txt`): **`358 passed` (`81.06s`)**; CI `ruff`/`black --check`/`mypy` (`cutile_forge/ benchmarks/ tests/ examples/`) clean | **PASS** |
+| **Container Runtime on GPU Host** | `/usr/bin/docker` daemon socket `/var/run/docker.sock` permission denied (`uid=1010(arrhat)`), `podman`/`newuidmap`/`nvidia-ctk`/`nvidia-container-cli`/rootless socket absent | **`UNVALIDATED` (`BLOCKED`)** |
 
 ---
 
@@ -22,11 +32,11 @@ Artifact sources: [`phase28_platform_qual.json`](phase28_platform_qual.json), [`
 | Live Drain, Unload & Swap Rollback | `drain_inflight_dropped = 0`, **`1,403.7 MB`** VRAM reclaimed on `qwen2.5-0.5b` unload; bad-`kv_dtype` swap rejected (`400`) preserving `mistral-7b-4bit` `READY` | `0` dropped, `>= 500.0 MB` reclaim, rollback safe | **PASS** |
 | Multi-Turn Prefix Reuse & Tenant/Privacy Isolation | `2` warm prefix hits (`1.0` parity vs cold), `0` cross-tenant/forged-header hits, **`0`** prompt/secret leaks in `StructuredAuditLogger` | `>= 2` hits, `1.0` parity, `0` hits/leaks | **PASS** |
 | Overload, Exhaustion, Timeout & Zero-Leak Cleanup | `429` overload, `503` KV exhaustion, `504` timeout; `0` unhandled `500`s; `post_cancel_active_slots = 0`, `post_cancel_leaked_blocks = 0` | `429/503/504`, `0` `500`s/leaks | **PASS** |
-| Sustained Mixed-Model Soak (`mistral-7b-4bit` + `qwen2.5-0.5b`) | **`92.05s`**, **`3,852`** requests, **`0`** errors (`0.0%`), **`0.0 MB`** post-warmup VRAM drift (`7,976.22 MB` stable); post-drain `0` inflight / `0` active slots / `0` used blocks; TTFT p50/p95/p99 `23.49 / 82.94 / 84.20 ms`, ITL p50/p95/p99 `4.33 / 4.36 / 4.40 ms`, E2E p50/p95/p99 `71.42 / 96.61 / 97.84 ms` | `>= 90.0s`, `0.0%` err, `<= 64.0 MB` drift, `0` leaks | **PASS** |
+| Sustained Mixed-Model Short-Duration Loopback Soak (`mistral-7b-4bit` + `qwen2.5-0.5b`, `741cf5a`) | **`92.05s`**, **`3,852`** requests, **`0`** errors (`0.0%`), **`0.0 MB`** post-warmup VRAM drift (`7,976.22 MB` stable); post-drain `0` inflight / `0` active slots / `0` used blocks; TTFT p50/p95/p99 `23.49 / 82.94 / 84.20 ms`, ITL p50/p95/p99 `4.33 / 4.36 / 4.40 ms`, E2E p50/p95/p99 `71.42 / 96.61 / 97.84 ms` (short-duration loopback soak evidence, not a long-duration reliability guarantee) | `>= 90.0s`, `0.0%` err, `<= 64.0 MB` drift, `0` leaks | **PASS** |
 | Repeated Clean Server Boots (`cutile-forge serve`) | `3/3` clean boots (`10.68s`, `10.76s`, `11.24s`) serving `/ready` + `openai.OpenAI` | `3` clean boots | **PASS** |
 | Real-GPU Bounded Autotuning (`quant_gemm`, `gptq`) | `3` trials, `1` NaN candidate rejected, `tile=[16, 32, 64]`, **`0.0232 ms`**, persisted under `mistral-7b-4bit` scope, clean `rollback()` | Bounded + reject + rollback | **PASS** |
-| Clean Wheel Build & Isolated CLI/SDK/GPU Serve Smoke | Built `cutile_forge-4.2.0-py3-none-any.whl`, imported from `/tmp/.../site`, `models validate`, `doctor --require-gpu`, CLI `load Qwen/Qwen2.5-0.5B` (`1,234.77 MB`), live `serve` + `openai` client | Clean non-editable install + smoke | **PASS** |
-| Container Daemon Execution (`Dockerfile`, `docker-compose.yml`) | Docker CLI present (`/usr/bin/docker`); daemon socket `/var/run/docker.sock` permission denied (no sudo) | Honest status without bypass | **`BLOCKED`** |
+| Clean Wheel Build & Isolated CLI/SDK/GPU Serve Smoke | Built `cutile_forge-5.0.0-py3-none-any.whl` on `56bc978` (`v500_pre_promotion_audit.json`), imported outside source tree (`5.0.0`), `models validate`, `doctor --require-gpu`, CLI `load Qwen/Qwen2.5-0.5B`, live `serve` + sync/stream `openai` client, default admin `403` | Clean `5.0.0` wheel + smoke | **PASS** |
+| Container Daemon Execution (`Dockerfile`, `docker-compose.yml`) | Docker CLI present (`/usr/bin/docker`); daemon socket `/var/run/docker.sock` permission denied, no rootless/GPU container runtime | Label **`UNVALIDATED`** (`BLOCKED`) | **`UNVALIDATED`** |
 
 ---
 
