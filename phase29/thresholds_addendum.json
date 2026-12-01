@@ -1,0 +1,121 @@
+{
+  "schema_version": "phase29_thresholds_addendum_v1",
+  "base_commit_sha": "d14ad846ba28441a384b4064a9c41a807ab99001",
+  "original_thresholds_commit_sha": "5437ff7076fb052aefea525028b552a1e915a4dd",
+  "original_thresholds_blob_sha": "d109753421b6a5760ef14c8f07051b3a8c433a20",
+  "baseline_artifact": "phase29/baseline_v500/v500_http_baseline_7runs.json",
+  "effective_http_manifest": "phase29/baseline_v500/effective_http_workloads_manifest.json",
+  "hardware": "NVIDIA GeForce RTX 5090 (sm_120)",
+  "statistical_protocol": {
+    "trial_unit": "1 full HTTP SSE workload trace run (N = 7 timed runs following 1 full trace warmup pass; prefix cache cleared and GPU peak memory stats reset before each timed run)",
+    "no_pseudo_replication": "Per-request or per-token samples within a run are aggregated into a single scalar run summary M_k before computing between-run variance or CIs.",
+    "paired_ci_method": "Pair run k (k = 1..7) of Candidate C with run k of Baseline B on identical effective token IDs, arrival schedule, max_tokens, tenant keys, and Connection: close HTTP policy. Relative delta d_k = 100 * (M_B,k - M_C,k) / M_B,k for latencies (lower is better) or 100 * (M_C,k - M_B,k) / M_B,k for throughput (higher is better). Two-sided 95% Student-t CI (df = 6, t_crit = 2.44691185): mean(d) +/- t_crit * sd(d) / sqrt(7).",
+    "noise_floor_rule": "Required relative improvement CI95_low must exceed 0.0 and exceed 2.0 * measured baseline CV%."
+  },
+  "retained_from_5437ff7": {
+    "note": "All gates in phase29/thresholds.json (5437ff7) remain unchanged and binding. Shared-prefix gains are explicitly required against BOTH shipped v5.0.0 enable_prefix_cache=True main baseline AND enable_prefix_cache=False control.",
+    "shared_prefix_ttft_p50_reduction_pct_min": 25.0,
+    "shared_prefix_throughput_gain_pct_min": 15.0,
+    "mixed_trace_active_decode_itl_p99_ms_max": 20.0,
+    "mixed_trace_ttft_p99_regression_pct_vs_unchunked_max": 15.0,
+    "mixed_trace_queue_wait_max_ms": 2000.0,
+    "parity_token_mismatches_max": 0,
+    "isolation_cross_tenant_hits_max": 0,
+    "isolation_cross_request_mismatches_max": 0,
+    "memory_leaked_blocks_max": 0,
+    "memory_peak_vram_allocated_increase_pct_vs_v500_main_max": 5.0
+  },
+  "addendum_gates": {
+    "relative_active_decode_itl_p99_improvement": {
+      "workload_file": "phase29/workloads/mixed_length_trace.json",
+      "n_runs": 7,
+      "measured_v500_main_itl_p99_ms": {
+        "mean": 42.1908,
+        "sd": 0.4962,
+        "cv_pct": 1.1761,
+        "two_sigma_cv_pct": 2.3522
+      },
+      "vs_v500_main_baseline": {
+        "metric": "active_decode_itl_p99_reduction_pct",
+        "comparator": ">=",
+        "threshold": 35.0,
+        "ci95_low_min_pct": 5.0,
+        "ci_excludes_zero": true,
+        "scope": "29C candidate vs shipped v5.0.0 enable_prefix_cache=True main baseline"
+      },
+      "vs_29b_unchunked_same_cache": {
+        "metric": "active_decode_itl_p99_reduction_pct",
+        "comparator": ">=",
+        "threshold": 25.0,
+        "ci_excludes_zero": true,
+        "ci95_low_gt_2x_unchunked_cv": true,
+        "scope": "29C chunked candidate vs 29B unchunked candidate with identical prefix-cache code"
+      }
+    },
+    "shared_prefix_dual_baseline_requirement": {
+      "workload_file": "phase29/workloads/shared_prefix_workload.json",
+      "n_runs": 7,
+      "require_gain_vs_v500_main_pcTrue": true,
+      "require_gain_vs_v500_control_pcFalse_median_and_mean": true,
+      "ttft_p50_reduction_pct_min": 25.0,
+      "throughput_gain_pct_min": 15.0,
+      "ci_excludes_zero": true,
+      "note": "Prevents passing merely by avoiding v5.0.0's 0/32-hit dense cloning overhead."
+    },
+    "cold_path_overhead_limits": {
+      "workload_file": "phase29/workloads/mixed_length_trace.json",
+      "n_runs": 7,
+      "evaluated_at": [
+        "29B",
+        "29C"
+      ],
+      "measured_v500_cold_overhead": {
+        "throughput_loss_pct_vs_pcFalse": 4.2421,
+        "ttft_p50_overhead_pct_vs_pcFalse": 18.3681,
+        "peak_vram_allocated_increase_pct_vs_pcFalse": 8.3719
+      },
+      "cold_path_throughput_loss_pct_vs_cache_disabled_max": {
+        "comparator": "<=",
+        "threshold": 3.0,
+        "description": "Mean paired throughput loss with prefix cache enabled on zero-hit cold trace vs matching enable_prefix_cache=False control"
+      },
+      "cold_path_ttft_p50_overhead_pct_vs_cache_disabled_max": {
+        "comparator": "<=",
+        "threshold": 5.0,
+        "description": "Mean paired TTFT p50 increase with prefix cache enabled on zero-hit cold trace vs matching enable_prefix_cache=False control"
+      },
+      "cold_path_peak_vram_increase_pct_vs_cache_disabled_max": {
+        "comparator": "<=",
+        "threshold": 5.0,
+        "description": "Mean paired peak allocated VRAM increase with prefix cache enabled vs matching enable_prefix_cache=False control"
+      }
+    },
+    "minimum_successful_request_rate": {
+      "metric": "completed_requests / offered_requests",
+      "comparator": "==",
+      "threshold": 1.0,
+      "shared_prefix_per_run": "32/32",
+      "mixed_length_per_run": "48/48",
+      "total_across_7_runs_shared": "224/224",
+      "total_across_7_runs_mixed": "336/336",
+      "max_rejected_or_timed_out": 0
+    },
+    "fully_cached_identical_prompt_gate": {
+      "scope": "29B dedicated check & serving test",
+      "token_mismatches_max": 0,
+      "shared_page_mutation_bytes": 0,
+      "double_cache_advance_count": 0
+    }
+  },
+  "unchanged_inherited_suites": {
+    "strict_8_model_regression": "Unchanged thresholds, prompts, and token counts (v5.0.0 baseline = 3 PASS / 5 FAIL)",
+    "frozen_15_v400_performance_gates": "benchmarks/validation_artifacts/v4.0.0/phase24_freeze/frozen_targets.json (15/15 unchanged)"
+  },
+  "scope_and_track_status": {
+    "next_execution_package": "29B ONLY (stop for prefix-cache review before 29C)",
+    "29d_gqa_aware_kv": "design-only at STOP 1",
+    "29e_exact_sparse": "DEFERRED (not PASS, not a v5.1.0 blocker)",
+    "phase27_distributed_multi_gpu": "DEFERRED / BLOCKED (hardware: 1 GPU)",
+    "container_runtime_validation": "UNVALIDATED / BLOCKED (/var/run/docker.sock permission denied)"
+  }
+}
