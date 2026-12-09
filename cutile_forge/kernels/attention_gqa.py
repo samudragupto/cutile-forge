@@ -613,6 +613,172 @@ def attention_gqa_decode_pos_kernel(
     )
 
 
+@ct.kernel(occupancy=2)
+def attention_gqa_grouped_decode_pos_kernel(
+    q_ptr,  # (B * H_kv, G, D) float16 / bfloat16
+    k_ptr,  # (pool_rows * H_kv, S_pool, D) float16 / bfloat16 / fp8
+    v_ptr,  # (pool_rows * H_kv, S_pool, D) float16 / bfloat16 / fp8
+    pos_ptr,  # (B,) int32
+    block_table_ptr,  # (B, max_blocks) int32 or dummy (B, 1)
+    k_scales_ptr,  # (pool_rows, S_pool) float32 or dummy (1, 1)
+    v_scales_ptr,  # (pool_rows, S_pool) float32 or dummy (1, 1)
+    o_ptr,  # (B * H_kv, G, D) float16 / bfloat16
+    sm_scale: float,
+    max_kv_tiles: int,
+    sliding_window: int,
+    h_kv: ct.Constant[int],
+    bq: ct.Constant[int],
+    bk: ct.Constant[int],
+    d_head: ct.Constant[int],
+    block_sz: ct.Constant[int],
+    dynamic_loop: ct.Constant[int],
+    is_paged: ct.Constant[int],
+    has_kv_scales: ct.Constant[int],
+    is_shared_pool: ct.Constant[int],
+) -> None:
+    """Single-token GQA-grouped decode: loads each KV tile once per KV head across all `G` query heads."""
+    bh_kv = ct.bid(1)
+    b_idx = bh_kv // h_kv
+    kv_h = bh_kv % h_kv
+    pool_bh = kv_h if is_shared_pool == 1 else bh_kv
+    scale_row_idx = 0 if is_shared_pool == 1 else b_idx
+
+    cur_pos = ct.sum(
+        ct.astype(
+            ct.load(pos_ptr, index=(b_idx,), shape=(1,), padding_mode=ct.PaddingMode.ZERO),
+            ct.int32,
+        )
+    )
+    s_kv = cur_pos + 1
+
+    q_3d = ct.load(
+        q_ptr,
+        index=(bh_kv, 0, 0),
+        shape=(1, bq, d_head),
+        padding_mode=ct.PaddingMode.ZERO,
+        latency=3,
+    )
+    q = ct.reshape(q_3d, (bq, d_head))
+
+    m_i = ct.full((bq, 1), -1.0e9, dtype=ct.float32)
+    l_i = ct.zeros((bq, 1), dtype=ct.float32)
+    acc = ct.zeros((bq, d_head), dtype=ct.float32)
+    k_base = ct.arange(bk, dtype=ct.int32)
+
+    min_k = ct.maximum(0, cur_pos - sliding_window + 1) if sliding_window > 0 else 0
+    start_tile = (min_k // bk) if (sliding_window > 0 and dynamic_loop == 1) else 0
+    loop_tiles = min(max_kv_tiles, (s_kv + bk - 1) // bk) if dynamic_loop == 1 else max_kv_tiles
+
+    bh_3d = ct.reshape(ct.full((1,), pool_bh, dtype=ct.int32), (1, 1, 1))
+    d_3d = ct.reshape(ct.arange(d_head, dtype=ct.int32), (1, 1, d_head))
+    b_row = ct.reshape(ct.full((1,), b_idx, dtype=ct.int32), (1, 1))
+    sc_row = ct.reshape(ct.full((1,), scale_row_idx, dtype=ct.int32), (1, 1))
+
+    for kv_tile in range(start_tile, loop_tiles):
+        s_ids = kv_tile * bk + k_base
+        k_pos = ct.reshape(s_ids, (1, bk))
+        if is_paged == 1:
+            blk_idx = ct.reshape(s_ids // block_sz, (1, bk))
+            blk_off = ct.reshape(s_ids % block_sz, (1, bk))
+            phys_blk = ct.astype(
+                ct.gather(block_table_ptr, (b_row, blk_idx), padding_value=0), ct.int32
+            )
+            slots_1d = ct.reshape(phys_blk * block_sz + blk_off, (bk,))
+            slot_3d = ct.reshape(slots_1d, (1, bk, 1))
+            k_raw = ct.reshape(
+                ct.gather(k_ptr, (bh_3d, slot_3d, d_3d), padding_value=0, latency=3),
+                (bk, d_head),
+            )
+            v_raw = ct.reshape(
+                ct.gather(v_ptr, (bh_3d, slot_3d, d_3d), padding_value=0, latency=3),
+                (bk, d_head),
+            )
+            if has_kv_scales == 1:
+                slot_2d = ct.reshape(slots_1d, (1, bk))
+                k_sc = ct.reshape(
+                    ct.gather(k_scales_ptr, (sc_row, slot_2d), padding_value=1.0), (bk, 1)
+                )
+                v_sc = ct.reshape(
+                    ct.gather(v_scales_ptr, (sc_row, slot_2d), padding_value=1.0), (bk, 1)
+                )
+        else:
+            k_raw = ct.reshape(
+                ct.load(
+                    k_ptr,
+                    index=(pool_bh, kv_tile, 0),
+                    shape=(1, bk, d_head),
+                    padding_mode=ct.PaddingMode.ZERO,
+                    latency=3,
+                ),
+                (bk, d_head),
+            )
+            v_raw = ct.reshape(
+                ct.load(
+                    v_ptr,
+                    index=(pool_bh, kv_tile, 0),
+                    shape=(1, bk, d_head),
+                    padding_mode=ct.PaddingMode.ZERO,
+                    latency=3,
+                ),
+                (bk, d_head),
+            )
+            if has_kv_scales == 1:
+                k_sc = ct.reshape(
+                    ct.load(
+                        k_scales_ptr,
+                        index=(scale_row_idx, kv_tile),
+                        shape=(1, bk),
+                        padding_mode=ct.PaddingMode.ZERO,
+                    ),
+                    (bk, 1),
+                )
+                v_sc = ct.reshape(
+                    ct.load(
+                        v_scales_ptr,
+                        index=(scale_row_idx, kv_tile),
+                        shape=(1, bk),
+                        padding_mode=ct.PaddingMode.ZERO,
+                    ),
+                    (bk, 1),
+                )
+
+        if has_kv_scales == 1:
+            k_tile = ct.astype(ct.astype(k_raw, ct.float32) * k_sc, q_ptr.dtype)
+            v_tile = ct.astype(ct.astype(v_raw, ct.float32) * v_sc, q_ptr.dtype)
+        else:
+            k_tile = ct.astype(k_raw, q_ptr.dtype)
+            v_tile = ct.astype(v_raw, q_ptr.dtype)
+
+        valid = k_pos < s_kv
+        if sliding_window > 0:
+            valid = valid & (k_pos >= min_k)
+        valid_col = ct.reshape(valid, (bk, 1))
+        k_tile = ct.where(valid_col, k_tile, ct.astype(0.0, q_ptr.dtype))
+        v_tile = ct.where(valid_col, v_tile, ct.astype(0.0, q_ptr.dtype))
+
+        qk = ct.mma(q, ct.transpose(k_tile), ct.zeros((bq, bk), dtype=ct.float32))
+        scores = qk * sm_scale
+        scores = ct.where(valid, scores, -1.0e9)
+
+        m_tile = ct.max(scores, axis=1, keepdims=True)
+        m_new = ct.maximum(m_i, m_tile)
+        alpha = ct.exp(m_i - m_new)
+        p = ct.exp(scores - m_new)
+        l_new = l_i * alpha + ct.sum(p, axis=1, keepdims=True)
+
+        acc = acc * alpha
+        acc = ct.mma(ct.astype(p, q_ptr.dtype), v_tile, acc)
+        m_i = m_new
+        l_i = l_new
+
+    out = acc / ct.maximum(l_i, 1.0e-6)
+    ct.store(
+        o_ptr,
+        index=(bh_kv, 0, 0),
+        tile=ct.reshape(ct.astype(out, o_ptr.dtype), (1, bq, d_head)),
+    )
+
+
 def fused_attention_gqa_decode_pos(
     q: torch.Tensor,
     k_pool: torch.Tensor,
@@ -643,10 +809,8 @@ def fused_attention_gqa_decode_pos(
     while d_pad < d_head:
         d_pad *= 2
 
-    q_flat = q.view(bsz * h_q, 1, d_head)
     k_flat = k_pool.view(pool_rows * h_kv, total_slots, d_head)
     v_flat = v_pool.view(pool_rows * h_kv, total_slots, d_head)
-    o_flat = out.view(bsz * h_q, 1, d_head)
 
     is_paged = 1 if (block_table is not None or shared_pool) else 0
     bt_2d = (
@@ -660,9 +824,47 @@ def fused_attention_gqa_decode_pos(
         k_sc_2d = k_scales.view(pool_rows, total_slots)
         v_sc_2d = v_scales.view(pool_rows, total_slots)
     else:
-        k_sc_2d = torch.ones((1, 1), device=q.device, dtype=torch.float32)
+        k_sc_2d = _get_dummy_scale_1x1(q.device)
         v_sc_2d = k_sc_2d
 
+    if 1 < gqa_ratio <= bq:
+        q_c = q if q.is_contiguous() else q.contiguous()
+        q_grouped = q_c.view(bsz * h_kv, gqa_ratio, d_head)
+        out_target = out if out.is_contiguous() else torch.empty_like(q_c)
+        o_grouped = out_target.view(bsz * h_kv, gqa_ratio, d_head)
+        ct.launch(
+            torch.cuda.current_stream(),
+            (1, bsz * h_kv, 1),
+            attention_gqa_grouped_decode_pos_kernel,
+            (
+                q_grouped,
+                k_flat,
+                v_flat,
+                pos_ptr.view(bsz),
+                bt_2d,
+                k_sc_2d,
+                v_sc_2d,
+                o_grouped,
+                float(scale),
+                int(max_kv_tiles),
+                int(sliding_window),
+                h_kv,
+                bq,
+                bk,
+                d_pad,
+                int(block_size),
+                1 if dynamic_loop else 0,
+                is_paged,
+                has_kv_scales,
+                1 if shared_pool else 0,
+            ),
+        )
+        if out_target is not out:
+            out.copy_(out_target)
+        return out
+
+    q_flat = q.view(bsz * h_q, 1, d_head)
+    o_flat = out.view(bsz * h_q, 1, d_head)
     ct.launch(
         torch.cuda.current_stream(),
         (1, bsz * h_q, 1),
