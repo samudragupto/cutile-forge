@@ -264,6 +264,9 @@ class _AdminModelLoadBody(BaseModel):
     enable_prefix_cache: bool = True
     allow_remote_code: bool = False
     estimated_vram_mb: float | None = None
+    enable_chunked_prefill: bool = True
+    prefill_chunk_size: int = 256
+    max_num_batched_tokens: int = 512
 
 
 class _AdminModelUnloadBody(BaseModel):
@@ -354,6 +357,9 @@ def create_app(
     structured_logging: bool = False,
     admin_api_key: str | None = None,
     eos_token_id: int | None = None,
+    enable_chunked_prefill: bool = True,
+    prefill_chunk_size: int = 256,
+    max_num_batched_tokens: int = 512,
 ) -> FastAPI:
     """Create FastAPI app exposing `/health`, `/ready`, `/metrics`, `/v1/models`, and `/v1/chat/completions`."""
     if engine is None and model_manager is None:
@@ -415,6 +421,12 @@ def create_app(
         "shared_page_mutation_bytes": 0,
         "double_cache_advance_count": 0,
         "prefix_reuse_enabled": allow_http_prefix_cache,
+        "chunked_prefill_enabled": bool(enable_chunked_prefill),
+        "prefill_chunk_size": int(prefill_chunk_size),
+        "max_num_batched_tokens": int(max_num_batched_tokens),
+        "prefill_chunks_executed": 0,
+        "prefill_tokens_chunked": 0,
+        "decode_first_interleaves": 0,
         "peak_vram_allocated_mb": 0.0,
         "peak_vram_reserved_mb": 0.0,
         "current_vram_allocated_mb": 0.0,
@@ -462,6 +474,9 @@ def create_app(
             max_queued_tokens=max_queued_tokens,
             eos_token_id=resolved_single_eos,
             latency_tracker=latency_tracker,
+            enable_chunked_prefill=enable_chunked_prefill,
+            prefill_chunk_size=prefill_chunk_size,
+            max_num_batched_tokens=max_num_batched_tokens,
         )
     else:
         assert engine is not None
@@ -640,6 +655,12 @@ def create_app(
         cpython_idx_bytes = 0
         mut_bytes = 0
         double_adv = 0
+        prefill_chunks = 0
+        prefill_toks_chunked = 0
+        dec_interleaves = 0
+        chunked_enabled = bool(enable_chunked_prefill)
+        eff_chunk_size = int(prefill_chunk_size)
+        eff_max_batched = int(max_num_batched_tokens)
 
         def _accum_pool(pool_obj: Any, saved_toks: int) -> tuple[int, int]:
             nonlocal kv_copies, blocks_shared, cow_events, cow_block_copies, evictions_total, bytes_saved, mut_bytes
@@ -691,6 +712,20 @@ def create_app(
                     entry_saved = int(getattr(entry.scheduler, "prefix_saved_tokens", 0))
                     pc_saved += entry_saved
                     double_adv += int(getattr(entry.scheduler, "double_cache_advance_count", 0))
+                    prefill_chunks += int(getattr(entry.scheduler, "prefill_chunks_executed", 0))
+                    prefill_toks_chunked += int(
+                        getattr(entry.scheduler, "prefill_tokens_chunked", 0)
+                    )
+                    dec_interleaves += int(getattr(entry.scheduler, "decode_first_interleaves", 0))
+                    chunked_enabled = bool(
+                        getattr(entry.scheduler, "enable_chunked_prefill", chunked_enabled)
+                    )
+                    eff_chunk_size = int(
+                        getattr(entry.scheduler, "prefill_chunk_size", eff_chunk_size)
+                    )
+                    eff_max_batched = int(
+                        getattr(entry.scheduler, "max_num_batched_tokens", eff_max_batched)
+                    )
                     pool = getattr(entry.scheduler, "block_pool", None)
                     if pool is not None:
                         u_b, t_b = _accum_pool(pool, entry_saved)
@@ -719,6 +754,12 @@ def create_app(
             saved_s = int(getattr(scheduler, "prefix_saved_tokens", 0))
             telemetry["prefix_cache_saved_tokens"] = saved_s
             double_adv += int(getattr(scheduler, "double_cache_advance_count", 0))
+            prefill_chunks += int(getattr(scheduler, "prefill_chunks_executed", 0))
+            prefill_toks_chunked += int(getattr(scheduler, "prefill_tokens_chunked", 0))
+            dec_interleaves += int(getattr(scheduler, "decode_first_interleaves", 0))
+            chunked_enabled = bool(getattr(scheduler, "enable_chunked_prefill", chunked_enabled))
+            eff_chunk_size = int(getattr(scheduler, "prefill_chunk_size", eff_chunk_size))
+            eff_max_batched = int(getattr(scheduler, "max_num_batched_tokens", eff_max_batched))
             pc = getattr(scheduler, "prefix_cache", None)
             if pc is not None:
                 telemetry["prefix_cache_block_hits"] = int(getattr(pc, "block_hits", 0))
@@ -770,6 +811,12 @@ def create_app(
         )
         telemetry["shared_page_mutation_bytes"] = mut_bytes
         telemetry["double_cache_advance_count"] = double_adv
+        telemetry["chunked_prefill_enabled"] = chunked_enabled
+        telemetry["prefill_chunk_size"] = eff_chunk_size
+        telemetry["max_num_batched_tokens"] = eff_max_batched
+        telemetry["prefill_chunks_executed"] = prefill_chunks
+        telemetry["prefill_tokens_chunked"] = prefill_toks_chunked
+        telemetry["decode_first_interleaves"] = dec_interleaves
         v_alloc, v_resv = _vram_metrics_mb()
         telemetry["peak_vram_allocated_mb"] = round(v_alloc, 2)
         telemetry["peak_vram_reserved_mb"] = round(v_resv, 2)
@@ -866,6 +913,9 @@ def create_app(
             enable_prefix_cache=body.enable_prefix_cache,
             allow_remote_code=body.allow_remote_code,
             estimated_vram_mb=body.estimated_vram_mb,
+            enable_chunked_prefill=body.enable_chunked_prefill,
+            prefill_chunk_size=body.prefill_chunk_size,
+            max_num_batched_tokens=body.max_num_batched_tokens,
         )
         try:
             entry = await asyncio.to_thread(model_manager.load_model, manifest)
@@ -941,6 +991,9 @@ def create_app(
             enable_prefix_cache=nm.enable_prefix_cache,
             allow_remote_code=nm.allow_remote_code,
             estimated_vram_mb=nm.estimated_vram_mb,
+            enable_chunked_prefill=nm.enable_chunked_prefill,
+            prefill_chunk_size=nm.prefill_chunk_size,
+            max_num_batched_tokens=nm.max_num_batched_tokens,
         )
         try:
             swap_res = await asyncio.to_thread(

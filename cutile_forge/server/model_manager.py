@@ -147,6 +147,9 @@ class ModelManifest:
     tokenizer_path: str | None = None
     aliases: tuple[str, ...] = ()
     extra: dict[str, Any] = field(default_factory=dict)
+    enable_chunked_prefill: bool = True
+    prefill_chunk_size: int = 256
+    max_num_batched_tokens: int = 512
 
 
 @dataclass
@@ -640,6 +643,8 @@ class ModelLifecycleManager:
                         if ctx_b <= manifest.max_seq_len:
                             _ = rt_fp16._capture_full_step_graph(ws_fp16, ctx_b)
                     b_cap *= 2
+                if manifest.enable_chunked_prefill:
+                    rt_fp16.prepare_prefill_chunk_graphs(chunk_size=manifest.prefill_chunk_size)
             return _ManagedServingAdapter(rt_fp16, target=self.target), rt_fp16, tok, None
 
         raise UnsupportedArchitectureFeatureError(f"Unsupported runtime_kind='{rkind}'")
@@ -654,7 +659,7 @@ class ModelLifecycleManager:
         use_graph_warm = is_cuda and getattr(runtime, "use_cuda_graph", False)
         has_pool = getattr(runtime, "block_pool", None) is not None
         lengths = (
-            [ln for ln in (1, 3, 15, 16, 37, 38, 64) if ln <= max_seq] or [min(3, max_seq)]
+            [ln for ln in (1, 3, 15, 16, 37, 38, 64, 256) if ln <= max_seq] or [min(3, max_seq)]
             if use_graph_warm
             else [min(3, max_seq)]
         )
@@ -781,6 +786,9 @@ class ModelLifecycleManager:
                     max_queued_tokens=self.max_queued_tokens,
                     eos_token_id=eos_id,
                     latency_tracker=self.shared_latency_tracker,
+                    enable_chunked_prefill=manifest.enable_chunked_prefill,
+                    prefill_chunk_size=manifest.prefill_chunk_size,
+                    max_num_batched_tokens=manifest.max_num_batched_tokens,
                 )
 
             return ManagedModelEntry(
@@ -941,6 +949,20 @@ class ModelLifecycleManager:
                     "loaded_vram_mb": round(e.loaded_vram_mb, 2),
                     "radix_cache_hits": e.radix_cache.hits if e.radix_cache else 0,
                     "radix_cache_lookups": e.radix_cache.lookups if e.radix_cache else 0,
+                    "chunked_prefill_enabled": (
+                        e.scheduler.enable_chunked_prefill
+                        if e.scheduler is not None
+                        else e.manifest.enable_chunked_prefill
+                    ),
+                    "prefill_chunks_executed": (
+                        e.scheduler.prefill_chunks_executed if e.scheduler is not None else 0
+                    ),
+                    "prefill_tokens_chunked": (
+                        e.scheduler.prefill_tokens_chunked if e.scheduler is not None else 0
+                    ),
+                    "decode_first_interleaves": (
+                        e.scheduler.decode_first_interleaves if e.scheduler is not None else 0
+                    ),
                 }
                 for mid, e in self._entries.items()
             }

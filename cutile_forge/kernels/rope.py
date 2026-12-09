@@ -57,6 +57,57 @@ def rope_kernel(
     ct.store(out_ptr, index=(row, 0, 0), tile=ct.astype(out_pair, out_ptr.dtype))
 
 
+@ct.kernel(occupancy=2)
+def rope_pos_buf_kernel(
+    x_ptr,
+    cos_ptr,
+    sin_ptr,
+    pos_offset_ptr,  # (1,) int32
+    out_ptr,
+    n_heads: int,
+    seq_len: int,
+    half_d_pad: ct.Constant[int],
+) -> None:
+    """Apply rotary position embeddings using device-side `pos_offset_ptr` (CUDA-Graph safe)."""
+    row = ct.bid(0)
+    pos_off = ct.sum(
+        ct.astype(
+            ct.load(pos_offset_ptr, index=(0,), shape=(1,), padding_mode=ct.PaddingMode.ZERO),
+            ct.int32,
+        )
+    )
+    seq_idx = (row % seq_len) + pos_off
+
+    x_pair = ct.astype(
+        ct.load(
+            x_ptr, index=(row, 0, 0), shape=(1, 2, half_d_pad), padding_mode=ct.PaddingMode.ZERO
+        ),
+        ct.float32,
+    )
+    x0 = ct.reshape(ct.extract(x_pair, index=(0, 0, 0), shape=(1, 1, half_d_pad)), (1, half_d_pad))
+    x1 = ct.reshape(ct.extract(x_pair, index=(0, 1, 0), shape=(1, 1, half_d_pad)), (1, half_d_pad))
+
+    c = ct.astype(
+        ct.load(
+            cos_ptr, index=(seq_idx, 0), shape=(1, half_d_pad), padding_mode=ct.PaddingMode.ZERO
+        ),
+        ct.float32,
+    )
+    s = ct.astype(
+        ct.load(
+            sin_ptr, index=(seq_idx, 0), shape=(1, half_d_pad), padding_mode=ct.PaddingMode.ZERO
+        ),
+        ct.float32,
+    )
+
+    o0 = x0 * c - x1 * s
+    o1 = x1 * c + x0 * s
+    out_pair = ct.cat(
+        (ct.reshape(o0, (1, 1, half_d_pad)), ct.reshape(o1, (1, 1, half_d_pad))), axis=1
+    )
+    ct.store(out_ptr, index=(row, 0, 0), tile=ct.astype(out_pair, out_ptr.dtype))
+
+
 def precompute_rope_freqs(
     max_seq_len: int,
     head_dim: int,
@@ -81,6 +132,7 @@ def apply_rope(
     *,
     rotary_style: str = "half",
     rotary_dim: int | None = None,
+    pos_offset_buf: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Apply RoPE to `x` of shape (B, H, S, D) using CuTile (supports non-pow2 & partial rotary)."""
     if x.ndim != 4:
@@ -92,14 +144,11 @@ def apply_rope(
     half_d = eff_dim // 2
     half_d_pad = _next_pow2(half_d)
 
-    cos_slice = cos[position_offset : position_offset + seq_len, :half_d].contiguous()
-    sin_slice = sin[position_offset : position_offset + seq_len, :half_d].contiguous()
-
     if eff_dim < d_head:
         x_rot = x[..., :eff_dim].contiguous()
         x_pass = x[..., eff_dim:]
     else:
-        x_rot = x.contiguous()
+        x_rot = x if x.is_contiguous() else x.contiguous()
         x_pass = None
 
     if rotary_style == "interleaved":
@@ -115,12 +164,41 @@ def apply_rope(
     )
     rows = x_3d.shape[0]
 
-    ct.launch(
-        torch.cuda.current_stream(),
-        (rows, 1, 1),
-        rope_kernel,
-        (x_3d, cos_slice, sin_slice, out_3d, int(n_heads), int(seq_len), half_d_pad),
-    )
+    if pos_offset_buf is not None and x.is_cuda:
+        cos_tbl = (
+            cos
+            if (cos.shape[1] == half_d and cos.is_contiguous())
+            else cos[:, :half_d].contiguous()
+        )
+        sin_tbl = (
+            sin
+            if (sin.shape[1] == half_d and sin.is_contiguous())
+            else sin[:, :half_d].contiguous()
+        )
+        ct.launch(
+            torch.cuda.current_stream(),
+            (rows, 1, 1),
+            rope_pos_buf_kernel,
+            (
+                x_3d,
+                cos_tbl,
+                sin_tbl,
+                pos_offset_buf,
+                out_3d,
+                int(n_heads),
+                int(seq_len),
+                half_d_pad,
+            ),
+        )
+    else:
+        cos_slice = cos[position_offset : position_offset + seq_len, :half_d].contiguous()
+        sin_slice = sin[position_offset : position_offset + seq_len, :half_d].contiguous()
+        ct.launch(
+            torch.cuda.current_stream(),
+            (rows, 1, 1),
+            rope_kernel,
+            (x_3d, cos_slice, sin_slice, out_3d, int(n_heads), int(seq_len), half_d_pad),
+        )
     if rotary_style == "interleaved":
         rot_4d = out_3d.transpose(1, 2).contiguous().view(bsz, n_heads, seq_len, eff_dim)
     else:

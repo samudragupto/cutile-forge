@@ -619,7 +619,8 @@ def test_29c_4_fairness_forward_progress_and_mid_chunk_cancel_cleanup() -> None:
             deadline = time.monotonic() + 5.0
             while time.monotonic() < deadline:
                 if (
-                    sched_b.active_count == 0
+                    chunks_seen[0] >= 1
+                    and sched_b.active_count == 0
                     and pool_ref.available_blocks_count() == pool_ref.total_blocks
                 ):
                     break

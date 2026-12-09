@@ -105,6 +105,9 @@ def main() -> None:
     serve_p.add_argument("--vram-budget-gb", type=float, default=16.0)
     serve_p.add_argument("--max-queue-depth", type=int, default=None)
     serve_p.add_argument("--request-timeout-s", type=float, default=60.0)
+    serve_p.add_argument("--disable-chunked-prefill", action="store_true")
+    serve_p.add_argument("--prefill-chunk-size", type=int, default=256)
+    serve_p.add_argument("--max-num-batched-tokens", type=int, default=512)
     serve_p.add_argument(
         "--admin-api-key",
         default=None,
@@ -273,6 +276,9 @@ def main() -> None:
                     max_seq_len=max(512, args.max_prompt_tokens),
                     max_batch_size=args.max_batch_size,
                     use_cuda_graph=bool(args.native_runtime),
+                    enable_chunked_prefill=not bool(args.disable_chunked_prefill),
+                    prefill_chunk_size=args.prefill_chunk_size,
+                    max_num_batched_tokens=args.max_num_batched_tokens,
                 )
             )
             for extra_spec in args.extra_model:
@@ -288,6 +294,9 @@ def main() -> None:
                         max_seq_len=max(512, args.max_prompt_tokens),
                         max_batch_size=min(16, args.max_batch_size),
                         use_cuda_graph=True,
+                        enable_chunked_prefill=not bool(args.disable_chunked_prefill),
+                        prefill_chunk_size=args.prefill_chunk_size,
+                        max_num_batched_tokens=args.max_num_batched_tokens,
                     )
                 )
             app = create_app(
@@ -304,6 +313,9 @@ def main() -> None:
                 max_queue_depth=args.max_queue_depth,
                 structured_logging=args.log_json,
                 admin_api_key=args.admin_api_key,
+                enable_chunked_prefill=not bool(args.disable_chunked_prefill),
+                prefill_chunk_size=args.prefill_chunk_size,
+                max_num_batched_tokens=args.max_num_batched_tokens,
             )
             try:
                 uvicorn.run(
@@ -378,6 +390,9 @@ def main() -> None:
             max_queue_depth=args.max_queue_depth,
             structured_logging=args.log_json,
             admin_api_key=args.admin_api_key,
+            enable_chunked_prefill=not bool(args.disable_chunked_prefill),
+            prefill_chunk_size=args.prefill_chunk_size,
+            max_num_batched_tokens=args.max_num_batched_tokens,
         )
         uvicorn.run(app, host=args.host, port=args.port, timeout_keep_alive=60, access_log=False)
     elif args.command == "bench":

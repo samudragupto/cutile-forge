@@ -78,6 +78,28 @@ class _DecodeFP16Workspace:
     block_table_buf: torch.Tensor | None = None
 
 
+@dataclass
+class _PrefillChunkWorkspace:
+    """Static preallocated buffers + CUDA Graphs for fixed `(bsz=1, chunk_len)` prefill chunks."""
+
+    chunk_len: int
+    bt_cols: int
+    max_kv_tiles: int
+    input_ids_buf: torch.Tensor
+    pos_offset_buf: torch.Tensor
+    pos_meta_buf: torch.Tensor
+    block_table_buf: torch.Tensor
+    write_slots_buf: torch.Tensor
+    next_tok_buf: torch.Tensor
+    lm_scratch: dict[str, torch.Tensor]
+    host_pos: torch.Tensor
+    host_meta: torch.Tensor
+    host_bt: torch.Tensor
+    host_wr: torch.Tensor
+    graph_no_emit: torch.cuda.CUDAGraph
+    graph_emit: torch.cuda.CUDAGraph
+
+
 def _det_prefill_tile_shape(m: int, n: int, k: int) -> tuple[int, int, int] | None:
     """Force split_k=1, tk=64 for short suffix/read-only prefills when dims align cleanly."""
     if m <= 64 and k >= 64 and k % 64 == 0 and n >= 64 and n % 64 == 0:
@@ -217,6 +239,9 @@ class NativeFP16DecoderRuntime:
             device=self.device,
             dtype=torch.float16,
         )
+        self._cos = self._cos.contiguous()
+        self._sin = self._sin.contiguous()
+        self._prefill_chunk_workspaces: dict[int, _PrefillChunkWorkspace] = {}
 
         self.stream_manager = NativeStreamManager(self.device)
         self.block_pool: Any | None = block_pool
@@ -260,6 +285,7 @@ class NativeFP16DecoderRuntime:
         """Bind a shared `DynamicBlockPool` for zero-copy serving and rebuild workspaces."""
         self.block_pool = pool
         self._workspaces.clear()
+        self._prefill_chunk_workspaces.clear()
         self._slot_block_tables.clear()
         self._last_slot_bucket = -1
         self._last_active_slots = ()
@@ -605,6 +631,9 @@ class NativeFP16DecoderRuntime:
         read_only_kv: bool = False,
         slot_block_tables: torch.Tensor | None = None,
         write_slots_2d: torch.Tensor | None = None,
+        pos_offset_buf: torch.Tensor | None = None,
+        pos_meta_buf: torch.Tensor | None = None,
+        max_kv_tiles: int | None = None,
     ) -> torch.Tensor:
         pl = self._packed_layers[idx]
         q_dim = self.num_attention_heads * self.head_dim
@@ -637,13 +666,18 @@ class NativeFP16DecoderRuntime:
             .transpose(1, 2)
         )
 
-        q = apply_rope(q, self._cos, self._sin, position_offset=pos_offset)
-        k = apply_rope(k, self._cos, self._sin, position_offset=pos_offset)
+        q = apply_rope(
+            q, self._cos, self._sin, position_offset=pos_offset, pos_offset_buf=pos_offset_buf
+        )
+        k = apply_rope(
+            k, self._cos, self._sin, position_offset=pos_offset, pos_offset_buf=pos_offset_buf
+        )
         if use_pool:
             pool = self.block_pool
             assert pool is not None and slot_block_tables is not None
             end_p = pos_offset + seq_len
-            self._validate_context_end(end_p)
+            if pos_meta_buf is None:
+                self._validate_context_end(end_p)
             k_sc_ptr = pool.k_scales[idx] if pool.k_scales else None
             v_sc_ptr = pool.v_scales[idx] if pool.v_scales else None
             if not read_only_kv:
@@ -670,6 +704,8 @@ class NativeFP16DecoderRuntime:
                 block_size=self.block_size,
                 causal=True,
                 sliding_window=self.sliding_window,
+                pos_meta_buf=pos_meta_buf,
+                max_kv_tiles=max_kv_tiles,
             )
         elif slot_indices is not None:
             end_p = pos_offset + seq_len
@@ -1169,6 +1205,104 @@ class NativeFP16DecoderRuntime:
         ws.block_table_buf.copy_(torch.tensor(rows, dtype=torch.int32, device=self.device))
 
     @torch.inference_mode()
+    def prepare_prefill_chunk_graphs(self, chunk_size: int = 256) -> None:
+        """Capture CUDA Graphs for fixed `(bsz=1, chunk_len)` prefill chunks using device metadata."""
+        cs = int(chunk_size)
+        if (
+            not self.use_cuda
+            or not self.use_cuda_graph
+            or self.block_pool is None
+            or cs <= 0
+            or cs > self.max_seq_len
+            or cs in self._prefill_chunk_workspaces
+        ):
+            return
+        pool = self.block_pool
+        scratch = int(pool.scratch_block_id)
+        bt_cols = max(4, ((self._max_pool_blocks + 3) // 4) * 4)
+        max_kv_tiles = max(1, (self.max_seq_len + 63) // 64)
+        input_ids_buf = torch.ones((1, cs), device=self.device, dtype=torch.long)
+        pos_offset_buf = torch.zeros((1,), device=self.device, dtype=torch.int32)
+        pos_meta_buf = torch.tensor([0, cs], device=self.device, dtype=torch.int32)
+        block_table_buf = torch.full((1, bt_cols), scratch, device=self.device, dtype=torch.int32)
+        wr_init = [scratch * self.block_size + (i % self.block_size) for i in range(cs)]
+        write_slots_buf = torch.tensor([wr_init], device=self.device, dtype=torch.int32)
+        next_tok_buf = torch.zeros((1, 1), device=self.device, dtype=torch.long)
+        num_vt = ct.cdiv(self.vocab_size, 256)
+        lm_scratch = {
+            "norm_out": torch.empty((1, self.hidden_size), device=self.device, dtype=torch.float16),
+            "part_val": torch.empty((1, num_vt), device=self.device, dtype=torch.float32),
+            "part_idx": torch.empty((1, num_vt), device=self.device, dtype=torch.int32),
+            "out_val": torch.empty((1, 1), device=self.device, dtype=torch.float32),
+            "out_idx": torch.empty((1, 1), device=self.device, dtype=torch.int32),
+        }
+
+        def _body(emit_next: bool) -> None:
+            h = cutile_embedding_lookup(input_ids_buf.view(cs), self._embed_w).view(
+                cs, self.hidden_size
+            )
+            for idx in range(self.num_layers):
+                h = self._forward_prefill_layer(
+                    idx,
+                    h,
+                    pos_offset=0,
+                    seq_len=cs,
+                    batch_size=1,
+                    slot_indices=[0],
+                    read_only_kv=False,
+                    slot_block_tables=block_table_buf,
+                    write_slots_2d=write_slots_buf,
+                    pos_offset_buf=pos_offset_buf,
+                    pos_meta_buf=pos_meta_buf,
+                    max_kv_tiles=max_kv_tiles,
+                )
+            if emit_next:
+                h_last = h.view(1, cs, self.hidden_size)[:, -1, :].contiguous()
+                cutile_lm_head_fused(
+                    h_last,
+                    self._norm_w,
+                    self._lm_head_rows,
+                    eps=self.rms_norm_eps,
+                    top_k=1,
+                    scratch=lm_scratch,
+                    unit_offset=self.norm_unit_offset,
+                )
+                next_tok_buf.copy_(lm_scratch["out_idx"])
+
+        # Warmup JIT outside CUDA graph capture
+        _body(True)
+        torch.cuda.synchronize()
+
+        g_no_emit = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g_no_emit):
+            _body(False)
+        torch.cuda.synchronize()
+
+        g_emit = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g_emit):
+            _body(True)
+        torch.cuda.synchronize()
+
+        self._prefill_chunk_workspaces[cs] = _PrefillChunkWorkspace(
+            chunk_len=cs,
+            bt_cols=bt_cols,
+            max_kv_tiles=max_kv_tiles,
+            input_ids_buf=input_ids_buf,
+            pos_offset_buf=pos_offset_buf,
+            pos_meta_buf=pos_meta_buf,
+            block_table_buf=block_table_buf,
+            write_slots_buf=write_slots_buf,
+            next_tok_buf=next_tok_buf,
+            lm_scratch=lm_scratch,
+            host_pos=torch.zeros((1,), dtype=torch.int32, pin_memory=True),
+            host_meta=torch.zeros((2,), dtype=torch.int32, pin_memory=True),
+            host_bt=torch.full((1, bt_cols), scratch, dtype=torch.int32, pin_memory=True),
+            host_wr=torch.zeros((1, cs), dtype=torch.int32, pin_memory=True),
+            graph_no_emit=g_no_emit,
+            graph_emit=g_emit,
+        )
+
+    @torch.inference_mode()
     def prefill_into_slots(
         self,
         slot_indices: list[int],
@@ -1177,11 +1311,13 @@ class NativeFP16DecoderRuntime:
         *,
         read_only_kv: bool = False,
         slot_block_tables: torch.Tensor | None = None,
+        emit_next_token: bool = True,
     ) -> torch.Tensor:
         """Prefill `(B_group, S)` into specific KV cache slots starting at `pos_offset`."""
         if not slot_indices:
-            return torch.empty((0, 1), dtype=torch.long, device=self.device)
-        ids = input_ids.to(self.device)
+            cols = 1 if emit_next_token else 0
+            return torch.empty((0, cols), dtype=torch.long, device=self.device)
+        ids = input_ids
         if ids.ndim == 1:
             ids = ids.unsqueeze(0)
         bsz, seq_len = int(ids.shape[0]), int(ids.shape[1])
@@ -1189,6 +1325,45 @@ class NativeFP16DecoderRuntime:
             raise ValueError(f"slot_indices length {len(slot_indices)} != batch size {bsz}")
         self._validate_context_end(pos_offset + seq_len)
 
+        ws_chunk = self._prefill_chunk_workspaces.get(seq_len)
+        if (
+            ws_chunk is not None
+            and bsz == 1
+            and self.use_cuda
+            and self.use_cuda_graph
+            and self.block_pool is not None
+            and not read_only_kv
+            and slot_block_tables is None
+        ):
+            scratch = int(self.block_pool.scratch_block_id)
+            end_p = pos_offset + seq_len
+            raw_blocks = max(1, (end_p + self.block_size - 1) // self.block_size)
+            bids = self._slot_block_tables.get(int(slot_indices[0]), [])
+            padded = list(bids[:raw_blocks])
+            if len(padded) < raw_blocks:
+                padded.extend([scratch] * (raw_blocks - len(padded)))
+            ws_chunk.host_pos[0] = int(pos_offset)
+            ws_chunk.host_meta[0] = int(pos_offset)
+            ws_chunk.host_meta[1] = int(end_p)
+            bt_full = padded + [scratch] * max(0, ws_chunk.bt_cols - len(padded))
+            ws_chunk.host_bt[0].copy_(torch.tensor(bt_full[: ws_chunk.bt_cols], dtype=torch.int32))
+            wr_list = [
+                padded[p // self.block_size] * self.block_size + (p % self.block_size)
+                for p in range(pos_offset, end_p)
+            ]
+            ws_chunk.host_wr[0].copy_(torch.tensor(wr_list, dtype=torch.int32))
+            ws_chunk.input_ids_buf.copy_(ids)
+            ws_chunk.pos_offset_buf.copy_(ws_chunk.host_pos)
+            ws_chunk.pos_meta_buf.copy_(ws_chunk.host_meta)
+            ws_chunk.block_table_buf.copy_(ws_chunk.host_bt)
+            ws_chunk.write_slots_buf.copy_(ws_chunk.host_wr)
+            if emit_next_token:
+                ws_chunk.graph_emit.replay()
+                return ws_chunk.next_tok_buf.clone()
+            ws_chunk.graph_no_emit.replay()
+            return torch.empty((1, 0), dtype=torch.long, device=self.device)
+
+        ids = ids.to(self.device)
         bt_t: torch.Tensor | None = slot_block_tables
         wr_t: torch.Tensor | None = None
         if self.block_pool is not None:
@@ -1220,6 +1395,8 @@ class NativeFP16DecoderRuntime:
                 slot_block_tables=bt_t,
                 write_slots_2d=wr_t,
             )
+        if not emit_next_token:
+            return torch.empty((bsz, 0), dtype=torch.long, device=self.device)
         h_last = h.view(bsz, seq_len, self.hidden_size)[:, -1, :].contiguous()
         _, next_tok = cutile_lm_head_fused(
             h_last,

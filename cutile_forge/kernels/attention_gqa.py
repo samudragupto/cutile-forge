@@ -7,6 +7,25 @@ import math
 import cuda.tile as ct
 import torch
 
+_DUMMY_SCALE_1X1: dict[torch.device, torch.Tensor] = {}
+_DUMMY_POS_META_2: dict[torch.device, torch.Tensor] = {}
+
+
+def _get_dummy_scale_1x1(device: torch.device) -> torch.Tensor:
+    t = _DUMMY_SCALE_1X1.get(device)
+    if t is None:
+        t = torch.ones((1, 1), device=device, dtype=torch.float32)
+        _DUMMY_SCALE_1X1[device] = t
+    return t
+
+
+def _get_dummy_pos_meta_2(device: torch.device) -> torch.Tensor:
+    t = _DUMMY_POS_META_2.get(device)
+    if t is None:
+        t = torch.zeros((2,), device=device, dtype=torch.int32)
+        _DUMMY_POS_META_2[device] = t
+    return t
+
 
 @ct.kernel(occupancy=2)
 def attention_gqa_kernel(
@@ -761,11 +780,13 @@ def attention_gqa_paged_prefill_kernel(
     block_table_ptr,  # (B, max_blocks) int32
     k_scales_ptr,  # (pool_rows, S_pool) float32 or dummy (1, 1)
     v_scales_ptr,  # (pool_rows, S_pool) float32 or dummy (1, 1)
+    pos_meta_ptr,  # (2,) int32 [kv_offset, s_kv] or dummy (2,)
     o_ptr,  # (B * H_q, S_q, D) float16 / bfloat16
     sm_scale: float,
     s_q: int,
     s_kv: int,
     kv_offset: int,
+    max_kv_tiles: int,
     sliding_window: int,
     h_q: ct.Constant[int],
     h_kv: ct.Constant[int],
@@ -776,6 +797,7 @@ def attention_gqa_paged_prefill_kernel(
     block_sz: ct.Constant[int],
     is_causal: ct.Constant[int],
     has_kv_scales: ct.Constant[int],
+    use_pos_meta: ct.Constant[int],
 ) -> None:
     """Zero-copy paged GQA prefill reading physical blocks + FP8 scales via `block_table`."""
     q_tile_idx = ct.bid(0)
@@ -796,19 +818,38 @@ def attention_gqa_paged_prefill_kernel(
     l_i = ct.zeros((bq, 1), dtype=ct.float32)
     acc = ct.zeros((bq, d_head), dtype=ct.float32)
 
-    q_pos = ct.reshape(q_tile_idx * bq + ct.arange(bq, dtype=ct.int32) + kv_offset, (bq, 1))
+    if use_pos_meta == 1:
+        eff_kv_off = ct.sum(
+            ct.astype(
+                ct.load(pos_meta_ptr, index=(0,), shape=(1,), padding_mode=ct.PaddingMode.ZERO),
+                ct.int32,
+            )
+        )
+        eff_s_kv = ct.sum(
+            ct.astype(
+                ct.load(pos_meta_ptr, index=(1,), shape=(1,), padding_mode=ct.PaddingMode.ZERO),
+                ct.int32,
+            )
+        )
+    else:
+        eff_kv_off = kv_offset
+        eff_s_kv = s_kv
+
+    q_pos = ct.reshape(q_tile_idx * bq + ct.arange(bq, dtype=ct.int32) + eff_kv_off, (bq, 1))
     k_base = ct.arange(bk, dtype=ct.int32)
 
-    max_k = (q_tile_idx + 1) * bq + kv_offset if is_causal else s_kv
-    if max_k > s_kv:
-        max_k = s_kv
+    max_k = (q_tile_idx + 1) * bq + eff_kv_off if is_causal else eff_s_kv
+    if max_k > eff_s_kv:
+        max_k = eff_s_kv
     min_k = 0
     if is_causal and sliding_window > 0:
-        cand_min = q_tile_idx * bq + kv_offset - sliding_window + 1
+        cand_min = q_tile_idx * bq + eff_kv_off - sliding_window + 1
         if cand_min > 0:
             min_k = cand_min
     start_tile = min_k // bk
     num_kv_tiles = (max_k + bk - 1) // bk
+    if use_pos_meta == 1 and num_kv_tiles > max_kv_tiles:
+        num_kv_tiles = max_kv_tiles
 
     bh_3d = ct.reshape(ct.full((1,), kv_h, dtype=ct.int32), (1, 1, 1))
     d_3d = ct.reshape(ct.arange(d_head, dtype=ct.int32), (1, 1, d_head))
@@ -847,7 +888,7 @@ def attention_gqa_paged_prefill_kernel(
             k_tile = ct.astype(k_raw, q_ptr.dtype)
             v_tile = ct.astype(v_raw, q_ptr.dtype)
 
-        valid_kv = k_pos < s_kv
+        valid_kv = k_pos < eff_s_kv
         if is_causal and sliding_window > 0:
             valid_kv = valid_kv & (k_pos >= min_k)
         valid_col = ct.reshape(valid_kv, (bk, 1))
@@ -857,7 +898,7 @@ def attention_gqa_paged_prefill_kernel(
         qk = ct.mma(q, ct.transpose(k_tile), ct.zeros((bq, bk), dtype=ct.float32))
         scores = qk * sm_scale
 
-        valid = k_pos < s_kv
+        valid = k_pos < eff_s_kv
         if is_causal:
             valid = valid & (k_pos <= q_pos)
             if sliding_window > 0:
@@ -897,6 +938,9 @@ def fused_attention_gqa_paged_prefill(
     causal: bool = True,
     sm_scale: float | None = None,
     sliding_window: int = 0,
+    pos_meta_buf: torch.Tensor | None = None,
+    max_kv_tiles: int | None = None,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Compute zero-copy GQA causal prefill over shared `DynamicBlockPool` pages."""
     bsz, h_q, s_q, d_head = q.shape
@@ -934,7 +978,11 @@ def fused_attention_gqa_paged_prefill(
                 q[b : b + 1], kr, vr, attn_mask=mask, scale=scale
             )
             out_chunks.append(out_b)
-        return torch.cat(out_chunks, dim=0)
+        res = torch.cat(out_chunks, dim=0)
+        if out is not None:
+            out.copy_(res)
+            return out
+        return res
 
     bq = 16 if s_q <= 16 else 64
     bk = 64
@@ -945,8 +993,12 @@ def fused_attention_gqa_paged_prefill(
     q_flat = q.contiguous().view(bsz * h_q, s_q, d_head)
     k_flat = k_pool.view(pool_rows * h_kv, total_slots, d_head)
     v_flat = v_pool.view(pool_rows * h_kv, total_slots, d_head)
-    o_flat = torch.empty_like(q_flat)
-    bt_2d = block_table.contiguous().view(bsz, -1)
+    o_flat = out.view(bsz * h_q, s_q, d_head) if out is not None else torch.empty_like(q_flat)
+    bt_2d = (
+        block_table.view(bsz, -1)
+        if block_table.is_contiguous()
+        else block_table.contiguous().view(bsz, -1)
+    )
 
     has_kv_scales = 1 if (k_scales is not None and v_scales is not None) else 0
     if has_kv_scales:
@@ -954,8 +1006,16 @@ def fused_attention_gqa_paged_prefill(
         k_sc_2d = k_scales.view(pool_rows, total_slots)
         v_sc_2d = v_scales.view(pool_rows, total_slots)
     else:
-        k_sc_2d = torch.ones((1, 1), device=q.device, dtype=torch.float32)
+        k_sc_2d = _get_dummy_scale_1x1(q.device)
         v_sc_2d = k_sc_2d
+
+    use_pos_meta = 1 if pos_meta_buf is not None else 0
+    pos_meta_ptr = pos_meta_buf if pos_meta_buf is not None else _get_dummy_pos_meta_2(q.device)
+    eff_max_tiles = (
+        int(max_kv_tiles)
+        if max_kv_tiles is not None
+        else max(1, (max(s_kv, int(bt_2d.shape[1]) * block_size) + bk - 1) // bk)
+    )
 
     ct.launch(
         torch.cuda.current_stream(),
@@ -968,11 +1028,13 @@ def fused_attention_gqa_paged_prefill(
             bt_2d,
             k_sc_2d,
             v_sc_2d,
+            pos_meta_ptr,
             o_flat,
             float(scale),
             int(s_q),
             int(s_kv),
             int(kv_offset),
+            eff_max_tiles,
             int(sliding_window),
             h_q,
             h_kv,
@@ -983,6 +1045,7 @@ def fused_attention_gqa_paged_prefill(
             int(block_size),
             1 if causal else 0,
             has_kv_scales,
+            use_pos_meta,
         ),
     )
     return o_flat.view(bsz, h_q, s_q, d_head)

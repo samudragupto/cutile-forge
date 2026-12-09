@@ -1547,10 +1547,12 @@ class NativeModelRuntime:
         *,
         read_only_kv: bool = False,
         slot_block_tables: torch.Tensor | None = None,
+        emit_next_token: bool = True,
     ) -> torch.Tensor:
         """Prefill `(B_group, S)` into specific KV cache slots starting at `pos_offset`."""
         if not slot_indices:
-            return torch.empty((0, 1), dtype=torch.long, device=self.device)
+            cols = 1 if emit_next_token else 0
+            return torch.empty((0, cols), dtype=torch.long, device=self.device)
         ids = input_ids.to(self.device)
         if ids.ndim == 1:
             ids = ids.unsqueeze(0)
@@ -1590,6 +1592,8 @@ class NativeModelRuntime:
                 slot_block_tables=bt_t,
                 write_slots_2d=wr_t,
             )
+        if not emit_next_token:
+            return torch.empty((bsz, 0), dtype=torch.long, device=self.device)
         h_last = h.view(bsz, seq_len, self.config.hidden_size)[:, -1, :].contiguous()
         _, next_tok = cutile_lm_head_fused(
             h_last, self._norm_w, self._lm_head_w, eps=self.config.rms_norm_eps, top_k=1
