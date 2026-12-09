@@ -80,4 +80,4 @@ benchmarks/correctness/test_layer.py ss                                  [ 98%]
 benchmarks/correctness/test_layernorm.py sss                             [ 99%]
 benchmarks/correctness/test_perplexity.py s                              [100%]
 
-====================== 254 passed, 125 skipped in 20.05s =======================
+====================== 254 passed, 125 skipped in 23.82s =======================

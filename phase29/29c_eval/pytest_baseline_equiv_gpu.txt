@@ -86,4 +86,4 @@ tests/test_phase24d_moe_zerosync.py::test_moe_indexed_ffn_parity_and_zero_host_s
     torch._C._cuda_set_sync_debug_mode(debug_mode)
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-================== 379 passed, 1 warning in 97.91s (0:01:37) ===================
+================== 379 passed, 1 warning in 97.46s (0:01:37) ===================
