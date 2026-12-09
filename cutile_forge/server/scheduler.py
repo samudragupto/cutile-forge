@@ -73,6 +73,7 @@ class _InFlightPrefill:
     total_len: int
     read_only_kv: bool
     chunks_done: int = 0
+    registered_blocks: int = 0
 
 
 class ContinuousBatchScheduler:
@@ -847,9 +848,16 @@ class ContinuousBatchScheduler:
                 min(self.prefill_chunk_size, 64) if decoded_tokens > 0 else self.prefill_chunk_size
             )
             rem_budget = max(min_floor, self.max_num_batched_tokens - decoded_tokens)
-            max_groups = 2 if decoded_tokens > 0 else 8
+            max_groups = 4 if decoded_tokens > 0 else 8
             seen_shapes: set[tuple[int, int, bool, bool]] = set()
             scheduled_ids: set[int] = set()
+
+            pos_counts: dict[tuple[int, bool], int] = {}
+            for pf in self._inflight_prefills:
+                if pf.total_len - pf.cursor > 0:
+                    k_pos = (pf.cursor, pf.read_only_kv)
+                    pos_counts[k_pos] = pos_counts.get(k_pos, 0) + 1
+            group_caps: dict[tuple[int, bool], int] = {}
 
             # 2A. Prioritize already-admitted in-flight prefills FIFO
             for pf in self._inflight_prefills:
@@ -858,9 +866,33 @@ class ContinuousBatchScheduler:
                 remaining = pf.total_len - pf.cursor
                 if remaining <= 0:
                     continue
-                if scheduled and remaining > rem_budget and rem_budget < self.prefill_chunk_size:
-                    break
-                step_len = min(self.prefill_chunk_size, rem_budget, remaining)
+                k_pos = (pf.cursor, pf.read_only_kv)
+                cap_for_cohort = group_caps.get(k_pos)
+                if (
+                    cap_for_cohort is None
+                    and pos_counts.get(k_pos, 0) >= 2
+                    and rem_budget < 2 * self.prefill_chunk_size
+                ):
+                    k_cohort = min(pos_counts[k_pos], max(2, rem_budget // 128))
+                    cand_cap = ((rem_budget // k_cohort) // self.block_size) * self.block_size
+                    if cand_cap >= self.block_size:
+                        cap_for_cohort = min(self.prefill_chunk_size, cand_cap)
+                        group_caps[k_pos] = cap_for_cohort
+                eff_chunk_cap = (
+                    cap_for_cohort if cap_for_cohort is not None else self.prefill_chunk_size
+                )
+                if remaining > rem_budget and rem_budget < self.prefill_chunk_size:
+                    if rem_budget >= self.block_size:
+                        aligned_rem = (rem_budget // self.block_size) * self.block_size
+                        step_len = min(eff_chunk_cap, aligned_rem, remaining)
+                    elif scheduled:
+                        break
+                    else:
+                        step_len = min(eff_chunk_cap, rem_budget, remaining)
+                else:
+                    step_len = min(eff_chunk_cap, rem_budget, remaining)
+                if step_len <= 0:
+                    continue
                 is_final = (pf.cursor + step_len) >= pf.total_len
                 shape_k = (step_len, pf.cursor, pf.read_only_kv, is_final)
                 if shape_k not in seen_shapes and len(seen_shapes) >= max_groups:
@@ -874,7 +906,7 @@ class ContinuousBatchScheduler:
             skipped_pending: deque[ScheduledRequest] = deque()
             head_blocked = False
             while rem_budget > 0 and self._pending and self._free_slots:
-                if scheduled and rem_budget < self.prefill_chunk_size:
+                if scheduled and rem_budget < self.block_size:
                     nxt_req = self._pending[0]
                     nxt_rem = len(nxt_req.prompt_ids) + len(nxt_req._emitted_tokens)
                     if nxt_rem > rem_budget:
@@ -888,7 +920,15 @@ class ContinuousBatchScheduler:
                     continue
                 self._inflight_prefills.append(pf_new)
                 remaining = pf_new.total_len - pf_new.cursor
-                step_len = min(self.prefill_chunk_size, rem_budget, remaining)
+                if remaining > rem_budget and rem_budget < self.prefill_chunk_size:
+                    aligned_rem = (
+                        (rem_budget // self.block_size) * self.block_size
+                        if rem_budget >= self.block_size
+                        else rem_budget
+                    )
+                    step_len = min(self.prefill_chunk_size, aligned_rem, remaining)
+                else:
+                    step_len = min(self.prefill_chunk_size, rem_budget, remaining)
                 is_final = (pf_new.cursor + step_len) >= pf_new.total_len
                 shape_k = (step_len, pf_new.cursor, pf_new.read_only_kv, is_final)
                 seen_shapes.add(shape_k)
@@ -931,22 +971,13 @@ class ContinuousBatchScheduler:
             self._telemetry["prefill_tokens_chunked"] = self.prefill_tokens_chunked
             self._telemetry["decode_first_interleaves"] = self.decode_first_interleaves
 
-        chunk_ws = getattr(self.runtime, "_prefill_chunk_workspaces", {})
         by_group: dict[
             tuple[int, int, bool, bool], list[tuple[_InFlightPrefill, int, int, bool]]
         ] = {}
         for item in scheduled:
             pf, pos_off, step_len, is_final = item
-            # Execute bsz=1 when a fast CUDA Graph workspace matches `step_len` & `not read_only_kv`
-            can_graph_1 = (
-                step_len in chunk_ws and not pf.read_only_kv and self.block_pool is not None
-            )
-            g_key = (
-                (-id(pf) if can_graph_1 else step_len),
-                pos_off,
-                pf.read_only_kv,
-                is_final,
-            )
+            # Batch matching (step_len, pos_off, read_only_kv, is_final); len(grp)==1 still hits CUDA Graph
+            g_key = (step_len, pos_off, pf.read_only_kv, is_final)
             by_group.setdefault(g_key, []).append(item)
 
         final_toks: list[tuple[_InFlightPrefill, int]] = []
@@ -1007,6 +1038,24 @@ class ContinuousBatchScheduler:
                     completed_pfs.add(id(pf))
                     continue
                 if not is_final:
+                    if (
+                        self.block_pool is not None
+                        and not pf.read_only_kv
+                        and not pf.req._read_only_kv
+                        and self.prefix_cache is not None
+                        and pf.req.allow_prefix_reuse
+                        and pf.req.tenant_id
+                    ):
+                        completed_blks = pf.cursor // self.block_size
+                        if completed_blks > pf.registered_blocks:
+                            deferred_regs.append(
+                                (
+                                    pf.req.req_key,
+                                    pf.ctx_ids[: completed_blks * self.block_size],
+                                    pf.req.tenant_id,
+                                )
+                            )
+                            pf.registered_blocks = completed_blks
                     continue
                 completed_pfs.add(id(pf))
                 tok0 = final_map[id(pf)]

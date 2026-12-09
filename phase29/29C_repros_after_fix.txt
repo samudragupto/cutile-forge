@@ -1,14 +1,10 @@
 ============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/arrhat/cutile-forge/.venv/bin/python
-cachedir: .pytest_cache
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
 rootdir: /var/tmp/arrhat_models/cutile_forge_p29
 configfile: pyproject.toml
 plugins: timeout-2.4.0, anyio-4.16.0, platformdirs-4.14.7
-collecting ... collected 4 items
+collected 4 items
 
-tests/test_phase29c_chunked_prefill_repros.py::test_29c_1_scheduler_chunked_prefill_parity_24_50_64_256 PASSED [ 25%]
-tests/test_phase29c_chunked_prefill_repros.py::test_29c_2_decode_first_interleaving_and_zero_cudagraph_fallback PASSED [ 50%]
-tests/test_phase29c_chunked_prefill_repros.py::test_29c_3_http_serving_decode_itl_non_starvation_and_telemetry PASSED [ 75%]
-tests/test_phase29c_chunked_prefill_repros.py::test_29c_4_fairness_forward_progress_and_mid_chunk_cancel_cleanup PASSED [100%]
+tests/test_phase29c_chunked_prefill_repros.py ....                       [100%]
 
-============================== 4 passed in 10.61s ==============================
+============================== 4 passed in 11.54s ==============================
