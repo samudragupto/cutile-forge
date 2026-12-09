@@ -147,7 +147,7 @@ class ModelManifest:
     tokenizer_path: str | None = None
     aliases: tuple[str, ...] = ()
     extra: dict[str, Any] = field(default_factory=dict)
-    enable_chunked_prefill: bool = True
+    enable_chunked_prefill: bool = False
     prefill_chunk_size: int = 256
     max_num_batched_tokens: int = 512
 

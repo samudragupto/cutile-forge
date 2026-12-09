@@ -264,7 +264,7 @@ class _AdminModelLoadBody(BaseModel):
     enable_prefix_cache: bool = True
     allow_remote_code: bool = False
     estimated_vram_mb: float | None = None
-    enable_chunked_prefill: bool = True
+    enable_chunked_prefill: bool = False
     prefill_chunk_size: int = 256
     max_num_batched_tokens: int = 512
 
@@ -357,7 +357,7 @@ def create_app(
     structured_logging: bool = False,
     admin_api_key: str | None = None,
     eos_token_id: int | None = None,
-    enable_chunked_prefill: bool = True,
+    enable_chunked_prefill: bool = False,
     prefill_chunk_size: int = 256,
     max_num_batched_tokens: int = 512,
 ) -> FastAPI:
