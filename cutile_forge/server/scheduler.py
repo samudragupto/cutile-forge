@@ -848,7 +848,7 @@ class ContinuousBatchScheduler:
                 min(self.prefill_chunk_size, 64) if decoded_tokens > 0 else self.prefill_chunk_size
             )
             rem_budget = max(min_floor, self.max_num_batched_tokens - decoded_tokens)
-            max_groups = 4 if decoded_tokens > 0 else 8
+            max_groups = 2 if decoded_tokens > 0 else 8
             seen_shapes: set[tuple[int, int, bool, bool]] = set()
             scheduled_ids: set[int] = set()
 
