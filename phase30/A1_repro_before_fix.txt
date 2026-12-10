@@ -1,0 +1,25 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /var/tmp/arrhat_models/cutile_forge_p30
+configfile: pyproject.toml
+plugins: timeout-2.4.0, anyio-4.16.0, platformdirs-4.14.7
+collected 1 item
+
+tests/test_phase30_a1_fp8_kv_repro.py F                                  [100%]
+
+=================================== FAILURES ===================================
+______________ test_phase30_a1_fp8_kv_256tok_hel_0_mid_53_parity _______________
+tests/test_phase30_a1_fp8_kv_repro.py:137: in test_phase30_a1_fp8_kv_256tok_hel_0_mid_53_parity
+    assert partial_mm == 0 and ident_mm == 0, (
+E   AssertionError: FP8 E4M3 KV 256-tok mismatch on hel_0_mid_53: partial_mm=40, ident_mm=40
+E   assert (40 == 0)
+----------------------------- Captured stderr call -----------------------------
+W1210 16:05:27.265000 2311304 torch/utils/_pytree.py:646] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1210 16:05:27.364000 2311304 torch/utils/_pytree.py:646] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 6767.68it/s]
+------------------------------ Captured log call -------------------------------
+WARNING  torch.utils._pytree:_pytree.py:646 <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+WARNING  torch.utils._pytree:_pytree.py:646 <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+=========================== short test summary info ============================
+FAILED tests/test_phase30_a1_fp8_kv_repro.py::test_phase30_a1_fp8_kv_256tok_hel_0_mid_53_parity
+============================== 1 failed in 9.79s ===============================
