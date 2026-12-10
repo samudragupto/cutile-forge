@@ -1,0 +1,54 @@
+{
+  "pinned_env_file": "phase29/env/external_baseline_env.json",
+  "drift_detected": false,
+  "diffs": [],
+  "current": {
+    "vllm_env": {
+      "python": "3.12.3",
+      "torch": "2.14.0+cu130",
+      "cuda_build": "13.0",
+      "cuda_available": true,
+      "packages": {
+        "vllm": "0.34.0",
+        "torch": "2.14.0",
+        "transformers": "5.22.2",
+        "flashinfer-python": "0.7.3",
+        "triton": "3.8.0",
+        "cuda-tile": "1.8.1",
+        "fastapi": "0.136.3",
+        "uvicorn": "0.54.0"
+      }
+    },
+    "sglang_env": {
+      "python": "3.12.3",
+      "torch": "2.14.1+cu130",
+      "cuda_build": "13.0",
+      "cuda_available": true,
+      "packages": {
+        "sglang": "0.5.23",
+        "torch": "2.14.1",
+        "transformers": "5.19.0",
+        "flashinfer-python": "0.7.2",
+        "triton": "3.8.0",
+        "cuda-tile": "1.8.1",
+        "fastapi": "0.165.0",
+        "uvicorn": "0.54.0"
+      }
+    },
+    "cutile_env": {
+      "python": "3.12.3",
+      "torch": "2.15.0+cu132",
+      "cuda_build": "13.2",
+      "cuda_available": true,
+      "packages": {
+        "torch": "2.15.0",
+        "transformers": "5.23.0",
+        "triton": "3.9.0",
+        "cuda-tile": "1.8.1",
+        "pytest": "9.2.0",
+        "fastapi": "0.165.0",
+        "uvicorn": "0.54.0"
+      }
+    }
+  }
+}

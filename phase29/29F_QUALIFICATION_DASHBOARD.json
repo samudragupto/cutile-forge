@@ -1,0 +1,653 @@
+{
+  "schema_version": "phase29f_qualification_dashboard_v1",
+  "commit": "ea3089852665741b813973f87477c54fd0f4682f",
+  "row_count": 19,
+  "columns": [
+    "native_dispatch",
+    "numerical_parity",
+    "greedy_agreement",
+    "perplexity",
+    "performance",
+    "full_model_generation"
+  ],
+  "rows": [
+    {
+      "model": "Mistral-7B",
+      "checkpoint": "/home/arrhat/models/mistral_7b_4bit",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "NativeModelRuntime zero-ATen CUDA Graph decode + SWA=4096"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "cos=0.99999952, max_abs_diff=0.0244"
+      },
+      "greedy_agreement": {
+        "status": "PASS",
+        "detail": "regress 5/5 x 256 (100.0%)"
+      },
+      "perplexity": {
+        "status": "PASS",
+        "detail": "5.1475 vs 5.1473 (rel=2.896828e-05)"
+      },
+      "performance": {
+        "status": "PASS",
+        "detail": "Canonical 29D Frozen 15/15 PASS"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "End-to-end execution verified"
+      }
+    },
+    {
+      "model": "Qwen2.5-0.5B",
+      "checkpoint": "Qwen/Qwen2.5-0.5B",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "UnifiedModelExecutor executes native CuTile FlashAttention + RoPE + GEMM + RMSNorm + SiLU"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "cos=0.99999750, max_abs_diff=0.0366"
+      },
+      "greedy_agreement": {
+        "status": "FAIL",
+        "detail": "regress 4/5 x 256 (99.92%)"
+      },
+      "perplexity": {
+        "status": "PASS",
+        "detail": "12.9381 vs 12.9413 (rel=2.510233e-04)"
+      },
+      "performance": {
+        "status": "FAIL",
+        "detail": "Frozen 15/15 PASS & 29D +47.11%; 29B 4 FAILs, 29C 3 FAILs, 29G ext slower vs vLLM/SGLang"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "End-to-end execution verified"
+      }
+    },
+    {
+      "model": "Mixtral-8x7B",
+      "checkpoint": "/var/tmp/arrhat_models/mixtral_8x7b_4bit",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "32L HBM GPTQ + native CuTile cutile_moe_router_topk"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "cos=0.99999458, max_abs_diff=0.0566"
+      },
+      "greedy_agreement": {
+        "status": "FAIL",
+        "detail": "regress 3/5 x 256 (99.84%)"
+      },
+      "perplexity": {
+        "status": "PASS",
+        "detail": "4.3484 vs 4.3427 (rel=1.312640e-03)"
+      },
+      "performance": {
+        "status": "PASS",
+        "detail": "Canonical 29D Frozen 15/15 PASS"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "End-to-end execution verified"
+      }
+    },
+    {
+      "model": "SigLIP ViT-B/16",
+      "checkpoint": "google/siglip-base-patch16-224",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "UnifiedModelExecutor executes native CuTile patch GEMM, LayerNorm, bidirectional FlashAttention, GELU"
+      },
+      "numerical_parity": {
+        "status": "FAIL",
+        "detail": "cos=0.99997926, max_abs_diff=0.125"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Non-autoregressive encoder/diffusion"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "NOT RUN",
+        "detail": "Encoder-only forward pass"
+      }
+    },
+    {
+      "model": "Whisper-Tiny",
+      "checkpoint": "openai/whisper-tiny",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "UnifiedModelExecutor executes native CuTile Conv1d(via cutile_conv2d), LayerNorm, bidirectional FlashAttention, GELU"
+      },
+      "numerical_parity": {
+        "status": "FAIL",
+        "detail": "cos=0.99999583, max_abs_diff=0.31348"
+      },
+      "greedy_agreement": {
+        "status": "PASS",
+        "detail": "Phase 26 audio greedy 19/19 (1.0 >= 0.90); 5x256 NOT RUN"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "End-to-end execution verified"
+      }
+    },
+    {
+      "model": "LLaVA-1.5",
+      "checkpoint": "llava-hf/llava-1.5-7b-hf",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "UnifiedModelExecutor executes native CuTile CLIP ViT + QuickGELU + 2L GELU proj + 32L Llama attention/MLP"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "cos=0.99999982, max_abs_diff=0.0156"
+      },
+      "greedy_agreement": {
+        "status": "PASS",
+        "detail": "regress 1/1 x 16 (100.0%)"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "End-to-end execution verified"
+      }
+    },
+    {
+      "model": "DiT-XL/2",
+      "checkpoint": "facebook/DiT-XL-2-256",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "User-approved DiT-XL/2-256; UnifiedModelExecutor executes native CuTile LayerNorm, patch GEMM, d=72 FlashAttention"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "cos=0.99999863, max_abs_diff=0.00439"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Non-autoregressive encoder/diffusion"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "End-to-end execution verified"
+      }
+    },
+    {
+      "model": "Llama-2-70B",
+      "checkpoint": "/var/tmp/arrhat_models/llama_70b_4bit",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "80L GPTQ Stage -1 PCIe streaming (55 HBM + 25 DDR5)"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "cos=0.99999797, max_abs_diff=0.0254"
+      },
+      "greedy_agreement": {
+        "status": "FAIL",
+        "detail": "regress 4/5 x 256 (99.92%)"
+      },
+      "perplexity": {
+        "status": "PASS",
+        "detail": "4.8154 vs 4.8143 (rel=2.380893e-04)"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "End-to-end execution verified"
+      }
+    },
+    {
+      "model": "Llama-3.2-1B-Instruct",
+      "checkpoint": "unsloth/Llama-3.2-1B-Instruct",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "0 forbidden ops (Phase 26 + 29D grouped trace)"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "cos=0.99999448, max_abs_diff=0.01953125"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model 5x256 strict regress (Phase 26 CUDA Graph 96/96 exact)"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model strict regress"
+      },
+      "performance": {
+        "status": "PASS",
+        "detail": "+39.41% [+36.20%, +42.61%] at B=32 S=2048 (N=7); B=1 S=2048 inconclusive"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "Phase 26 96/96 CUDA Graph + Phase 29D N=7 batched decode"
+      }
+    },
+    {
+      "model": "Gemma-2B-IT",
+      "checkpoint": "unsloth/gemma-2b-it",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "0 forbidden ops (Phase 26 + 29D grouped trace)"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "cos=0.99999985, max_abs_diff=0.064453125"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model 5x256 strict regress (Phase 26 CUDA Graph 96/96 exact)"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model strict regress"
+      },
+      "performance": {
+        "status": "PASS",
+        "detail": "+19.34% [+15.03%, +23.65%] at B=16 S=2048 (N=7); B=8 S=512 inconclusive"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "Phase 26 96/96 CUDA Graph + Phase 29D N=7 batched decode"
+      }
+    },
+    {
+      "model": "clip_vit_base_patch32",
+      "checkpoint": "openai/clip-vit-base-patch32",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "patch_embed + pre_LN + 12L QuickGELU + post_LN CLS + 512d visual_projection"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "final_output_parity={'cosine_vs_ref': 0.9999987839467227, 'max_abs_diff_vs_ref': 0.00439453125}"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model strict regress"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "NOT RUN",
+        "detail": "Encoder-only"
+      }
+    },
+    {
+      "model": "deepseek_moe_3b",
+      "checkpoint": "estrogen/DeepSeekMoE-3B",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "embed + 1 dense + 11L MoE (64 experts top-6 + 2 shared) + cross_page_decode + lm_head"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "final_output_parity={'cosine_vs_ref': 0.9998895916022903, 'max_abs_diff_vs_ref': 0.16015625, 'top1_match_ref': True}"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model strict regress"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "Phase 26 full forward/generation verified"
+      }
+    },
+    {
+      "model": "phi3_mini_4k",
+      "checkpoint": "microsoft/Phi-3-mini-4k-instruct",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "embed + 32L (dense) + cross_page_decode + lm_head + bucketed_cuda_graph"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "final_output_parity={'cosine_vs_ref': 0.9999999138420864, 'max_abs_diff_vs_ref': 0.03125, 'top1_match_ref': True, 'hf_top1': 297, 'cu_top1': 297}"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model strict regress"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "Phase 26 full forward/generation verified"
+      }
+    },
+    {
+      "model": "phi_1_5",
+      "checkpoint": "microsoft/phi-1_5",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "embed + 24L (dense) + cross_page_decode + lm_head"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "final_output_parity={'cosine_vs_ref': 0.9999966336589717, 'max_abs_diff_vs_ref': 0.01953125, 'top1_match_ref': True, 'hf_top1': 198, 'cu_top1': 198}"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model strict regress"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "Phase 26 full forward/generation verified"
+      }
+    },
+    {
+      "model": "pixart_sigma_xl_2_256",
+      "checkpoint": "PixArt-alpha/PixArt-Sigma-XL-2-256x256",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "native denoiser (patch + AdaLN-Single + cap_proj + 28L self/cross-attn + unpatchify) + 10-step host DDIM CFG"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "final_output_parity={'ddim_10step_denoised_cos': 0.9986915220809639, 'ddim_10step_max_abs_diff': 0.71710205078125}"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model strict regress"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "Phase 26 full forward/generation verified"
+      }
+    },
+    {
+      "model": "qwen1_5_moe_a2_7b_gptq",
+      "checkpoint": "Qwen/Qwen1.5-MoE-A2.7B-Chat-GPTQ-Int4",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "embed + 24L (60 experts top-4 + shared_expert_gate) + cross_page_decode + lm_head"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "final_output_parity={'cosine_vs_ref': 0.9993738739545455, 'cosine_vs_dequant_pt': 0.9999990671332869, 'ref_source': 'transformers_Qwen2MoeForCausalLM_cpu_bf16'}"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model strict regress"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "Phase 26 full forward/generation verified"
+      }
+    },
+    {
+      "model": "smolvlm_256m",
+      "checkpoint": "HuggingFaceTB/SmolVLM-256M-Instruct",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "SigLIP 12L + pixel_shuffle(4) linear + 64 <image> scatter + 30L Llama-3 cached text decode"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "final_output_parity={'prefill_cos': 0.9999944949081916, 'cached_decode_cos': 0.9999995062816732, 'image_conditioning_delta': 6.00390625, 'vision_skipped_on_decode': True, 'prefill_stage_counts': {'vision_patch_embed': 1, 'vision_encoder_block': 12, 'vision_post_layernorm': 1, 'multimodal_projector': 1, 'text_embedding': 1, 'decoder_block': 30, 'output_stage': 1}, 'decode_stage_counts': {'text_embedding': 1, 'decoder_block': 30, 'output_stage': 1}}"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model strict regress"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "Phase 26 full forward/generation verified"
+      }
+    },
+    {
+      "model": "speech2text_small_seq2seq",
+      "checkpoint": "facebook/s2t-small-librispeech-asr",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "conv_stem + 12L enc + 6L causal/cross_attn dec + 18-step greedy gen"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "final_output_parity={'greedy_token_match': '19/19', 'match_ratio': 1.0}"
+      },
+      "greedy_agreement": {
+        "status": "PASS",
+        "detail": "Phase 26 19/19 (1.0 >= 0.90)"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "PASS",
+        "detail": "Phase 26 full forward/generation verified"
+      }
+    },
+    {
+      "model": "vit_base_patch16_224",
+      "checkpoint": "google/vit-base-patch16-224",
+      "native_dispatch": {
+        "status": "PASS",
+        "detail": "patch_embed + 12L encoder + LN + 1000-class classifier"
+      },
+      "numerical_parity": {
+        "status": "PASS",
+        "detail": "final_output_parity={'cosine_vs_ref': 0.9999993176795018, 'max_abs_diff_vs_ref': 0.0078125, 'top1_match_ref': True}"
+      },
+      "greedy_agreement": {
+        "status": "NOT RUN",
+        "detail": "Not in 8-model strict regress"
+      },
+      "perplexity": {
+        "status": "NOT RUN",
+        "detail": "No perplexity gate"
+      },
+      "performance": {
+        "status": "NOT RUN",
+        "detail": "No Phase 29 perf gate"
+      },
+      "full_model_generation": {
+        "status": "NOT RUN",
+        "detail": "Encoder-only"
+      }
+    }
+  ],
+  "preserved_fails": {
+    "29B_rows": [
+      {
+        "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: statistical_protocol.noise_floor_rule (vs v5.0.0 pc=True TTFT p50)",
+        "comparison": "29B pc=True vs v5.0.0 pc=True (N=7 paired, SP TTFT p50)",
+        "estimator": "Lower bound of df=6 paired 95% CI vs 2 * baseline between-run CV%",
+        "result": "CI95_low=+15.2033% vs 2*ref_CV=28.1454%",
+        "uncertainty": "ref_mean=157.3451 ms, ref_sd=22.1427 ms, ref_CV=14.0727% (2*ref_CV=28.1454%)",
+        "comparator": "CI95_low > 0% AND CI95_low > 2*ref_CV%",
+        "verdict": "FAIL"
+      },
+      {
+        "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: addendum_gates.shared_prefix_dual_baseline_requirement (throughput)",
+        "comparison": "29B pc=True vs v5.0.0 pc=False control (N=7 full paired, SP; R2 & R7 retained)",
+        "estimator": "Mean of paired % effects + ratio-of-means % + median-vs-median %",
+        "result": "paired_mean=+93.5997%, ratio_of_means=+47.9392%, median_vs_median=+46.4951%",
+        "uncertainty": "95% CI [-66.9145%, +254.1139%]; ref_CV=31.6804%, 2*ref_CV=63.3608%; MDE_80%=219.93%, shift_power@15%=0.0342, nct_power@15%=0.0388",
+        "comparator": "mean >= 15.0% AND median >= 15.0% AND CI95_low > 0% AND CI95_low > 2*ref_CV%",
+        "verdict": "FAIL"
+      },
+      {
+        "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: addendum_gates.shared_prefix_dual_baseline_requirement (ttft_p50)",
+        "comparison": "29B pc=True vs v5.0.0 pc=False control (N=7 full paired, SP; R2 & R7 retained)",
+        "estimator": "Mean of paired % effects + ratio-of-means % + median-vs-median %",
+        "result": "paired_mean=+56.7802%, ratio_of_means=+68.3468%, median_vs_median=+81.0285%",
+        "uncertainty": "95% CI [-8.8389%, +122.3992%]; ref_CV=85.0674%, 2*ref_CV=170.1348%; MDE_80%=89.91%, shift_power@25%=0.0903, nct_power@25%=0.1213",
+        "comparator": "mean >= 25.0% AND median >= 25.0% AND CI95_low > 0% AND CI95_low > 2*ref_CV%",
+        "verdict": "FAIL"
+      },
+      {
+        "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: power_and_mde_protocol.high_variance_control_disclosure",
+        "comparison": "29B pc=True vs v5.0.0 pc=False (R1..R6 sensitivity, df=5; R2 still in treatment)",
+        "estimator": "Descriptive mean of paired % effects (df=5)",
+        "result": "TP paired_mean=+29.6582% (ratio=+29.7285%); TTFT50 paired_mean=+50.2996% (ratio=+48.6951%)",
+        "uncertainty": "TP CI95 [-14.9056%, +74.2219%]; TTFT50 CI95 [-28.8485%, +129.4476%]",
+        "comparator": "Descriptive sensitivity only (cannot replace N=7 primary gate)",
+        "verdict": "DESCRIPTIVE_ONLY"
+      },
+      {
+        "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: same_codebase_warm_diagnostic",
+        "comparison": "29B pc=True vs 29B pc=False same-codebase control (N=7 paired, SP; R2 & R4 retained)",
+        "estimator": "Mean of paired % effects + ratio-of-means % + median-vs-median %",
+        "result": "TP paired_mean=+75.0495% (ratio=+52.8084%, med=+55.2311%); TTFT50 paired_mean=+56.4990% (ratio=+63.5588%, med=+82.2243%)",
+        "uncertainty": "TP CI95 [-26.5005%, +176.5995%] (ref_CV=25.54%, MDE_80%=139.14%); TTFT50 CI95 [-8.8705%, +121.8685%] (ref_CV=56.14%, MDE_80%=89.57%)",
+        "comparator": "TP >= 15% & TTFT50 >= 25% & CI95_low > 0% (diagnostic)",
+        "verdict": "FAIL"
+      }
+    ],
+    "29C_rows": [
+      {
+        "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: mixed_length_chunked_prefill_workload.active_decode_itl_p99_ms",
+        "comparison": "29C chunked pc=True (N=7, mixed_length_trace)",
+        "estimator": "Pooled per-token active-decode ITL p99 across N=7 runs",
+        "result": "mean=18.4018 ms, median=18.6619 ms, max=20.0227 ms",
+        "uncertainty": "95% CI [17.4212, 19.3824] ms; SD=1.0603 ms (CV=5.7618%)",
+        "comparator": "<= 20.0 ms",
+        "verdict": "FAIL"
+      },
+      {
+        "gate_source": "phase29/thresholds.json @ 5437ff7 (blob d109753421b6) :: mixed_length_chunked_prefill_workload.ttft_p99_regression_pct_vs_unchunked",
+        "comparison": "29C chunked pc=True vs pinned 29B unchunked pc=True (e29fcb4, N=7 paired, MX)",
+        "estimator": "Mean of paired % TTFT p99 change (+ ratio-of-means)",
+        "result": "paired_mean=+124.7313% (463.44 vs 206.30 ms)",
+        "uncertainty": "95% CI [+118.7033%, +130.7593%]; max_run_pct=+133.7711%",
+        "comparator": "<= +15.0%",
+        "verdict": "FAIL"
+      },
+      {
+        "gate_source": "phase29/thresholds_addendum.json @ 3b82188 (blob 8c7369ada4f3) :: disclosed_workload_deviation.expected_reusable_prefix_blocks (29C SP check)",
+        "comparison": "29C chunked pc=True on SP HTTP (N=7 runs, regression non-degradation check)",
+        "estimator": "Exact hits, physical blocks_shared, kv_copy_count, & parity vs 29C pc=False",
+        "result": "hits=31/32, blocks_shared=1984, kv_copy_count=0, SP_parity_mm=0",
+        "uncertainty": "Deterministic across 7/7 timed SP runs",
+        "comparator": "hits == 31 AND blocks_shared == 1984 AND kv_copy_count == 0",
+        "verdict": "FAIL"
+      }
+    ],
+    "29G_heldout_5x256_fail": [
+      {
+        "kv_dtype": "fp8_e4m3fn",
+        "prompts_tested": 5,
+        "tokens_per_prompt": 256,
+        "total_tokens_per_mode": 1280,
+        "partial_token_mismatches_total": 40,
+        "identical_token_mismatches_total": 40,
+        "total_mismatches": 80,
+        "min_prefill_cos": 0.99978338,
+        "max_prefill_abs_diff": 0.266303,
+        "comparator": "== 0",
+        "threshold": 0,
+        "passed": false
+      }
+    ],
+    "strict_8model_regress_fail_models": [
+      "Qwen2.5-0.5B",
+      "Mixtral-8x7B",
+      "SigLIP ViT-B/16",
+      "Whisper-Tiny",
+      "Llama-2-70B"
+    ],
+    "deferred_or_blocked": {
+      "29E_exact_sparse": "DEFERRED",
+      "phase27_distributed_multi_gpu": "BLOCKED: hardware",
+      "container_runtime_validation": "UNVALIDATED / BLOCKED"
+    }
+  }
+}

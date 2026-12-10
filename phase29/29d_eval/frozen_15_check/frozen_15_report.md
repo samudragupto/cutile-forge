@@ -25,3 +25,7 @@
 | `http_serving_c64_nonstream.http_nonstream_c64_tok_s` | HTTP Non-Streaming C=64 Throughput (tok/s) | 2986.09 | **2983.03** | 2979.77 | 3 | [2943.35, 3016.18] | `>= 2610.0` | **PASS** |
 
 In-process C=64 median: `3317.45 tok/s`. Supplementary SSE C=64 median: `2936.35 tok/s` (`88.51%` of in-process).
+
+### Notes
+1. **Qwen prefill CI skew:** `small_lm_qwen25_05b.prefill_512_ms` has a skewed distribution due to a run-0 outlier (`16.892 ms` vs `[4.172, 4.123, 4.131, 4.081] ms`), giving median `4.131 ms`, mean `6.680 ms`, and 95% CI `[-0.409, 13.768] ms`. **Median** is the canonical gate statistic (consistent with Phase 26/28 `frozen_targets.json` methodology), and both median and mean pass `<= 8.0 ms`.
+2. **HTTP nonstream % denominator drift:** `http_nonstream_pct` moved from `90.5%` to `89.92%` (`-0.58%`) while absolute throughput was flat (`2,986.09 -> 2,983.03 tok/s`, `-0.1%`). This is **denominator drift, not throughput regression** (the in-process `C=64` baseline moved from `3,299.39` to `3,317.45 tok/s`).
