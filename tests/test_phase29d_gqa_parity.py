@@ -304,3 +304,50 @@ def test_29d_native_dispatch_zero_forbidden_aten_ops() -> None:
         torch.cuda.synchronize()
     assert int(sess.metadata.total_forbidden_compute) == 0, sess.metadata.forbidden_compute_ops
     assert int(sess.metadata.total_cutile_launches) == 1
+
+
+@pytest.mark.parametrize(
+    "h_q,h_kv",
+    [
+        (9, 3),  # 3:1
+        (32, 8),  # 4:1
+        (14, 2),  # 7:1
+        (8, 1),  # 8:1
+    ],
+)
+def test_29d_grouped_kernel_dispatch_assertion(
+    monkeypatch: pytest.MonkeyPatch, h_q: int, h_kv: int
+) -> None:
+    """CI guard: G in {3, 4, 7, 8} must dispatch to grouped decode, never legacy per-Q-head."""
+    import cuda.tile as ct
+
+    launched: list[str] = []
+    orig_launch = ct.launch
+
+    def _wrapped_launch(stream, grid, kernel, args):  # type: ignore[no-untyped-def]
+        fn = getattr(kernel, "_pyfunc", kernel)
+        launched.append(getattr(fn, "__name__", str(kernel)))
+        return orig_launch(stream, grid, kernel, args)
+
+    monkeypatch.setattr(ct, "launch", _wrapped_launch)
+
+    bsz, d_head, max_kv_len = 2, 64, 128
+    q = torch.randn((bsz, h_q, 1, d_head), device="cuda", dtype=torch.float16)
+    k_pool = torch.randn((bsz, h_kv, max_kv_len, d_head), device="cuda", dtype=torch.float16)
+    v_pool = torch.randn((bsz, h_kv, max_kv_len, d_head), device="cuda", dtype=torch.float16)
+    pos_ptr = torch.tensor([63, 95], device="cuda", dtype=torch.int32)
+    out = torch.empty_like(q)
+
+    fused_attention_gqa_decode_pos(
+        q,
+        k_pool,
+        v_pool,
+        pos_ptr,
+        max_kv_len=max_kv_len,
+        out=out,
+        dynamic_loop=True,
+    )
+    torch.cuda.synchronize()
+
+    assert "attention_gqa_grouped_decode_pos_kernel" in launched, launched
+    assert "attention_gqa_decode_pos_kernel" not in launched, launched

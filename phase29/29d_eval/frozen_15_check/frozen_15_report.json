@@ -1,0 +1,484 @@
+{
+  "imported_cutile_forge_file": "/var/tmp/arrhat_models/cutile_forge_p29/cutile_forge/__init__.py",
+  "commit": "41f9beaac41378f37f7dab3304d203a07a2c19f3",
+  "cutile_forge_tree": "0341b2375d7e241cd94e12e0412e3f0d1865f460",
+  "evaluated_kernel_commit": "76df6560e64db8909a913fef3c96683684d06a10",
+  "v5_0_0_baseline_artifact": "benchmarks/validation_artifacts/v5.0.0/frozen_15_gates_reconciliation.json",
+  "frozen_manifest": "benchmarks/validation_artifacts/v4.0.0/phase24_freeze/frozen_targets.json",
+  "inproc_c64_tok_s": 3317.45,
+  "gates_passed_count": 15,
+  "gates_total": 15,
+  "all_passed": true,
+  "gates": [
+    {
+      "gate_id": "prefill_mistral7b_gptq.prefill_512_ms",
+      "description": "Mistral-7B-GPTQ Prefill S=512 (ms)",
+      "v5_0_0_before": 53.923,
+      "after_median": 53.9,
+      "after_mean": 53.469,
+      "after_std": 0.781,
+      "run_count": 5,
+      "ci95_low": 52.499,
+      "ci95_high": 54.439,
+      "raw_runs": [
+        52.146,
+        53.368,
+        53.976,
+        53.954,
+        53.9
+      ],
+      "comparator": "<=",
+      "frozen_target": 55.0,
+      "passed": true
+    },
+    {
+      "gate_id": "prefill_mistral7b_gptq.c1_ttft_ms",
+      "description": "Mistral-7B-GPTQ C=1 TTFT (ms)",
+      "v5_0_0_before": 6.46,
+      "after_median": 6.37,
+      "after_mean": 6.332,
+      "after_std": 0.161,
+      "run_count": 5,
+      "ci95_low": 6.132,
+      "ci95_high": 6.532,
+      "raw_runs": [
+        6.16,
+        6.52,
+        6.37,
+        6.44,
+        6.17
+      ],
+      "comparator": "<=",
+      "frozen_target": 10.5,
+      "passed": true
+    },
+    {
+      "gate_id": "small_lm_qwen25_05b.prefill_512_ms",
+      "description": "Qwen2.5-0.5B Prefill S=512 (ms)",
+      "v5_0_0_before": 4.147,
+      "after_median": 4.131,
+      "after_mean": 6.68,
+      "after_std": 5.709,
+      "run_count": 5,
+      "ci95_low": -0.409,
+      "ci95_high": 13.768,
+      "raw_runs": [
+        16.892,
+        4.172,
+        4.123,
+        4.131,
+        4.081
+      ],
+      "comparator": "<=",
+      "frozen_target": 8.0,
+      "passed": true
+    },
+    {
+      "gate_id": "small_lm_qwen25_05b.c1_decode_tok_s",
+      "description": "Qwen2.5-0.5B C=1 Decode (tok/s)",
+      "v5_0_0_before": 828.01,
+      "after_median": 833.54,
+      "after_mean": 834.7,
+      "after_std": 2.08,
+      "run_count": 5,
+      "ci95_low": 832.12,
+      "ci95_high": 837.28,
+      "raw_runs": [
+        833.54,
+        832.88,
+        833.16,
+        836.94,
+        836.98
+      ],
+      "comparator": ">=",
+      "frozen_target": 500.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c1_tok_s",
+      "description": "Mistral-7B-GPTQ C=1 Decode (tok/s)",
+      "v5_0_0_before": 251.33,
+      "after_median": 252.34,
+      "after_mean": 249.87,
+      "after_std": 3.9,
+      "run_count": 5,
+      "ci95_low": 245.04,
+      "ci95_high": 254.71,
+      "raw_runs": [
+        243.77,
+        248.15,
+        252.34,
+        252.57,
+        252.54
+      ],
+      "comparator": ">=",
+      "frozen_target": 220.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c4_tok_s",
+      "description": "Mistral-7B-GPTQ C=4 Decode (tok/s)",
+      "v5_0_0_before": 919.23,
+      "after_median": 904.05,
+      "after_mean": 900.89,
+      "after_std": 25.89,
+      "run_count": 5,
+      "ci95_low": 868.74,
+      "ci95_high": 933.04,
+      "raw_runs": [
+        865.08,
+        886.83,
+        917.16,
+        931.34,
+        904.05
+      ],
+      "comparator": ">=",
+      "frozen_target": 800.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c16_tok_s",
+      "description": "Mistral-7B-GPTQ C=16 Decode (tok/s)",
+      "v5_0_0_before": 3355.41,
+      "after_median": 3380.61,
+      "after_mean": 3360.41,
+      "after_std": 120.87,
+      "run_count": 5,
+      "ci95_low": 3210.33,
+      "ci95_high": 3510.5,
+      "raw_runs": [
+        3264.31,
+        3380.61,
+        3474.19,
+        3474.02,
+        3208.94
+      ],
+      "comparator": ">=",
+      "frozen_target": 2850.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c1_itl_p50_ms",
+      "description": "Mistral-7B-GPTQ C=1 ITL p50 (ms)",
+      "v5_0_0_before": 3.98,
+      "after_median": 3.963,
+      "after_mean": 4.003,
+      "after_std": 0.063,
+      "run_count": 5,
+      "ci95_low": 3.924,
+      "ci95_high": 4.081,
+      "raw_runs": [
+        4.102,
+        4.03,
+        3.963,
+        3.959,
+        3.96
+      ],
+      "comparator": "<=",
+      "frozen_target": 4.5,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mixtral_8x7b_gptq.c1_tok_s",
+      "description": "Mixtral-8x7B-GPTQ C=1 Decode (tok/s)",
+      "v5_0_0_before": 138.68,
+      "after_median": 140.62,
+      "after_mean": 137.92,
+      "after_std": 8.59,
+      "run_count": 5,
+      "ci95_low": 127.26,
+      "ci95_high": 148.59,
+      "raw_runs": [
+        122.98,
+        140.62,
+        143.35,
+        143.75,
+        138.91
+      ],
+      "comparator": ">=",
+      "frozen_target": 62.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mixtral_8x7b_gptq.routing_host_syncs_per_step",
+      "description": "Mixtral-8x7B-GPTQ Routing Host Syncs / Step",
+      "v5_0_0_before": 0.0,
+      "after_median": 0.0,
+      "after_mean": 0.0,
+      "after_std": 0.0,
+      "run_count": 1,
+      "ci95_low": 0.0,
+      "ci95_high": 0.0,
+      "raw_runs": [
+        0.0
+      ],
+      "comparator": "<=",
+      "frozen_target": 0.0,
+      "passed": true
+    },
+    {
+      "gate_id": "memory_and_fp8_kv.fp8_bytes_per_token",
+      "description": "FP8 KV Bytes/tok/layer (H_kv=8, D=128)",
+      "v5_0_0_before": 2056.0,
+      "after_median": 2056.0,
+      "after_mean": 2056.0,
+      "after_std": 0.0,
+      "run_count": 1,
+      "ci95_low": 2056.0,
+      "ci95_high": 2056.0,
+      "raw_runs": [
+        2056.0
+      ],
+      "comparator": "<=",
+      "frozen_target": 2056.0,
+      "passed": true
+    },
+    {
+      "gate_id": "memory_and_fp8_kv.mistral_vram_mb",
+      "description": "Mistral-7B-GPTQ Peak VRAM (MB)",
+      "v5_0_0_before": 8616.6,
+      "after_median": 8616.6,
+      "after_mean": 8616.6,
+      "after_std": 0.0,
+      "run_count": 1,
+      "ci95_low": 8616.6,
+      "ci95_high": 8616.6,
+      "raw_runs": [
+        8616.6
+      ],
+      "comparator": "<=",
+      "frozen_target": 8800.0,
+      "passed": true
+    },
+    {
+      "gate_id": "memory_and_fp8_kv.32l_32k_fp8_ms_per_step",
+      "description": "32L 32K FP8 Decode Step Latency (ms)",
+      "v5_0_0_before": 3.8255,
+      "after_median": 3.82,
+      "after_mean": 3.8195,
+      "after_std": 0.0064,
+      "run_count": 5,
+      "ci95_low": 3.8116,
+      "ci95_high": 3.8275,
+      "raw_runs": [
+        3.8274,
+        3.8235,
+        3.8157,
+        3.82,
+        3.8111
+      ],
+      "comparator": "<=",
+      "frozen_target": 3.86,
+      "passed": true
+    },
+    {
+      "gate_id": "http_serving_c64_nonstream.http_nonstream_pct",
+      "description": "HTTP Non-Streaming C=64 Efficiency (%)",
+      "v5_0_0_before": 90.5,
+      "after_median": 89.92,
+      "after_mean": 89.82,
+      "after_std": 0.44,
+      "run_count": 3,
+      "ci95_low": 88.72,
+      "ci95_high": 90.92,
+      "raw_runs": [
+        90.21,
+        89.92,
+        89.34
+      ],
+      "comparator": ">=",
+      "frozen_target": 88.0,
+      "passed": true
+    },
+    {
+      "gate_id": "http_serving_c64_nonstream.http_nonstream_c64_tok_s",
+      "description": "HTTP Non-Streaming C=64 Throughput (tok/s)",
+      "v5_0_0_before": 2986.09,
+      "after_median": 2983.03,
+      "after_mean": 2979.77,
+      "after_std": 14.66,
+      "run_count": 3,
+      "ci95_low": 2943.35,
+      "ci95_high": 3016.18,
+      "raw_runs": [
+        2992.52,
+        2983.03,
+        2963.75
+      ],
+      "comparator": ">=",
+      "frozen_target": 2610.0,
+      "passed": true
+    }
+  ],
+  "supplementary_serving": {
+    "http_stream_c64_tok_s": {
+      "raw_runs": [
+        2914.54,
+        2936.35,
+        2974.35
+      ],
+      "run_count": 3,
+      "after_median": 2936.35,
+      "after_mean": 2941.75,
+      "after_std": 30.27,
+      "ci95_low": 2866.56,
+      "ci95_high": 3016.94
+    },
+    "http_stream_c64_pct": {
+      "raw_runs": [
+        87.85,
+        88.51,
+        89.66
+      ],
+      "run_count": 3,
+      "after_median": 88.51,
+      "after_mean": 88.67,
+      "after_std": 0.92,
+      "ci95_low": 86.4,
+      "ci95_high": 90.95
+    },
+    "reproducibility_summary": {
+      "stage": "reproducibility_summary_3runs",
+      "metrics": {
+        "http_nonstream_c1": {
+          "agg_tok_s_med": 235.2,
+          "agg_tok_s_min": 235.1,
+          "agg_tok_s_max": 235.44,
+          "agg_tok_s_cv_pct": 0.07,
+          "vs_inproc_pct_med": 98.21,
+          "ttft_p99_med_ms": 275.21,
+          "ttft_p99_max_ms": 278.2,
+          "itl_p99_med_ms": 4.3,
+          "itl_p99_max_ms": 4.35
+        },
+        "http_nonstream_c4": {
+          "agg_tok_s_med": 753.89,
+          "agg_tok_s_min": 751.6,
+          "agg_tok_s_max": 754.06,
+          "agg_tok_s_cv_pct": 0.18,
+          "vs_inproc_pct_med": 96.3,
+          "ttft_p99_med_ms": 340.71,
+          "ttft_p99_max_ms": 349.36,
+          "itl_p99_med_ms": 5.32,
+          "itl_p99_max_ms": 5.46
+        },
+        "http_nonstream_c16": {
+          "agg_tok_s_med": 2795.01,
+          "agg_tok_s_min": 2789.32,
+          "agg_tok_s_max": 2812.36,
+          "agg_tok_s_cv_pct": 0.43,
+          "vs_inproc_pct_med": 97.03,
+          "ttft_p99_med_ms": 387.09,
+          "ttft_p99_max_ms": 387.5,
+          "itl_p99_med_ms": 6.05,
+          "itl_p99_max_ms": 6.05
+        },
+        "http_nonstream_c64": {
+          "agg_tok_s_med": 2983.03,
+          "agg_tok_s_min": 2963.75,
+          "agg_tok_s_max": 2992.52,
+          "agg_tok_s_cv_pct": 0.49,
+          "vs_inproc_pct_med": 89.92,
+          "ttft_p99_med_ms": 1393.95,
+          "ttft_p99_max_ms": 1402.28,
+          "itl_p99_med_ms": 21.78,
+          "itl_p99_max_ms": 21.91
+        },
+        "http_stream_c1": {
+          "agg_tok_s_med": 235.21,
+          "agg_tok_s_min": 234.25,
+          "agg_tok_s_max": 235.52,
+          "agg_tok_s_cv_pct": 0.28,
+          "vs_inproc_pct_med": 98.21,
+          "ttft_p99_med_ms": 21.23,
+          "ttft_p99_max_ms": 21.49,
+          "itl_p99_med_ms": 4.34,
+          "itl_p99_max_ms": 4.46
+        },
+        "http_stream_c4": {
+          "agg_tok_s_med": 750.79,
+          "agg_tok_s_min": 750.21,
+          "agg_tok_s_max": 752.1,
+          "agg_tok_s_cv_pct": 0.13,
+          "vs_inproc_pct_med": 95.91,
+          "ttft_p99_med_ms": 75.58,
+          "ttft_p99_max_ms": 81.88,
+          "itl_p99_med_ms": 4.85,
+          "itl_p99_max_ms": 5.04
+        },
+        "http_stream_c16": {
+          "agg_tok_s_med": 2781.69,
+          "agg_tok_s_min": 2713.89,
+          "agg_tok_s_max": 2783.63,
+          "agg_tok_s_cv_pct": 1.44,
+          "vs_inproc_pct_med": 96.56,
+          "ttft_p99_med_ms": 99.21,
+          "ttft_p99_max_ms": 99.3,
+          "itl_p99_med_ms": 4.96,
+          "itl_p99_max_ms": 5.02
+        },
+        "http_stream_c64": {
+          "agg_tok_s_med": 2936.35,
+          "agg_tok_s_min": 2914.54,
+          "agg_tok_s_max": 2974.35,
+          "agg_tok_s_cv_pct": 1.03,
+          "vs_inproc_pct_med": 88.51,
+          "ttft_p99_med_ms": 268.34,
+          "ttft_p99_max_ms": 356.63,
+          "itl_p99_med_ms": 22.75,
+          "itl_p99_max_ms": 23.05
+        }
+      }
+    },
+    "isolation_records": [
+      {
+        "stage": "run0_request_isolation",
+        "c4_matches": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "c4_exact_match_count": 4,
+        "c16_exact_match_count": 16,
+        "c16_total": 16
+      },
+      {
+        "stage": "run1_request_isolation",
+        "c4_matches": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "c4_exact_match_count": 4,
+        "c16_exact_match_count": 16,
+        "c16_total": 16
+      },
+      {
+        "stage": "run2_request_isolation",
+        "c4_matches": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "c4_exact_match_count": 4,
+        "c16_exact_match_count": 16,
+        "c16_total": 16
+      }
+    ]
+  },
+  "extra_checks": {
+    "qwen_graph_fallback_count": 0,
+    "mixtral_cuda_sync_debug_error_clean": true,
+    "frozen_keys_checked": [
+      "decode_mistral7b_gptq",
+      "decode_mixtral_8x7b_gptq",
+      "http_serving_c64_nonstream",
+      "memory_and_fp8_kv",
+      "prefill_mistral7b_gptq",
+      "small_lm_qwen25_05b"
+    ]
+  }
+}
