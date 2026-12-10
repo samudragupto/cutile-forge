@@ -102,16 +102,17 @@ def cutile_kv_cache_write_fp8_hm_kernel(
     v_src,  # (B, S_new, H_kv, D) fp16/bf16
     k_pool,  # (pool_rows, H_kv, S_total, D) fp8_e4m3fn
     v_pool,  # (pool_rows, H_kv, S_total, D) fp8_e4m3fn
-    k_scales_ptr,  # (pool_rows, S_total) fp32
-    v_scales_ptr,  # (pool_rows, S_total) fp32
+    k_scales_ptr,  # (pool_rows [* H_kv], S_total) fp32
+    v_scales_ptr,  # (pool_rows [* H_kv], S_total) fp32
     slots_ptr,  # (B, S_new) int32
     h_kv: ct.Constant[int],
     h_kv_pad: ct.Constant[int],
     d_head: ct.Constant[int],
     d_pad: ct.Constant[int],
     is_shared_pool: ct.Constant[int],
+    per_head_scales: ct.Constant[int] = 0,
 ) -> None:
-    """Quantize `(B, S_new, H_kv, D)` to per-token FP8 E4M3 + FP32 scale in HBM (zero sync)."""
+    """Quantize `(B, S_new, H_kv, D)` to per-token or per-(head,token) FP8 E4M3 + FP32 scale."""
     tok_id = ct.bid(0)
     b_idx = ct.bid(1)
     pool_b = 0 if is_shared_pool == 1 else b_idx
@@ -152,39 +153,71 @@ def cutile_kv_cache_write_fp8_hm_kernel(
         ),
         ct.float32,
     )
-    k_sc64 = ct.maximum(
-        ct.truediv(
-            ct.astype(ct.max(ct.abs(k_t)), ct.float64), 448.0, rounding_mode=ct.RoundingMode.RN
-        ),
-        1.0e-6,
-    )
-    v_sc64 = ct.maximum(
-        ct.truediv(
-            ct.astype(ct.max(ct.abs(v_t)), ct.float64), 448.0, rounding_mode=ct.RoundingMode.RN
-        ),
-        1.0e-6,
-    )
-    k_inv = ct.astype(ct.truediv(1.0, k_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32)
-    v_inv = ct.astype(ct.truediv(1.0, v_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32)
-    k_sc = ct.astype(k_sc64, ct.float32)
-    v_sc = ct.astype(v_sc64, ct.float32)
-    kq = ct.astype(ct.maximum(ct.minimum(k_t * k_inv, 448.0), -448.0), k_pool.dtype)
-    vq = ct.astype(ct.maximum(ct.minimum(v_t * v_inv, 448.0), -448.0), v_pool.dtype)
+    if per_head_scales == 1:
+        k_max_2d = ct.max(ct.abs(ct.reshape(k_t, (h_kv_pad, d_pad))), axis=1, keepdims=True)
+        v_max_2d = ct.max(ct.abs(ct.reshape(v_t, (h_kv_pad, d_pad))), axis=1, keepdims=True)
+        k_sc64 = ct.maximum(
+            ct.truediv(ct.astype(k_max_2d, ct.float64), 448.0, rounding_mode=ct.RoundingMode.RN),
+            1.0e-6,
+        )
+        v_sc64 = ct.maximum(
+            ct.truediv(ct.astype(v_max_2d, ct.float64), 448.0, rounding_mode=ct.RoundingMode.RN),
+            1.0e-6,
+        )
+        k_inv = ct.reshape(
+            ct.astype(ct.truediv(1.0, k_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32),
+            (1, h_kv_pad, 1, 1),
+        )
+        v_inv = ct.reshape(
+            ct.astype(ct.truediv(1.0, v_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32),
+            (1, h_kv_pad, 1, 1),
+        )
+        k_sc = ct.astype(k_sc64, ct.float32)
+        v_sc = ct.astype(v_sc64, ct.float32)
+        kq = ct.astype(ct.maximum(ct.minimum(k_t * k_inv, 448.0), -448.0), k_pool.dtype)
+        vq = ct.astype(ct.maximum(ct.minimum(v_t * v_inv, 448.0), -448.0), v_pool.dtype)
 
-    ct.scatter(k_pool, (b_4d, h_4d, s_4d, d_4d), kq, mask=hd_mask)
-    ct.scatter(v_pool, (b_4d, h_4d, s_4d, d_4d), vq, mask=hd_mask)
-    sc_b = ct.reshape(ct.full((1,), pool_b, dtype=ct.int32), (1, 1))
-    sc_s = ct.reshape(slot_val, (1, 1))
-    ct.scatter(k_scales_ptr, (sc_b, sc_s), ct.reshape(k_sc, (1, 1)))
-    ct.scatter(v_scales_ptr, (sc_b, sc_s), ct.reshape(v_sc, (1, 1)))
+        ct.scatter(k_pool, (b_4d, h_4d, s_4d, d_4d), kq, mask=hd_mask)
+        ct.scatter(v_pool, (b_4d, h_4d, s_4d, d_4d), vq, mask=hd_mask)
+        sc_bh = ct.reshape(pool_b * h_kv + ct.arange(h_kv_pad, dtype=ct.int32), (h_kv_pad, 1))
+        sc_s = ct.reshape(slot_val, (1, 1))
+        sc_mask = ct.reshape(ct.arange(h_kv_pad, dtype=ct.int32), (h_kv_pad, 1)) < h_kv
+        ct.scatter(k_scales_ptr, (sc_bh, sc_s), k_sc, mask=sc_mask)
+        ct.scatter(v_scales_ptr, (sc_bh, sc_s), v_sc, mask=sc_mask)
+    else:
+        k_sc64 = ct.maximum(
+            ct.truediv(
+                ct.astype(ct.max(ct.abs(k_t)), ct.float64), 448.0, rounding_mode=ct.RoundingMode.RN
+            ),
+            1.0e-6,
+        )
+        v_sc64 = ct.maximum(
+            ct.truediv(
+                ct.astype(ct.max(ct.abs(v_t)), ct.float64), 448.0, rounding_mode=ct.RoundingMode.RN
+            ),
+            1.0e-6,
+        )
+        k_inv = ct.astype(ct.truediv(1.0, k_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32)
+        v_inv = ct.astype(ct.truediv(1.0, v_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32)
+        k_sc = ct.astype(k_sc64, ct.float32)
+        v_sc = ct.astype(v_sc64, ct.float32)
+        kq = ct.astype(ct.maximum(ct.minimum(k_t * k_inv, 448.0), -448.0), k_pool.dtype)
+        vq = ct.astype(ct.maximum(ct.minimum(v_t * v_inv, 448.0), -448.0), v_pool.dtype)
+
+        ct.scatter(k_pool, (b_4d, h_4d, s_4d, d_4d), kq, mask=hd_mask)
+        ct.scatter(v_pool, (b_4d, h_4d, s_4d, d_4d), vq, mask=hd_mask)
+        sc_b = ct.reshape(ct.full((1,), pool_b, dtype=ct.int32), (1, 1))
+        sc_s = ct.reshape(slot_val, (1, 1))
+        ct.scatter(k_scales_ptr, (sc_b, sc_s), ct.reshape(k_sc, (1, 1)))
+        ct.scatter(v_scales_ptr, (sc_b, sc_s), ct.reshape(v_sc, (1, 1)))
 
 
 @ct.kernel(occupancy=4)
 def cutile_kv_cache_gather_hm_kernel(
     k_pool,  # (pool_rows * H_kv, S_total, D)
     v_pool,  # (pool_rows * H_kv, S_total, D)
-    k_scales_ptr,  # (pool_rows, S_total) float32 or dummy (1, 1)
-    v_scales_ptr,  # (pool_rows, S_total) float32 or dummy (1, 1)
+    k_scales_ptr,  # (pool_rows [* H_kv], S_total) float32 or dummy (1, 1)
+    v_scales_ptr,  # (pool_rows [* H_kv], S_total) float32 or dummy (1, 1)
     block_table_ptr,  # (B, max_blocks) int32
     k_out,  # (B * H_kv, seq_len, D)
     v_out,  # (B * H_kv, seq_len, D)
@@ -196,6 +229,7 @@ def cutile_kv_cache_gather_hm_kernel(
     d_pad: ct.Constant[int],
     has_kv_scales: ct.Constant[int],
     is_shared_pool: ct.Constant[int],
+    per_head_scales: ct.Constant[int] = 0,
 ) -> None:
     """Gather paged K/V blocks into contiguous `(B * H_kv, seq_len, D)` buffers when needed."""
     ts_id = ct.bid(0)
@@ -203,7 +237,7 @@ def cutile_kv_cache_gather_hm_kernel(
     b_idx = bh_id // h_kv
     kv_h = bh_id % h_kv
     pool_bh = kv_h if is_shared_pool == 1 else bh_id
-    sc_row_idx = 0 if is_shared_pool == 1 else b_idx
+    sc_row_idx = pool_bh if per_head_scales == 1 else (0 if is_shared_pool == 1 else b_idx)
 
     s_ids = ts_id * tile_s + ct.arange(tile_s, dtype=ct.int32)
     in_seq = s_ids < seq_len
@@ -266,15 +300,29 @@ def cutile_kv_cache_write(
                 k_sl = k_new[b, :, i, :]
                 v_sl = v_new[b, :, i, :]
                 if k_scales is not None and v_scales is not None:
-                    k_sc = max(float(k_sl.abs().max().item()) / 448.0, 1e-6)
-                    v_sc = max(float(v_sl.abs().max().item()) / 448.0, 1e-6)
-                    k_scales[pb, sl] = k_sc
-                    v_scales[pb, sl] = v_sc
+                    k_sc_v: torch.Tensor | float
+                    v_sc_v: torch.Tensor | float
+                    if k_scales.ndim == 3:
+                        k_sc_t = (k_sl.float().abs().amax(dim=-1, keepdim=True) / 448.0).clamp(
+                            min=1e-6
+                        )
+                        v_sc_t = (v_sl.float().abs().amax(dim=-1, keepdim=True) / 448.0).clamp(
+                            min=1e-6
+                        )
+                        k_scales[pb, :, sl] = k_sc_t.squeeze(-1)
+                        v_scales[pb, :, sl] = v_sc_t.squeeze(-1)
+                        k_sc_v, v_sc_v = k_sc_t, v_sc_t
+                    else:
+                        k_sc_f = max(float(k_sl.abs().max().item()) / 448.0, 1e-6)
+                        v_sc_f = max(float(v_sl.abs().max().item()) / 448.0, 1e-6)
+                        k_scales[pb, sl] = k_sc_f
+                        v_scales[pb, sl] = v_sc_f
+                        k_sc_v, v_sc_v = k_sc_f, v_sc_f
                     k_flat[pb, :, sl, :].copy_(
-                        (k_sl.float() / k_sc).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                        (k_sl.float() / k_sc_v).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
                     )
                     v_flat[pb, :, sl, :].copy_(
-                        (v_sl.float() / v_sc).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
+                        (v_sl.float() / v_sc_v).clamp(-448.0, 448.0).to(torch.float8_e4m3fn)
                     )
                 else:
                     k_flat[pb, :, sl, :].copy_(k_sl.to(k_pool.dtype))
@@ -286,6 +334,17 @@ def cutile_kv_cache_write(
         v_src_4d = v_new.transpose(1, 2).contiguous()
         h_kv_pad = 1 << max(0, (h_kv - 1).bit_length())
         d_pad = 1 << max(0, (d_head - 1).bit_length())
+        per_head = 1 if k_scales.ndim == 3 else 0
+        k_sc_2d = (
+            k_scales.view(pool_rows * h_kv, total_slots)
+            if per_head == 1
+            else k_scales.view(pool_rows, total_slots)
+        )
+        v_sc_2d = (
+            v_scales.view(pool_rows * h_kv, total_slots)
+            if per_head == 1
+            else v_scales.view(pool_rows, total_slots)
+        )
         ct.launch(
             torch.cuda.current_stream(),
             (s_new, bsz, 1),
@@ -295,14 +354,15 @@ def cutile_kv_cache_write(
                 v_src_4d,
                 k_pool,
                 v_pool,
-                k_scales,
-                v_scales,
+                k_sc_2d,
+                v_sc_2d,
                 slots_2d,
                 h_kv,
                 h_kv_pad,
                 d_head,
                 d_pad,
                 1 if shared_pool else 0,
+                per_head,
             ),
         )
         return
@@ -599,6 +659,7 @@ class NativePagedKVCache:
                 d_pad,
                 1 if has_scales else 0,
                 0,
+                0,
             ),
         )
         return (
@@ -683,7 +744,7 @@ class DynamicBlockPool:
             self.storage_dtype = torch.float8_e4m3fn
             self.output_dtype = torch.float16
             elem_bytes = 1
-            scale_bytes = 2 * block_size * 4
+            scale_bytes = 2 * num_kv_heads * block_size * 4
         elif kv_dtype == "bf16":
             self.storage_dtype = torch.bfloat16
             self.output_dtype = torch.bfloat16
@@ -740,7 +801,9 @@ class DynamicBlockPool:
         ]
         self.k_scales: list[torch.Tensor] = (
             [
-                torch.ones((1, self.total_slots), device=self.device, dtype=torch.float32)
+                torch.ones(
+                    (1, num_kv_heads, self.total_slots), device=self.device, dtype=torch.float32
+                )
                 for _ in range(num_layers)
             ]
             if self.storage_dtype == torch.float8_e4m3fn
@@ -748,7 +811,9 @@ class DynamicBlockPool:
         )
         self.v_scales: list[torch.Tensor] = (
             [
-                torch.ones((1, self.total_slots), device=self.device, dtype=torch.float32)
+                torch.ones(
+                    (1, num_kv_heads, self.total_slots), device=self.device, dtype=torch.float32
+                )
                 for _ in range(num_layers)
             ]
             if self.storage_dtype == torch.float8_e4m3fn
@@ -796,8 +861,8 @@ class DynamicBlockPool:
             self.k_pools[l_idx][:, :, start:end, :].zero_()
             self.v_pools[l_idx][:, :, start:end, :].zero_()
             if self.k_scales:
-                self.k_scales[l_idx][:, start:end].fill_(1.0)
-                self.v_scales[l_idx][:, start:end].fill_(1.0)
+                self.k_scales[l_idx][..., start:end].fill_(1.0)
+                self.v_scales[l_idx][..., start:end].fill_(1.0)
         meta = self._blocks[block_id]
         meta.dirty = False
         meta.offloaded = False
@@ -1187,8 +1252,8 @@ class DynamicBlockPool:
             self.k_pools[l_idx][:, :, dst0:dst1, :].copy_(self.k_pools[l_idx][:, :, src0:src1, :])
             self.v_pools[l_idx][:, :, dst0:dst1, :].copy_(self.v_pools[l_idx][:, :, src0:src1, :])
             if self.k_scales:
-                self.k_scales[l_idx][:, dst0:dst1].copy_(self.k_scales[l_idx][:, src0:src1])
-                self.v_scales[l_idx][:, dst0:dst1].copy_(self.v_scales[l_idx][:, src0:src1])
+                self.k_scales[l_idx][..., dst0:dst1].copy_(self.k_scales[l_idx][..., src0:src1])
+                self.v_scales[l_idx][..., dst0:dst1].copy_(self.v_scales[l_idx][..., src0:src1])
 
         old_meta.owners.discard(req_id)
         old_meta.ref_count = len(old_meta.owners)
@@ -1297,16 +1362,29 @@ class DynamicBlockPool:
                 ks = self.k_pools[layer_idx][0, :, sl, :].float()
                 vs = self.v_pools[layer_idx][0, :, sl, :].float()
                 if has_scales:
-                    ks = ks * self.k_scales[layer_idx][0, sl]
-                    vs = vs * self.v_scales[layer_idx][0, sl]
+                    if self.k_scales[layer_idx].ndim == 3:
+                        ks = ks * self.k_scales[layer_idx][0, :, sl].unsqueeze(-1)
+                        vs = vs * self.v_scales[layer_idx][0, :, sl].unsqueeze(-1)
+                    else:
+                        ks = ks * self.k_scales[layer_idx][0, sl]
+                        vs = vs * self.v_scales[layer_idx][0, sl]
                 k_out[:, s, :].copy_(ks.to(self.output_dtype))
                 v_out[:, s, :].copy_(vs.to(self.output_dtype))
             return k_out.unsqueeze(0), v_out.unsqueeze(0)
 
         tile_s = 16
         d_pad = 1 << max(0, (self.head_dim - 1).bit_length())
-        k_sc_ptr = self.k_scales[layer_idx] if has_scales else self._dummy_scale
-        v_sc_ptr = self.v_scales[layer_idx] if has_scales else self._dummy_scale
+        per_head_scales = 1 if (has_scales and self.k_scales[layer_idx].ndim == 3) else 0
+        k_sc_ptr = (
+            self.k_scales[layer_idx].view(self.num_kv_heads, self.total_slots)
+            if per_head_scales == 1
+            else (self.k_scales[layer_idx] if has_scales else self._dummy_scale)
+        )
+        v_sc_ptr = (
+            self.v_scales[layer_idx].view(self.num_kv_heads, self.total_slots)
+            if per_head_scales == 1
+            else (self.v_scales[layer_idx] if has_scales else self._dummy_scale)
+        )
         ct.launch(
             torch.cuda.current_stream(),
             (ct.cdiv(seq_len, tile_s), self.num_kv_heads, 1),
@@ -1327,6 +1405,7 @@ class DynamicBlockPool:
                 d_pad,
                 1 if has_scales else 0,
                 1,
+                per_head_scales,
             ),
         )
         return k_out.unsqueeze(0), v_out.unsqueeze(0)
@@ -1353,8 +1432,8 @@ class DynamicBlockPool:
             hk.append(k_dst)
             hv.append(v_dst)
             if self.k_scales:
-                ks_sl = self.k_scales[l_idx][:, start:end]
-                vs_sl = self.v_scales[l_idx][:, start:end]
+                ks_sl = self.k_scales[l_idx][..., start:end]
+                vs_sl = self.v_scales[l_idx][..., start:end]
                 ks_d = torch.empty(ks_sl.shape, dtype=torch.float32, device="cpu", pin_memory=pin)
                 vs_d = torch.empty(vs_sl.shape, dtype=torch.float32, device="cpu", pin_memory=pin)
                 ks_d.copy_(ks_sl)
@@ -1379,8 +1458,8 @@ class DynamicBlockPool:
             self.k_pools[l_idx][:, :, start:end, :].copy_(meta.host_k[l_idx])
             self.v_pools[l_idx][:, :, start:end, :].copy_(meta.host_v[l_idx])
             if self.k_scales and meta.host_k_sc is not None and meta.host_v_sc is not None:
-                self.k_scales[l_idx][:, start:end].copy_(meta.host_k_sc[l_idx])
-                self.v_scales[l_idx][:, start:end].copy_(meta.host_v_sc[l_idx])
+                self.k_scales[l_idx][..., start:end].copy_(meta.host_k_sc[l_idx])
+                self.v_scales[l_idx][..., start:end].copy_(meta.host_v_sc[l_idx])
         meta.offloaded = False
         self.restores += 1
 

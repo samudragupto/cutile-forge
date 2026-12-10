@@ -121,7 +121,7 @@ def _snapshot_block_bytes(pool: DynamicBlockPool, block_id: int) -> list[tuple[b
         )
         if pool.k_scales and pool.v_scales:
             ks_b = (
-                pool.k_scales[l_idx][0, s0:s1]
+                pool.k_scales[l_idx][..., s0:s1]
                 .contiguous()
                 .cpu()
                 .view(torch.uint8)
@@ -129,7 +129,7 @@ def _snapshot_block_bytes(pool: DynamicBlockPool, block_id: int) -> list[tuple[b
                 .tobytes()
             )
             vs_b = (
-                pool.v_scales[l_idx][0, s0:s1]
+                pool.v_scales[l_idx][..., s0:s1]
                 .contiguous()
                 .cpu()
                 .view(torch.uint8)

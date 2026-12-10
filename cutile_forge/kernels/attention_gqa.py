@@ -451,8 +451,8 @@ def attention_gqa_decode_pos_kernel(
     v_ptr,  # (pool_rows * H_kv, S_pool, D) float16 / bfloat16 / fp8
     pos_ptr,  # (B,) int32
     block_table_ptr,  # (B, max_blocks) int32 or dummy (1, 1)
-    k_scales_ptr,  # (pool_rows, S_pool) float32 or dummy (1, 1)
-    v_scales_ptr,  # (pool_rows, S_pool) float32 or dummy (1, 1)
+    k_scales_ptr,  # (pool_rows [* H_kv], S_pool) float32 or dummy (1, 1)
+    v_scales_ptr,  # (pool_rows [* H_kv], S_pool) float32 or dummy (1, 1)
     o_ptr,  # (B * H_q, 1, D) float16 / bfloat16
     sm_scale: float,
     max_kv_tiles: int,
@@ -468,6 +468,7 @@ def attention_gqa_decode_pos_kernel(
     is_paged: ct.Constant[int],
     has_kv_scales: ct.Constant[int],
     is_shared_pool: ct.Constant[int],
+    per_head_scales: ct.Constant[int] = 0,
 ) -> None:
     """Single-token GQA decode reading `s_kv = pos_ptr[b] + 1` on GPU (supports block_tables & FP8 scales)."""
     bh_q = ct.bid(1)
@@ -475,7 +476,7 @@ def attention_gqa_decode_pos_kernel(
     bh_kv = bh_q // gqa_ratio
     kv_h = bh_kv % h_kv
     pool_bh = kv_h if is_shared_pool == 1 else bh_kv
-    scale_row_idx = 0 if is_shared_pool == 1 else b_idx
+    scale_row_idx = pool_bh if per_head_scales == 1 else (0 if is_shared_pool == 1 else b_idx)
 
     cur_pos = ct.sum(
         ct.astype(
@@ -620,8 +621,8 @@ def attention_gqa_grouped_decode_pos_kernel(
     v_ptr,  # (pool_rows * H_kv, S_pool, D) float16 / bfloat16 / fp8
     pos_ptr,  # (B,) int32
     block_table_ptr,  # (B, max_blocks) int32 or dummy (B, 1)
-    k_scales_ptr,  # (pool_rows, S_pool) float32 or dummy (1, 1)
-    v_scales_ptr,  # (pool_rows, S_pool) float32 or dummy (1, 1)
+    k_scales_ptr,  # (pool_rows [* H_kv], S_pool) float32 or dummy (1, 1)
+    v_scales_ptr,  # (pool_rows [* H_kv], S_pool) float32 or dummy (1, 1)
     o_ptr,  # (B * H_kv, G, D) float16 / bfloat16
     sm_scale: float,
     max_kv_tiles: int,
@@ -635,13 +636,14 @@ def attention_gqa_grouped_decode_pos_kernel(
     is_paged: ct.Constant[int],
     has_kv_scales: ct.Constant[int],
     is_shared_pool: ct.Constant[int],
+    per_head_scales: ct.Constant[int] = 0,
 ) -> None:
     """Single-token GQA-grouped decode: loads each KV tile once per KV head across all `G` query heads."""
     bh_kv = ct.bid(1)
     b_idx = bh_kv // h_kv
     kv_h = bh_kv % h_kv
     pool_bh = kv_h if is_shared_pool == 1 else bh_kv
-    scale_row_idx = 0 if is_shared_pool == 1 else b_idx
+    scale_row_idx = pool_bh if per_head_scales == 1 else (0 if is_shared_pool == 1 else b_idx)
 
     cur_pos = ct.sum(
         ct.astype(
@@ -819,10 +821,19 @@ def fused_attention_gqa_decode_pos(
         else torch.zeros((bsz, 1), device=q.device, dtype=torch.int32)
     )
     has_kv_scales = 1 if (k_scales is not None and v_scales is not None) else 0
+    per_head_scales = 1 if (has_kv_scales and k_scales is not None and k_scales.ndim == 3) else 0
     if has_kv_scales:
         assert k_scales is not None and v_scales is not None
-        k_sc_2d = k_scales.view(pool_rows, total_slots)
-        v_sc_2d = v_scales.view(pool_rows, total_slots)
+        k_sc_2d = (
+            k_scales.view(pool_rows * h_kv, total_slots)
+            if per_head_scales == 1
+            else k_scales.view(pool_rows, total_slots)
+        )
+        v_sc_2d = (
+            v_scales.view(pool_rows * h_kv, total_slots)
+            if per_head_scales == 1
+            else v_scales.view(pool_rows, total_slots)
+        )
     else:
         k_sc_2d = _get_dummy_scale_1x1(q.device)
         v_sc_2d = k_sc_2d
@@ -857,6 +868,7 @@ def fused_attention_gqa_decode_pos(
                 is_paged,
                 has_kv_scales,
                 1 if shared_pool else 0,
+                per_head_scales,
             ),
         )
         if out_target is not out:
@@ -892,6 +904,7 @@ def fused_attention_gqa_decode_pos(
             is_paged,
             has_kv_scales,
             1 if shared_pool else 0,
+            per_head_scales,
         ),
     )
     return out
@@ -1000,6 +1013,7 @@ def attention_gqa_paged_prefill_kernel(
     is_causal: ct.Constant[int],
     has_kv_scales: ct.Constant[int],
     use_pos_meta: ct.Constant[int],
+    per_head_scales: ct.Constant[int] = 0,
 ) -> None:
     """Zero-copy paged GQA prefill reading physical blocks + FP8 scales via `block_table`."""
     q_tile_idx = ct.bid(0)
@@ -1056,7 +1070,7 @@ def attention_gqa_paged_prefill_kernel(
     bh_3d = ct.reshape(ct.full((1,), kv_h, dtype=ct.int32), (1, 1, 1))
     d_3d = ct.reshape(ct.arange(d_head, dtype=ct.int32), (1, 1, d_head))
     b_row = ct.reshape(ct.full((1,), b_idx, dtype=ct.int32), (1, 1))
-    sc_row = ct.reshape(ct.full((1,), 0, dtype=ct.int32), (1, 1))
+    sc_row = ct.reshape(ct.full((1,), kv_h if per_head_scales == 1 else 0, dtype=ct.int32), (1, 1))
 
     for kv_tile in range(start_tile, num_kv_tiles):
         s_ids = kv_tile * bk + k_base
@@ -1163,8 +1177,12 @@ def fused_attention_gqa_paged_prefill(
                 kv_v = v_pool[0, :, sl, :].float()
                 if has_sc:
                     assert k_scales is not None and v_scales is not None
-                    kv_k = kv_k * k_scales[0, sl]
-                    kv_v = kv_v * v_scales[0, sl]
+                    if k_scales.ndim == 3:
+                        kv_k = kv_k * k_scales[0, :, sl].unsqueeze(-1)
+                        kv_v = kv_v * v_scales[0, :, sl].unsqueeze(-1)
+                    else:
+                        kv_k = kv_k * k_scales[0, sl]
+                        kv_v = kv_v * v_scales[0, sl]
                 ks_list.append(kv_k)
                 vs_list.append(kv_v)
             k_full = torch.stack(ks_list, dim=1).unsqueeze(0).to(q.dtype)
@@ -1203,10 +1221,19 @@ def fused_attention_gqa_paged_prefill(
     )
 
     has_kv_scales = 1 if (k_scales is not None and v_scales is not None) else 0
+    per_head_scales = 1 if (has_kv_scales and k_scales is not None and k_scales.ndim == 3) else 0
     if has_kv_scales:
         assert k_scales is not None and v_scales is not None
-        k_sc_2d = k_scales.view(pool_rows, total_slots)
-        v_sc_2d = v_scales.view(pool_rows, total_slots)
+        k_sc_2d = (
+            k_scales.view(pool_rows * h_kv, total_slots)
+            if per_head_scales == 1
+            else k_scales.view(pool_rows, total_slots)
+        )
+        v_sc_2d = (
+            v_scales.view(pool_rows * h_kv, total_slots)
+            if per_head_scales == 1
+            else v_scales.view(pool_rows, total_slots)
+        )
     else:
         k_sc_2d = _get_dummy_scale_1x1(q.device)
         v_sc_2d = k_sc_2d
@@ -1248,6 +1275,7 @@ def fused_attention_gqa_paged_prefill(
             1 if causal else 0,
             has_kv_scales,
             use_pos_meta,
+            per_head_scales,
         ),
     )
     return o_flat.view(bsz, h_q, s_q, d_head)

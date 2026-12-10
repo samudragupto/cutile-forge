@@ -331,16 +331,17 @@ def rope_qk_kv_write_pos_fp8_kernel(
     q_out_ptr,  # (B * H_q, 2, half_d) fp16/bf16
     k_pool_ptr,  # (pool_rows * H_kv, TotalSlots, 2, half_d) fp8_e4m3fn
     v_pool_ptr,  # (pool_rows * H_kv, TotalSlots, 2, half_d) fp8_e4m3fn
-    k_scales_ptr,  # (pool_rows, TotalSlots) float32
-    v_scales_ptr,  # (pool_rows, TotalSlots) float32
+    k_scales_ptr,  # (pool_rows [* H_kv], TotalSlots) float32
+    v_scales_ptr,  # (pool_rows [* H_kv], TotalSlots) float32
     half_d: int,
     n_q_heads: ct.Constant[int],
     n_kv_heads: ct.Constant[int],
     block_size: ct.Constant[int],
     half_d_pad: ct.Constant[int],
     is_shared_pool: ct.Constant[int],
+    per_head_scales: ct.Constant[int] = 0,
 ) -> None:
-    """Fused Q/K RoPE + per-token FP8 E4M3 quantization + Paged KV write."""
+    """Fused Q/K RoPE + per-token or per-(head,token) FP8 E4M3 quantization + Paged KV write."""
     task_id = ct.bid(0)
     b_idx = ct.bid(1)
 
@@ -422,36 +423,82 @@ def rope_qk_kv_write_pos_fp8_kernel(
             axis=2,
         )
         k_rot = ct.where(d_mask, k_rot, 0.0)
-        k_sc64 = ct.maximum(
-            ct.truediv(
-                ct.astype(ct.max(ct.abs(k_rot)), ct.float64),
-                448.0,
-                rounding_mode=ct.RoundingMode.RN,
-            ),
-            1.0e-6,
-        )
-        k_inv = ct.astype(ct.truediv(1.0, k_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32)
-        k_sc = ct.astype(k_sc64, ct.float32)
-        kq = ct.astype(ct.maximum(ct.minimum(k_rot * k_inv, 448.0), -448.0), k_pool_ptr.dtype)
-        ct.scatter(k_pool_ptr, (bh_kv, phys_slot, p_idx, d_4d), kq, mask=d_mask)
-        ct.scatter(k_scales_ptr, (sc_b, sc_s), ct.reshape(k_sc, (1, 1)))
+        if per_head_scales == 1:
+            k_max_2d = ct.max(
+                ct.abs(ct.reshape(k_rot, (n_kv_heads, 2 * half_d_pad))), axis=1, keepdims=True
+            )
+            k_sc64 = ct.maximum(
+                ct.truediv(
+                    ct.astype(k_max_2d, ct.float64), 448.0, rounding_mode=ct.RoundingMode.RN
+                ),
+                1.0e-6,
+            )
+            k_inv = ct.reshape(
+                ct.astype(ct.truediv(1.0, k_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32),
+                (n_kv_heads, 1, 1, 1),
+            )
+            k_sc = ct.astype(k_sc64, ct.float32)
+            kq = ct.astype(ct.maximum(ct.minimum(k_rot * k_inv, 448.0), -448.0), k_pool_ptr.dtype)
+            ct.scatter(k_pool_ptr, (bh_kv, phys_slot, p_idx, d_4d), kq, mask=d_mask)
+            sc_bh = ct.reshape(
+                pool_b * n_kv_heads + ct.arange(n_kv_heads, dtype=ct.int32), (n_kv_heads, 1)
+            )
+            ct.scatter(k_scales_ptr, (sc_bh, sc_s), k_sc)
+        else:
+            k_sc64 = ct.maximum(
+                ct.truediv(
+                    ct.astype(ct.max(ct.abs(k_rot)), ct.float64),
+                    448.0,
+                    rounding_mode=ct.RoundingMode.RN,
+                ),
+                1.0e-6,
+            )
+            k_inv = ct.astype(ct.truediv(1.0, k_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32)
+            k_sc = ct.astype(k_sc64, ct.float32)
+            kq = ct.astype(ct.maximum(ct.minimum(k_rot * k_inv, 448.0), -448.0), k_pool_ptr.dtype)
+            ct.scatter(k_pool_ptr, (bh_kv, phys_slot, p_idx, d_4d), kq, mask=d_mask)
+            ct.scatter(k_scales_ptr, (sc_b, sc_s), ct.reshape(k_sc, (1, 1)))
     else:
         h_v = ct.reshape(
             n_q_heads + n_kv_heads + ct.arange(n_kv_heads, dtype=ct.int32), (n_kv_heads, 1, 1, 1)
         )
         v_all = ct.astype(ct.gather(qkv_ptr, (b_4d, h_v, p_idx, d_4d), padding_value=0), ct.float32)
         v_4d = ct.where(d_mask, ct.reshape(v_all, (n_kv_heads, 1, 2, half_d_pad)), 0.0)
-        v_sc64 = ct.maximum(
-            ct.truediv(
-                ct.astype(ct.max(ct.abs(v_4d)), ct.float64), 448.0, rounding_mode=ct.RoundingMode.RN
-            ),
-            1.0e-6,
-        )
-        v_inv = ct.astype(ct.truediv(1.0, v_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32)
-        v_sc = ct.astype(v_sc64, ct.float32)
-        vq = ct.astype(ct.maximum(ct.minimum(v_4d * v_inv, 448.0), -448.0), v_pool_ptr.dtype)
-        ct.scatter(v_pool_ptr, (bh_kv, phys_slot, p_idx, d_4d), vq, mask=d_mask)
-        ct.scatter(v_scales_ptr, (sc_b, sc_s), ct.reshape(v_sc, (1, 1)))
+        if per_head_scales == 1:
+            v_max_2d = ct.max(
+                ct.abs(ct.reshape(v_4d, (n_kv_heads, 2 * half_d_pad))), axis=1, keepdims=True
+            )
+            v_sc64 = ct.maximum(
+                ct.truediv(
+                    ct.astype(v_max_2d, ct.float64), 448.0, rounding_mode=ct.RoundingMode.RN
+                ),
+                1.0e-6,
+            )
+            v_inv = ct.reshape(
+                ct.astype(ct.truediv(1.0, v_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32),
+                (n_kv_heads, 1, 1, 1),
+            )
+            v_sc = ct.astype(v_sc64, ct.float32)
+            vq = ct.astype(ct.maximum(ct.minimum(v_4d * v_inv, 448.0), -448.0), v_pool_ptr.dtype)
+            ct.scatter(v_pool_ptr, (bh_kv, phys_slot, p_idx, d_4d), vq, mask=d_mask)
+            sc_bh = ct.reshape(
+                pool_b * n_kv_heads + ct.arange(n_kv_heads, dtype=ct.int32), (n_kv_heads, 1)
+            )
+            ct.scatter(v_scales_ptr, (sc_bh, sc_s), v_sc)
+        else:
+            v_sc64 = ct.maximum(
+                ct.truediv(
+                    ct.astype(ct.max(ct.abs(v_4d)), ct.float64),
+                    448.0,
+                    rounding_mode=ct.RoundingMode.RN,
+                ),
+                1.0e-6,
+            )
+            v_inv = ct.astype(ct.truediv(1.0, v_sc64, rounding_mode=ct.RoundingMode.RN), ct.float32)
+            v_sc = ct.astype(v_sc64, ct.float32)
+            vq = ct.astype(ct.maximum(ct.minimum(v_4d * v_inv, 448.0), -448.0), v_pool_ptr.dtype)
+            ct.scatter(v_pool_ptr, (bh_kv, phys_slot, p_idx, d_4d), vq, mask=d_mask)
+            ct.scatter(v_scales_ptr, (sc_b, sc_s), ct.reshape(v_sc, (1, 1)))
 
 
 def apply_rope_qk_kv_write_pos(
@@ -485,6 +532,17 @@ def apply_rope_qk_kv_write_pos(
     bt_2d = block_table.view(bsz, -1)
 
     if k_scales is not None and v_scales is not None and k_pool.dtype == torch.float8_e4m3fn:
+        per_head = 1 if k_scales.ndim == 3 else 0
+        k_sc_2d = (
+            k_scales.view(pool_rows * n_kv_heads, total_slots)
+            if per_head == 1
+            else k_scales.view(pool_rows, total_slots)
+        )
+        v_sc_2d = (
+            v_scales.view(pool_rows * n_kv_heads, total_slots)
+            if per_head == 1
+            else v_scales.view(pool_rows, total_slots)
+        )
         ct.launch(
             torch.cuda.current_stream(),
             (n_q_heads + 2, bsz, 1),
@@ -498,14 +556,15 @@ def apply_rope_qk_kv_write_pos(
                 q_out_3d,
                 k_pool_4d,
                 v_pool_4d,
-                k_scales.view(pool_rows, total_slots),
-                v_scales.view(pool_rows, total_slots),
+                k_sc_2d,
+                v_sc_2d,
                 int(half_d),
                 n_q_heads,
                 n_kv_heads,
                 block_size,
                 half_d_pad,
                 1 if shared_pool else 0,
+                per_head,
             ),
         )
         return q_out.view(bsz, n_q_heads, 1, head_dim)
