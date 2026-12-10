@@ -1,0 +1,54 @@
+{
+  "phase": "phase30",
+  "target_version": "5.2.0",
+  "worktree": "/var/tmp/arrhat_models/cutile_forge_p30",
+  "branch": "phase30-v5.2.0",
+  "base_release": {
+    "tag": "v5.1.0",
+    "base_commit_sha": "d44ad0b0e69a98c07563d3d6e721b4a311339e47",
+    "tag_object_sha": "ed31fba2e8d0c6ba6fd50fedcf4641ec33a5699a",
+    "workflows": {
+      "CI": {
+        "run_id": 48523675033,
+        "conclusion": "success",
+        "url": "https://github.com/samudragupto/cutile-forge/actions/runs/48523675033"
+      },
+      "Validation Schema & Reports": {
+        "run_id": 48523675136,
+        "conclusion": "success",
+        "url": "https://github.com/samudragupto/cutile-forge/actions/runs/48523675136"
+      },
+      "Release": {
+        "run_id": 48523676604,
+        "conclusion": "success",
+        "url": "https://github.com/samudragupto/cutile-forge/actions/runs/48523676604"
+      }
+    },
+    "orig_worktree_kv_cache_reverted": true,
+    "orig_worktree_clean": true
+  },
+  "inherited_open_items": [
+    {
+      "id": "phase22_root_cause",
+      "status": "OPEN / UNRESOLVED (since v3.7.1)",
+      "target_task": "A2"
+    },
+    {
+      "id": "mixtral_bisect",
+      "status": "OPEN (v3.9.0 6fca871 -> v4.0.0 ed53d3b)",
+      "target_task": "A2"
+    },
+    {
+      "id": "fp8_kv_256_token_parity",
+      "status": "OPEN / FAIL (29G Qwen2.5-0.5B hel_0_mid_53: 80/1280 mismatches)",
+      "target_task": "A1"
+    },
+    {
+      "id": "fp8_attention_margin_distribution",
+      "status": "OPEN (since Phase 25)",
+      "target_task": "A3"
+    }
+  ],
+  "immutable_artifacts_policy": "All frozen files, pre-registered thresholds, and Phase 24/25/26/28/29 artifacts remain immutable; git diff reported at each STOP.",
+  "hardware": "NVIDIA GeForce RTX 5090 (sm_120, single-GPU)"
+}
