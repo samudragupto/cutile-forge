@@ -1,0 +1,510 @@
+{
+  "model": "Qwen/Qwen2.5-0.5B",
+  "commit": "d3d79c6eb61b344884a4970a7e3c0d1da0c6f4db",
+  "candidates": [
+    {
+      "mode": "baseline_fp16",
+      "description": "FP16 reference KV baseline",
+      "cached_vs_uncached_partial_mm_of_1280": 0,
+      "cached_vs_uncached_ident_mm_of_1280": 0,
+      "cached_vs_uncached_total_mm": 0,
+      "match_rate_5x256_pct": 100.0,
+      "vs_fp16_cold_mm_of_1280": 0,
+      "min_prefill_cosine": 0.99999795,
+      "max_prefill_abs_diff": 0.031563,
+      "bytes_per_tok_qwen": 512.0,
+      "bytes_per_tok_mistral": 4096.0,
+      "decode_b16_s2048_tok_s": {
+        "n": 5,
+        "raw": [
+          7006.81,
+          7022.5,
+          7015.83,
+          5692.68,
+          5711.73
+        ],
+        "median": 7006.81,
+        "mean": 6489.91,
+        "std": 719.13,
+        "ci95_low": 5597.0,
+        "ci95_high": 7382.83
+      },
+      "peak_vram_mb": 2014.76,
+      "eval_path": "Native CUDA Graph",
+      "gate_0_mm_passed": true,
+      "per_prompt": [
+        {
+          "prompt_id": "hel_0_mid_53",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_1_exact_64",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_2_mid_137",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_3_exact_256",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_4_mid_311",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        }
+      ]
+    },
+    {
+      "mode": "baseline_fp8_per_token",
+      "description": "Current FP8 per_token + FP16 mma cast",
+      "cached_vs_uncached_partial_mm_of_1280": 40,
+      "cached_vs_uncached_ident_mm_of_1280": 40,
+      "cached_vs_uncached_total_mm": 80,
+      "match_rate_5x256_pct": 96.875,
+      "vs_fp16_cold_mm_of_1280": 230,
+      "min_prefill_cosine": 0.99979923,
+      "max_prefill_abs_diff": 0.394063,
+      "bytes_per_tok_qwen": 264.0,
+      "bytes_per_tok_mistral": 2056.0,
+      "decode_b16_s2048_tok_s": {
+        "n": 5,
+        "raw": [
+          5139.04,
+          5140.97,
+          5194.72,
+          5197.33,
+          5192.99
+        ],
+        "median": 5192.99,
+        "mean": 5173.01,
+        "std": 30.18,
+        "ci95_low": 5135.54,
+        "ci95_high": 5210.48
+      },
+      "peak_vram_mb": 2575.75,
+      "eval_path": "Native CUDA Graph",
+      "gate_0_mm_passed": false,
+      "per_prompt": [
+        {
+          "prompt_id": "hel_0_mid_53",
+          "partial_mm": 40,
+          "ident_mm": 40,
+          "vs_fp16_cold_mm": 230
+        },
+        {
+          "prompt_id": "hel_1_exact_64",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_2_mid_137",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_3_exact_256",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_4_mid_311",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        }
+      ]
+    },
+    {
+      "mode": "cand_a_per_block",
+      "description": "(a) Per-block (16-tok) FP8 scales",
+      "cached_vs_uncached_partial_mm_of_1280": 0,
+      "cached_vs_uncached_ident_mm_of_1280": 0,
+      "cached_vs_uncached_total_mm": 0,
+      "match_rate_5x256_pct": 100.0,
+      "vs_fp16_cold_mm_of_1280": 253,
+      "min_prefill_cosine": 0.99999795,
+      "max_prefill_abs_diff": 0.031563,
+      "bytes_per_tok_qwen": 256.5,
+      "bytes_per_tok_mistral": 2048.5,
+      "decode_b16_s2048_tok_s": {
+        "n": 5,
+        "raw": [
+          300.96,
+          302.07,
+          298.68,
+          300.49,
+          298.37
+        ],
+        "median": 300.49,
+        "mean": 300.11,
+        "std": 1.56,
+        "ci95_low": 298.17,
+        "ci95_high": 302.05
+      },
+      "peak_vram_mb": 3371.17,
+      "eval_path": "Eager prototype patch (ungraphed)",
+      "gate_0_mm_passed": true,
+      "per_prompt": [
+        {
+          "prompt_id": "hel_0_mid_53",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 253
+        },
+        {
+          "prompt_id": "hel_1_exact_64",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_2_mid_137",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_3_exact_256",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_4_mid_311",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        }
+      ]
+    },
+    {
+      "mode": "cand_b_fp32_accum",
+      "description": "(b) Pure FP32 QK^T & P*V with FP8 per_token KV",
+      "cached_vs_uncached_partial_mm_of_1280": 191,
+      "cached_vs_uncached_ident_mm_of_1280": 191,
+      "cached_vs_uncached_total_mm": 382,
+      "match_rate_5x256_pct": 85.0781,
+      "vs_fp16_cold_mm_of_1280": 226,
+      "min_prefill_cosine": 0.99666412,
+      "max_prefill_abs_diff": 1.297918,
+      "bytes_per_tok_qwen": 264.0,
+      "bytes_per_tok_mistral": 2056.0,
+      "decode_b16_s2048_tok_s": {
+        "n": 5,
+        "raw": [
+          285.95,
+          283.73,
+          287.01,
+          282.65,
+          286.53
+        ],
+        "median": 285.95,
+        "mean": 285.18,
+        "std": 1.89,
+        "ci95_low": 282.83,
+        "ci95_high": 287.52
+      },
+      "peak_vram_mb": 3978.78,
+      "eval_path": "Eager prototype patch (ungraphed)",
+      "gate_0_mm_passed": false,
+      "per_prompt": [
+        {
+          "prompt_id": "hel_0_mid_53",
+          "partial_mm": 191,
+          "ident_mm": 191,
+          "vs_fp16_cold_mm": 226
+        },
+        {
+          "prompt_id": "hel_1_exact_64",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_2_mid_137",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_3_exact_256",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_4_mid_311",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        }
+      ]
+    },
+    {
+      "mode": "cand_c1_per_head",
+      "description": "(c1) Per-(head, token) FP8 scales",
+      "cached_vs_uncached_partial_mm_of_1280": 0,
+      "cached_vs_uncached_ident_mm_of_1280": 0,
+      "cached_vs_uncached_total_mm": 0,
+      "match_rate_5x256_pct": 100.0,
+      "vs_fp16_cold_mm_of_1280": 253,
+      "min_prefill_cosine": 0.99999795,
+      "max_prefill_abs_diff": 0.031563,
+      "bytes_per_tok_qwen": 272.0,
+      "bytes_per_tok_mistral": 2112.0,
+      "decode_b16_s2048_tok_s": {
+        "n": 5,
+        "raw": [
+          393.21,
+          396.03,
+          390.0,
+          395.63,
+          397.0
+        ],
+        "median": 395.63,
+        "mean": 394.38,
+        "std": 2.81,
+        "ci95_low": 390.88,
+        "ci95_high": 397.87
+      },
+      "peak_vram_mb": 4727.91,
+      "eval_path": "Eager prototype patch (ungraphed)",
+      "gate_0_mm_passed": true,
+      "per_prompt": [
+        {
+          "prompt_id": "hel_0_mid_53",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 253
+        },
+        {
+          "prompt_id": "hel_1_exact_64",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_2_mid_137",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_3_exact_256",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_4_mid_311",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        }
+      ]
+    },
+    {
+      "mode": "cand_c2_subvec16",
+      "description": "(c2) Per-(head, token, subvec-16) FP8 scales",
+      "cached_vs_uncached_partial_mm_of_1280": 195,
+      "cached_vs_uncached_ident_mm_of_1280": 195,
+      "cached_vs_uncached_total_mm": 390,
+      "match_rate_5x256_pct": 84.7656,
+      "vs_fp16_cold_mm_of_1280": 226,
+      "min_prefill_cosine": 0.99999795,
+      "max_prefill_abs_diff": 0.031563,
+      "bytes_per_tok_qwen": 320.0,
+      "bytes_per_tok_mistral": 2560.0,
+      "decode_b16_s2048_tok_s": {
+        "n": 5,
+        "raw": [
+          376.98,
+          383.26,
+          384.2,
+          378.08,
+          381.67
+        ],
+        "median": 381.67,
+        "mean": 380.84,
+        "std": 3.18,
+        "ci95_low": 376.89,
+        "ci95_high": 384.78
+      },
+      "peak_vram_mb": 5523.31,
+      "eval_path": "Eager prototype patch (ungraphed)",
+      "gate_0_mm_passed": false,
+      "per_prompt": [
+        {
+          "prompt_id": "hel_0_mid_53",
+          "partial_mm": 195,
+          "ident_mm": 195,
+          "vs_fp16_cold_mm": 226
+        },
+        {
+          "prompt_id": "hel_1_exact_64",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_2_mid_137",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_3_exact_256",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_4_mid_311",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        }
+      ]
+    },
+    {
+      "mode": "cand_d_fp8k_fp16v",
+      "description": "(d) Mixed FP8 per_token K + FP16 V",
+      "cached_vs_uncached_partial_mm_of_1280": 196,
+      "cached_vs_uncached_ident_mm_of_1280": 196,
+      "cached_vs_uncached_total_mm": 392,
+      "match_rate_5x256_pct": 84.6875,
+      "vs_fp16_cold_mm_of_1280": 226,
+      "min_prefill_cosine": 0.99999795,
+      "max_prefill_abs_diff": 0.031563,
+      "bytes_per_tok_qwen": 388.0,
+      "bytes_per_tok_mistral": 3076.0,
+      "decode_b16_s2048_tok_s": {
+        "n": 5,
+        "raw": [
+          598.48,
+          600.36,
+          600.71,
+          580.43,
+          602.82
+        ],
+        "median": 600.36,
+        "mean": 596.56,
+        "std": 9.15,
+        "ci95_low": 585.2,
+        "ci95_high": 607.92
+      },
+      "peak_vram_mb": 6318.7,
+      "eval_path": "Eager prototype patch (ungraphed)",
+      "gate_0_mm_passed": false,
+      "per_prompt": [
+        {
+          "prompt_id": "hel_0_mid_53",
+          "partial_mm": 196,
+          "ident_mm": 196,
+          "vs_fp16_cold_mm": 226
+        },
+        {
+          "prompt_id": "hel_1_exact_64",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_2_mid_137",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_3_exact_256",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_4_mid_311",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        }
+      ]
+    },
+    {
+      "mode": "cand_d_alt_fp16k_fp8v",
+      "description": "(d_alt) Mixed FP16 K + FP8 per_token V",
+      "cached_vs_uncached_partial_mm_of_1280": 2,
+      "cached_vs_uncached_ident_mm_of_1280": 2,
+      "cached_vs_uncached_total_mm": 4,
+      "match_rate_5x256_pct": 99.8438,
+      "vs_fp16_cold_mm_of_1280": 0,
+      "min_prefill_cosine": 0.99999795,
+      "max_prefill_abs_diff": 0.031563,
+      "bytes_per_tok_qwen": 388.0,
+      "bytes_per_tok_mistral": 3076.0,
+      "decode_b16_s2048_tok_s": {
+        "n": 5,
+        "raw": [
+          596.21,
+          598.36,
+          599.03,
+          584.08,
+          602.56
+        ],
+        "median": 598.36,
+        "mean": 596.05,
+        "std": 7.07,
+        "ci95_low": 587.27,
+        "ci95_high": 604.83
+      },
+      "peak_vram_mb": 7114.1,
+      "eval_path": "Eager prototype patch (ungraphed)",
+      "gate_0_mm_passed": false,
+      "per_prompt": [
+        {
+          "prompt_id": "hel_0_mid_53",
+          "partial_mm": 2,
+          "ident_mm": 2,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_1_exact_64",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_2_mid_137",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_3_exact_256",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        },
+        {
+          "prompt_id": "hel_4_mid_311",
+          "partial_mm": 0,
+          "ident_mm": 0,
+          "vs_fp16_cold_mm": 0
+        }
+      ]
+    }
+  ]
+}
