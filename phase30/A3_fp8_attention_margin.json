@@ -1,0 +1,228 @@
+{
+  "task": "Phase 30 A3: 32L 32K FP8 vs FP16 attention margin distribution",
+  "commit": "88843052d4bf9c7f2250016708180d08b5b647c3",
+  "hardware": "NVIDIA GeForce RTX 5090 (sm_120, single-GPU)",
+  "workload": {
+    "num_layers": 32,
+    "num_kv_heads": 8,
+    "head_dim": 128,
+    "num_q_heads": 32,
+    "seq_len": 32768,
+    "num_splits": 32,
+    "block_size": 16,
+    "causal": false,
+    "sessions_per_dtype": 3,
+    "warmup_iters_per_session": 3,
+    "timed_runs_per_session": 7,
+    "total_runs_per_dtype": 21
+  },
+  "imported_paths_verified": [
+    "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py"
+  ],
+  "watched_file_sha256": {
+    "cutile_forge/kernels/attention_gqa.py": "11accb20f24812519ca8fd178f304b4b2273d0a10ea97c2a0449c8878ce1cfe5",
+    "cutile_forge/runtime/native_kv_cache.py": "17ed7c0a61a22cea31e61a5bd14b3f847710dad6164e159a5b9888ab22168871"
+  },
+  "fp8_e4m3fn": {
+    "n": 21,
+    "sessions": 3,
+    "runs_per_session": 7,
+    "bytes_per_token": 2056.0,
+    "raw_sessions": [
+      {
+        "kv_dtype": "fp8_e4m3fn",
+        "session_idx": 1,
+        "imported_cutile_forge_path": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+        "bytes_per_token": 2056.0,
+        "runs_ms": [
+          3.8321,
+          3.8287,
+          3.8241,
+          3.818,
+          3.8242,
+          3.8287,
+          3.8161
+        ]
+      },
+      {
+        "kv_dtype": "fp8_e4m3fn",
+        "session_idx": 2,
+        "imported_cutile_forge_path": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+        "bytes_per_token": 2056.0,
+        "runs_ms": [
+          3.832,
+          3.8305,
+          3.8305,
+          3.8243,
+          3.8287,
+          3.8297,
+          3.8278
+        ]
+      },
+      {
+        "kv_dtype": "fp8_e4m3fn",
+        "session_idx": 3,
+        "imported_cutile_forge_path": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+        "bytes_per_token": 2056.0,
+        "runs_ms": [
+          3.8242,
+          3.8233,
+          3.8238,
+          3.8235,
+          3.8238,
+          3.8194,
+          3.8157
+        ]
+      }
+    ],
+    "raw_21": [
+      3.8321,
+      3.8287,
+      3.8241,
+      3.818,
+      3.8242,
+      3.8287,
+      3.8161,
+      3.832,
+      3.8305,
+      3.8305,
+      3.8243,
+      3.8287,
+      3.8297,
+      3.8278,
+      3.8242,
+      3.8233,
+      3.8238,
+      3.8235,
+      3.8238,
+      3.8194,
+      3.8157
+    ],
+    "median_ms": 3.8242,
+    "mean_ms": 3.8252,
+    "std_ms": 0.0049,
+    "min_ms": 3.8157,
+    "max_ms": 3.8321,
+    "ci95_low_ms": 3.8229,
+    "ci95_high_ms": 3.8274,
+    "p95_ms": 3.832,
+    "p99_ms": 3.8321,
+    "skewness": {
+      "g1_unadjusted": -0.43338,
+      "G1_sample_adjusted": -0.467455
+    }
+  },
+  "fp16": {
+    "n": 21,
+    "sessions": 3,
+    "runs_per_session": 7,
+    "bytes_per_token": 4096.0,
+    "raw_sessions": [
+      {
+        "kv_dtype": "fp16",
+        "session_idx": 1,
+        "imported_cutile_forge_path": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+        "bytes_per_token": 4096.0,
+        "runs_ms": [
+          3.8516,
+          3.8467,
+          3.8483,
+          3.8491,
+          3.8493,
+          3.8502,
+          3.8611
+        ]
+      },
+      {
+        "kv_dtype": "fp16",
+        "session_idx": 2,
+        "imported_cutile_forge_path": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+        "bytes_per_token": 4096.0,
+        "runs_ms": [
+          3.8496,
+          3.86,
+          3.8557,
+          3.8519,
+          3.8678,
+          3.8391,
+          3.8418
+        ]
+      },
+      {
+        "kv_dtype": "fp16",
+        "session_idx": 3,
+        "imported_cutile_forge_path": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+        "bytes_per_token": 4096.0,
+        "runs_ms": [
+          3.8432,
+          3.8538,
+          3.8452,
+          3.8336,
+          3.862,
+          3.8396,
+          3.856
+        ]
+      }
+    ],
+    "raw_21": [
+      3.8516,
+      3.8467,
+      3.8483,
+      3.8491,
+      3.8493,
+      3.8502,
+      3.8611,
+      3.8496,
+      3.86,
+      3.8557,
+      3.8519,
+      3.8678,
+      3.8391,
+      3.8418,
+      3.8432,
+      3.8538,
+      3.8452,
+      3.8336,
+      3.862,
+      3.8396,
+      3.856
+    ],
+    "median_ms": 3.8496,
+    "mean_ms": 3.8503,
+    "std_ms": 0.0084,
+    "min_ms": 3.8336,
+    "max_ms": 3.8678,
+    "ci95_low_ms": 3.8464,
+    "ci95_high_ms": 3.8541,
+    "p95_ms": 3.862,
+    "p99_ms": 3.8666,
+    "skewness": {
+      "g1_unadjusted": 0.104316,
+      "G1_sample_adjusted": 0.112518
+    }
+  },
+  "fp8_vs_fp16_comparison": {
+    "mean_delta_ms": -0.0251,
+    "median_delta_ms": -0.0254,
+    "mean_overhead_pct": -0.65,
+    "median_overhead_pct": -0.66,
+    "fp16_over_fp8_mean_ratio": 1.0066
+  },
+  "frozen_gate_evaluation": {
+    "frozen_gate_ms": 3.86,
+    "rule": "Strict per-run check: if any run > 3.86 ms -> FAIL",
+    "runs_exceeding_3_86_ms": [],
+    "exceed_count": 0,
+    "median_le_3_86": true,
+    "ci95_high_le_3_86": true,
+    "headroom_median_ms": 0.0358,
+    "headroom_max_ms": 0.0279,
+    "verdict": "PASS"
+  },
+  "preregistered_revision_proposal": {
+    "formula": "ceil((p99_empirical * 1.10) * 100) / 100",
+    "rationale": "Pre-registered before data collection: if any run among N=21 (7 runs x 3 fresh CUDA sessions) exceeds the frozen 3.86 ms ceiling or CI95_high exceeds 3.86 ms, record FAIL on the frozen gate and propose a revised ceiling equal to the empirical 99th percentile plus a 10% headroom margin to accommodate GPU clock/thermal and process-restart tail variance.",
+    "applied": false,
+    "proposed_revised_gate_ms": 4.22
+  }
+}
