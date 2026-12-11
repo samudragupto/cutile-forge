@@ -1,0 +1,1625 @@
+{
+  "task": "Phase 30 A4: Numerical correctness & frozen-15 regression rerun",
+  "base_commit_sha": "d44ad0b0e69a98c07563d3d6e721b4a311339e47",
+  "evaluated_commit": "67ebd38863e832f5faba9b737ac0637b4ad02f48",
+  "a1_fix_commit": "58173a240a2000140152b4dcfeb46a2214dac540",
+  "a2_evaluated_commit": "88843052d4bf9c7f2250016708180d08b5b647c3",
+  "code_diff_vs_a3_cutile_forge_bytes": 0,
+  "code_diff_vs_a1_fix_cutile_forge_bytes": 0,
+  "hardware": "NVIDIA GeForce RTX 5090 (sm_120, single-GPU)",
+  "regress_full": {
+    "tier": "full",
+    "commit": "67ebd38863e832f5faba9b737ac0637b4ad02f48",
+    "hardware_id": "NVIDIA GeForce RTX 5090 (sm_120)",
+    "contended": false,
+    "timestamp_utc": "2026-12-11T10:20:25.960449+00:00",
+    "results": [
+      {
+        "category": "Dense decoder",
+        "model": "Mistral-7B",
+        "checkpoint": "/home/arrhat/models/mistral_7b_4bit",
+        "reference_impl": "Mistral7B(backend='pytorch', GPTQ-32L)",
+        "layers_evaluated": 32,
+        "status": "PASS",
+        "weight_source": "real-checkpoint",
+        "native_execution": true,
+        "failing_check": null,
+        "metrics": {
+          "logit_cos_sim": 1.0,
+          "max_abs_diff": 0.0244,
+          "ppl_cutile": 5.1475,
+          "ppl_ref": 5.1473,
+          "ppl_tokens": 512,
+          "greedy_exact_matches": 5,
+          "greedy_total_prompts": 5,
+          "greedy_tokens_per_prompt": 256,
+          "greedy_tok_match_pct": 100.0,
+          "decode_med_tok_s": 243.52,
+          "decode_min_tok_s": 233.89,
+          "decode_max_tok_s": 248.28
+        },
+        "gates": [
+          {
+            "gate_name": "logit_cos_sim",
+            "raw_value": 0.9999995231628418,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "ppl_rel_diff",
+            "raw_value": 2.896827693329674e-05,
+            "comparator": "<=",
+            "threshold": 0.01,
+            "passed": true
+          },
+          {
+            "gate_name": "greedy_exact_matches",
+            "raw_value": 5.0,
+            "comparator": "==",
+            "threshold": 5.0,
+            "passed": true
+          }
+        ],
+        "notes": "NativeModelRuntime zero-ATen CUDA Graph decode + SWA=4096",
+        "diagnostics": {
+          "greedy_mismatches": []
+        }
+      },
+      {
+        "category": "Small decoder",
+        "model": "Qwen2.5-0.5B",
+        "checkpoint": "Qwen/Qwen2.5-0.5B",
+        "reference_impl": "transformers==5.23.0 (AutoModelForCausalLM)",
+        "layers_evaluated": 24,
+        "status": "FAIL",
+        "weight_source": "real-checkpoint",
+        "native_execution": true,
+        "failing_check": "greedy_exact_matches=4.0 (== 5.0)",
+        "metrics": {
+          "logit_cos_sim": 0.999997,
+          "max_abs_diff": 0.0366,
+          "ppl_cutile": 12.9381,
+          "ppl_ref": 12.9413,
+          "ppl_tokens": 492,
+          "greedy_exact_matches": 4,
+          "greedy_total_prompts": 5,
+          "greedy_tokens_per_prompt": 256,
+          "greedy_tok_match_pct": 99.92,
+          "prefill_512_med_ms": 5.95
+        },
+        "gates": [
+          {
+            "gate_name": "logit_cos_sim",
+            "raw_value": 0.9999974966049194,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "ppl_rel_diff",
+            "raw_value": 0.0002510232521837972,
+            "comparator": "<=",
+            "threshold": 0.01,
+            "passed": true
+          },
+          {
+            "gate_name": "greedy_exact_matches",
+            "raw_value": 4.0,
+            "comparator": "==",
+            "threshold": 5.0,
+            "passed": false
+          }
+        ],
+        "notes": "UnifiedModelExecutor executes native CuTile FlashAttention + RoPE + GEMM + RMSNorm + SiLU",
+        "diagnostics": {
+          "greedy_mismatches": [
+            {
+              "prompt_idx": 0,
+              "first_divergence_step": 97,
+              "ref_top1_token_id": 36195,
+              "ref_top2_token_id": 11392,
+              "cu_top1_token_id": 36195,
+              "cu_top2_token_id": 11392,
+              "ref_top1_logit": 24.234375,
+              "ref_top2_logit": 24.21875,
+              "ref_margin": 0.015625,
+              "cu_top1_logit": 24.21875,
+              "cu_top2_logit": 24.21875,
+              "cu_margin": 0.0,
+              "dtype": "float16",
+              "ulp_at_logit": 0.015625,
+              "ref_margin_ulps": 1.0,
+              "cu_margin_ulps": 0.0,
+              "delta_on_ref_top1": -0.015625,
+              "delta_on_cu_top1": -0.015625,
+              "inter_runtime_delta_ulps": 1.0,
+              "classification": "ONE_SIDED_TIE",
+              "cu_logits_source": "UnifiedModelExecutor.forward(step_logits)",
+              "ref_logits_source": "HF AutoModelForCausalLM.forward(full_seq)"
+            }
+          ]
+        }
+      },
+      {
+        "category": "MoE",
+        "model": "Mixtral-8x7B",
+        "checkpoint": "/var/tmp/arrhat_models/mixtral_8x7b_4bit",
+        "reference_impl": "Mistral7B(backend='pytorch', 32L)",
+        "layers_evaluated": 32,
+        "status": "FAIL",
+        "weight_source": "real-checkpoint",
+        "native_execution": true,
+        "failing_check": "greedy_exact_matches=3.0 (== 5.0)",
+        "metrics": {
+          "logit_cos_sim": 0.999995,
+          "max_abs_diff": 0.0566,
+          "ppl_cutile": 4.3484,
+          "ppl_ref": 4.3427,
+          "ppl_tokens": 512,
+          "greedy_exact_matches": 3,
+          "greedy_total_prompts": 5,
+          "greedy_tokens_per_prompt": 256,
+          "greedy_tok_match_pct": 99.84,
+          "decode_med_tok_s": 133.18,
+          "decode_min_tok_s": 122.65,
+          "decode_max_tok_s": 134.65
+        },
+        "gates": [
+          {
+            "gate_name": "logit_cos_sim",
+            "raw_value": 0.9999945759773254,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "ppl_rel_diff",
+            "raw_value": 0.0013126397806521456,
+            "comparator": "<=",
+            "threshold": 0.01,
+            "passed": true
+          },
+          {
+            "gate_name": "greedy_exact_matches",
+            "raw_value": 3.0,
+            "comparator": "==",
+            "threshold": 5.0,
+            "passed": false
+          }
+        ],
+        "notes": "32L HBM GPTQ + native CuTile cutile_moe_router_topk",
+        "diagnostics": {
+          "greedy_mismatches": [
+            {
+              "prompt_idx": 1,
+              "first_divergence_step": 45,
+              "ref_top1_token_id": 661,
+              "ref_top2_token_id": 415,
+              "cu_top1_token_id": 661,
+              "cu_top2_token_id": 415,
+              "ref_top1_logit": 22.578125,
+              "ref_top2_logit": 22.5625,
+              "ref_margin": 0.015625,
+              "cu_top1_logit": 22.546875,
+              "cu_top2_logit": 22.546875,
+              "cu_margin": 0.0,
+              "dtype": "float16",
+              "ulp_at_logit": 0.015625,
+              "ref_margin_ulps": 1.0,
+              "cu_margin_ulps": 0.0,
+              "delta_on_ref_top1": -0.03125,
+              "delta_on_cu_top1": -0.03125,
+              "inter_runtime_delta_ulps": 2.0,
+              "classification": "ONE_SIDED_TIE",
+              "cu_logits_source": "Mistral7B.forward(kv_cache=PagedKVCache,backend='cutile',last_token_only=True)",
+              "ref_logits_source": "Mistral7B.forward(kv_cache=None,backend='pytorch')"
+            },
+            {
+              "prompt_idx": 3,
+              "first_divergence_step": 255,
+              "ref_top1_token_id": 17334,
+              "ref_top2_token_id": 30759,
+              "cu_top1_token_id": 2,
+              "cu_top2_token_id": 30759,
+              "ref_top1_logit": 9.7890625,
+              "ref_top2_logit": 9.203125,
+              "ref_margin": 0.5859375,
+              "cu_top1_logit": 10.0078125,
+              "cu_top2_logit": 8.53125,
+              "cu_margin": 1.4765625,
+              "dtype": "float16",
+              "ulp_at_logit": 0.0078125,
+              "ref_margin_ulps": 75.0,
+              "cu_margin_ulps": 189.0,
+              "delta_on_ref_top1": -1.75,
+              "delta_on_cu_top1": 0.921875,
+              "inter_runtime_delta_ulps": 224.0,
+              "classification": "SUBSTANTIVE_DIVERGENCE",
+              "cu_logits_source": "Mistral7B.forward(kv_cache=PagedKVCache,backend='cutile',last_token_only=True)",
+              "ref_logits_source": "Mistral7B.forward(kv_cache=None,backend='pytorch')"
+            }
+          ]
+        }
+      },
+      {
+        "category": "Vision",
+        "model": "SigLIP ViT-B/16",
+        "checkpoint": "google/siglip-base-patch16-224",
+        "reference_impl": "transformers==5.23.0 (SiglipVisionModel)",
+        "layers_evaluated": 12,
+        "status": "FAIL",
+        "weight_source": "real-checkpoint",
+        "native_execution": true,
+        "failing_check": "max_abs_diff=0.125 (< 0.05)",
+        "metrics": {
+          "emb_cos_sim": 0.999979,
+          "max_abs_diff": 0.125
+        },
+        "gates": [
+          {
+            "gate_name": "emb_cos_sim",
+            "raw_value": 0.9999792575836182,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "max_abs_diff",
+            "raw_value": 0.125,
+            "comparator": "<",
+            "threshold": 0.05,
+            "passed": false
+          }
+        ],
+        "notes": "UnifiedModelExecutor executes native CuTile patch GEMM, LayerNorm, bidirectional FlashAttention, GELU"
+      },
+      {
+        "category": "Audio",
+        "model": "Whisper-Tiny",
+        "checkpoint": "openai/whisper-tiny",
+        "reference_impl": "transformers==5.23.0 (WhisperModel.encoder)",
+        "layers_evaluated": 4,
+        "status": "FAIL",
+        "weight_source": "real-checkpoint",
+        "native_execution": true,
+        "failing_check": "max_abs_diff=0.3134765625 (< 0.1)",
+        "metrics": {
+          "emb_cos_sim": 0.999996,
+          "max_abs_diff": 0.31348
+        },
+        "gates": [
+          {
+            "gate_name": "emb_cos_sim",
+            "raw_value": 0.9999958276748657,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "max_abs_diff",
+            "raw_value": 0.3134765625,
+            "comparator": "<",
+            "threshold": 0.1,
+            "passed": false
+          }
+        ],
+        "notes": "UnifiedModelExecutor executes native CuTile Conv1d(via cutile_conv2d), LayerNorm, bidirectional FlashAttention, GELU"
+      },
+      {
+        "category": "Multimodal",
+        "model": "LLaVA-1.5",
+        "checkpoint": "llava-hf/llava-1.5-7b-hf",
+        "reference_impl": "transformers==5.23.0 (LlavaForConditionalGeneration)",
+        "layers_evaluated": 55,
+        "status": "PASS",
+        "weight_source": "real-checkpoint",
+        "native_execution": true,
+        "failing_check": null,
+        "metrics": {
+          "logit_cos_sim": 1.0,
+          "max_abs_diff": 0.0156,
+          "greedy_exact_matches": 1,
+          "greedy_total_prompts": 1,
+          "greedy_tokens_per_prompt": 16,
+          "greedy_tok_match_pct": 100.0
+        },
+        "gates": [
+          {
+            "gate_name": "logit_cos_sim",
+            "raw_value": 0.9999998211860657,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "greedy_token_matches",
+            "raw_value": 16.0,
+            "comparator": "==",
+            "threshold": 16.0,
+            "passed": true
+          }
+        ],
+        "notes": "UnifiedModelExecutor executes native CuTile CLIP ViT + QuickGELU + 2L GELU proj + 32L Llama attention/MLP"
+      },
+      {
+        "category": "Diffusion",
+        "model": "DiT-XL/2",
+        "checkpoint": "facebook/DiT-XL-2-256",
+        "reference_impl": "diffusers==0.43.0 (DiTTransformer2DModel)",
+        "layers_evaluated": 28,
+        "status": "PASS",
+        "weight_source": "real-checkpoint",
+        "native_execution": true,
+        "failing_check": null,
+        "metrics": {
+          "output_cos_sim": 0.999999,
+          "max_abs_diff": 0.00439
+        },
+        "gates": [
+          {
+            "gate_name": "output_cos_sim",
+            "raw_value": 0.9999986290931702,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "max_abs_diff",
+            "raw_value": 0.00439453125,
+            "comparator": "<",
+            "threshold": 0.05,
+            "passed": true
+          }
+        ],
+        "notes": "User-approved DiT-XL/2-256; UnifiedModelExecutor executes native CuTile LayerNorm, patch GEMM, d=72 FlashAttention"
+      },
+      {
+        "category": "Large decoder",
+        "model": "Llama-2-70B",
+        "checkpoint": "/var/tmp/arrhat_models/llama_70b_4bit",
+        "reference_impl": "Mistral7B(backend='pytorch', 80L)",
+        "layers_evaluated": 80,
+        "status": "FAIL",
+        "weight_source": "real-checkpoint",
+        "native_execution": true,
+        "failing_check": "greedy_exact_matches=4.0 (== 5.0)",
+        "metrics": {
+          "logit_cos_sim": 0.999998,
+          "max_abs_diff": 0.0254,
+          "ppl_cutile": 4.8154,
+          "ppl_ref": 4.8143,
+          "ppl_tokens": 512,
+          "greedy_exact_matches": 4,
+          "greedy_total_prompts": 5,
+          "greedy_tokens_per_prompt": 256,
+          "greedy_tok_match_pct": 99.92,
+          "decode_med_tok_s": 3.9,
+          "decode_min_tok_s": 3.84,
+          "decode_max_tok_s": 3.9
+        },
+        "gates": [
+          {
+            "gate_name": "logit_cos_sim",
+            "raw_value": 0.9999979734420776,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "ppl_rel_diff",
+            "raw_value": 0.00023808928998998453,
+            "comparator": "<=",
+            "threshold": 0.01,
+            "passed": true
+          },
+          {
+            "gate_name": "greedy_exact_matches",
+            "raw_value": 4.0,
+            "comparator": "==",
+            "threshold": 5.0,
+            "passed": false
+          }
+        ],
+        "notes": "80L GPTQ Stage -1 PCIe streaming (55 HBM + 25 DDR5)",
+        "diagnostics": {
+          "greedy_mismatches": [
+            {
+              "prompt_idx": 2,
+              "first_divergence_step": 124,
+              "ref_top1_token_id": 373,
+              "ref_top2_token_id": 322,
+              "cu_top1_token_id": 373,
+              "cu_top2_token_id": 322,
+              "ref_top1_logit": 20.3125,
+              "ref_top2_logit": 20.3125,
+              "ref_margin": 0.0,
+              "cu_top1_logit": 20.328125,
+              "cu_top2_logit": 20.3125,
+              "cu_margin": 0.015625,
+              "dtype": "float16",
+              "ulp_at_logit": 0.015625,
+              "ref_margin_ulps": 0.0,
+              "cu_margin_ulps": 1.0,
+              "delta_on_ref_top1": 0.015625,
+              "delta_on_cu_top1": 0.015625,
+              "inter_runtime_delta_ulps": 1.0,
+              "classification": "ONE_SIDED_TIE",
+              "cu_logits_source": "Mistral7B.forward(kv_cache=PagedKVCache,backend='cutile',last_token_only=True)",
+              "ref_logits_source": "Mistral7B.forward(kv_cache=None,backend='pytorch')"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "heldout_5x256_per_format": {
+    "schema_version": "phase29g_heldout_5x256_per_format_v1",
+    "imported_cutile_forge_file": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+    "commit": "67ebd38863e832f5faba9b737ac0637b4ad02f48",
+    "cutile_forge_tree": "cef71cc996403297b66b1a8a071dc9b18ff8f9e8",
+    "evaluated_kernel_commit": "67ebd38863e832f5faba9b737ac0637b4ad02f48",
+    "model": "Qwen/Qwen2.5-0.5B",
+    "heldout_prompts_file": "phase29/workloads/heldout_prompts.json",
+    "heldout_prompts_sha256": "857d51a53498ef8db08520f18ee4877f8a35734b3d52475867360555eca5567d",
+    "prompt_ids": [
+      "hel_0_mid_53",
+      "hel_1_exact_64",
+      "hel_2_mid_137",
+      "hel_3_exact_256",
+      "hel_4_mid_311"
+    ],
+    "tokens_per_prompt": 256,
+    "all_passed": true,
+    "format_gates": [
+      {
+        "kv_dtype": "fp16",
+        "prompts_tested": 5,
+        "tokens_per_prompt": 256,
+        "total_tokens_per_mode": 1280,
+        "partial_token_mismatches_total": 0,
+        "identical_token_mismatches_total": 0,
+        "total_mismatches": 0,
+        "min_prefill_cos": 0.99999782,
+        "max_prefill_abs_diff": 0.032942,
+        "comparator": "== 0",
+        "threshold": 0,
+        "passed": true
+      },
+      {
+        "kv_dtype": "bf16",
+        "prompts_tested": 5,
+        "tokens_per_prompt": 256,
+        "total_tokens_per_mode": 1280,
+        "partial_token_mismatches_total": 0,
+        "identical_token_mismatches_total": 0,
+        "total_mismatches": 0,
+        "min_prefill_cos": 0.99998391,
+        "max_prefill_abs_diff": 0.105713,
+        "comparator": "== 0",
+        "threshold": 0,
+        "passed": true
+      },
+      {
+        "kv_dtype": "fp8_e4m3fn",
+        "prompts_tested": 5,
+        "tokens_per_prompt": 256,
+        "total_tokens_per_mode": 1280,
+        "partial_token_mismatches_total": 0,
+        "identical_token_mismatches_total": 0,
+        "total_mismatches": 0,
+        "min_prefill_cos": 0.99937582,
+        "max_prefill_abs_diff": 0.438317,
+        "comparator": "== 0",
+        "threshold": 0,
+        "passed": true
+      }
+    ],
+    "per_prompt_results": [
+      {
+        "kv_dtype": "fp16",
+        "prompt_id": "hel_0_mid_53",
+        "prompt_len": 53,
+        "input_sha256_16": "5b57b734f3caa908",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "364e0af9c341543e",
+        "partial_hit_tokens": 48,
+        "partial_hit_blocks": 3,
+        "partial_blocks_shared": 3,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 48,
+        "identical_hit_blocks": 3,
+        "identical_read_only_1tok_path": false,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99999782,
+        "prefill_logits_max_abs_diff": 0.032942,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "fp16",
+        "prompt_id": "hel_1_exact_64",
+        "prompt_len": 64,
+        "input_sha256_16": "7f41eb2bb45efe23",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "8525db8af0d3b47c",
+        "partial_hit_tokens": 48,
+        "partial_hit_blocks": 3,
+        "partial_blocks_shared": 3,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 64,
+        "identical_hit_blocks": 4,
+        "identical_read_only_1tok_path": true,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99999894,
+        "prefill_logits_max_abs_diff": 0.020103,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "fp16",
+        "prompt_id": "hel_2_mid_137",
+        "prompt_len": 137,
+        "input_sha256_16": "bfce17fc2b79c80d",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "65282bc67c935c67",
+        "partial_hit_tokens": 128,
+        "partial_hit_blocks": 8,
+        "partial_blocks_shared": 8,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 128,
+        "identical_hit_blocks": 8,
+        "identical_read_only_1tok_path": false,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99999934,
+        "prefill_logits_max_abs_diff": 0.021392,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "fp16",
+        "prompt_id": "hel_3_exact_256",
+        "prompt_len": 256,
+        "input_sha256_16": "7029fce9006deb6b",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "f02bd39b7aaae3eb",
+        "partial_hit_tokens": 240,
+        "partial_hit_blocks": 15,
+        "partial_blocks_shared": 15,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 256,
+        "identical_hit_blocks": 16,
+        "identical_read_only_1tok_path": true,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99999941,
+        "prefill_logits_max_abs_diff": 0.025733,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "fp16",
+        "prompt_id": "hel_4_mid_311",
+        "prompt_len": 311,
+        "input_sha256_16": "6db75c62c38d4588",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "bb1bc22df3fa9be7",
+        "partial_hit_tokens": 304,
+        "partial_hit_blocks": 19,
+        "partial_blocks_shared": 19,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 304,
+        "identical_hit_blocks": 19,
+        "identical_read_only_1tok_path": false,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99999913,
+        "prefill_logits_max_abs_diff": 0.023997,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "bf16",
+        "prompt_id": "hel_0_mid_53",
+        "prompt_len": 53,
+        "input_sha256_16": "5b57b734f3caa908",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "364e0af9c341543e",
+        "partial_hit_tokens": 48,
+        "partial_hit_blocks": 3,
+        "partial_blocks_shared": 3,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 48,
+        "identical_hit_blocks": 3,
+        "identical_read_only_1tok_path": false,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99998391,
+        "prefill_logits_max_abs_diff": 0.105713,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "bf16",
+        "prompt_id": "hel_1_exact_64",
+        "prompt_len": 64,
+        "input_sha256_16": "7f41eb2bb45efe23",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "8525db8af0d3b47c",
+        "partial_hit_tokens": 48,
+        "partial_hit_blocks": 3,
+        "partial_blocks_shared": 3,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 64,
+        "identical_hit_blocks": 4,
+        "identical_read_only_1tok_path": true,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99999686,
+        "prefill_logits_max_abs_diff": 0.035842,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "bf16",
+        "prompt_id": "hel_2_mid_137",
+        "prompt_len": 137,
+        "input_sha256_16": "bfce17fc2b79c80d",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "65282bc67c935c67",
+        "partial_hit_tokens": 128,
+        "partial_hit_blocks": 8,
+        "partial_blocks_shared": 8,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 128,
+        "identical_hit_blocks": 8,
+        "identical_read_only_1tok_path": false,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99999914,
+        "prefill_logits_max_abs_diff": 0.025043,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "bf16",
+        "prompt_id": "hel_3_exact_256",
+        "prompt_len": 256,
+        "input_sha256_16": "7029fce9006deb6b",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "f02bd39b7aaae3eb",
+        "partial_hit_tokens": 240,
+        "partial_hit_blocks": 15,
+        "partial_blocks_shared": 15,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 256,
+        "identical_hit_blocks": 16,
+        "identical_read_only_1tok_path": true,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99999813,
+        "prefill_logits_max_abs_diff": 0.042952,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "bf16",
+        "prompt_id": "hel_4_mid_311",
+        "prompt_len": 311,
+        "input_sha256_16": "6db75c62c38d4588",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "bb1bc22df3fa9be7",
+        "partial_hit_tokens": 304,
+        "partial_hit_blocks": 19,
+        "partial_blocks_shared": 19,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 304,
+        "identical_hit_blocks": 19,
+        "identical_read_only_1tok_path": false,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99999895,
+        "prefill_logits_max_abs_diff": 0.025733,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "fp8_e4m3fn",
+        "prompt_id": "hel_0_mid_53",
+        "prompt_len": 53,
+        "input_sha256_16": "5b57b734f3caa908",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "c776f792790516da",
+        "partial_hit_tokens": 48,
+        "partial_hit_blocks": 3,
+        "partial_blocks_shared": 3,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 48,
+        "identical_hit_blocks": 3,
+        "identical_read_only_1tok_path": false,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99996504,
+        "prefill_logits_max_abs_diff": 0.107023,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "fp8_e4m3fn",
+        "prompt_id": "hel_1_exact_64",
+        "prompt_len": 64,
+        "input_sha256_16": "7f41eb2bb45efe23",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "8525db8af0d3b47c",
+        "partial_hit_tokens": 48,
+        "partial_hit_blocks": 3,
+        "partial_blocks_shared": 3,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 64,
+        "identical_hit_blocks": 4,
+        "identical_read_only_1tok_path": true,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99937582,
+        "prefill_logits_max_abs_diff": 0.438317,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "fp8_e4m3fn",
+        "prompt_id": "hel_2_mid_137",
+        "prompt_len": 137,
+        "input_sha256_16": "bfce17fc2b79c80d",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "65282bc67c935c67",
+        "partial_hit_tokens": 128,
+        "partial_hit_blocks": 8,
+        "partial_blocks_shared": 8,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 128,
+        "identical_hit_blocks": 8,
+        "identical_read_only_1tok_path": false,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.9999642,
+        "prefill_logits_max_abs_diff": 0.151358,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "fp8_e4m3fn",
+        "prompt_id": "hel_3_exact_256",
+        "prompt_len": 256,
+        "input_sha256_16": "7029fce9006deb6b",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "f02bd39b7aaae3eb",
+        "partial_hit_tokens": 240,
+        "partial_hit_blocks": 15,
+        "partial_blocks_shared": 15,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 256,
+        "identical_hit_blocks": 16,
+        "identical_read_only_1tok_path": true,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99991448,
+        "prefill_logits_max_abs_diff": 0.309643,
+        "comparator": "== 0",
+        "passed": true
+      },
+      {
+        "kv_dtype": "fp8_e4m3fn",
+        "prompt_id": "hel_4_mid_311",
+        "prompt_len": 311,
+        "input_sha256_16": "6db75c62c38d4588",
+        "output_tokens": 256,
+        "cold_output_sha256_16": "bb1bc22df3fa9be7",
+        "partial_hit_tokens": 304,
+        "partial_hit_blocks": 19,
+        "partial_blocks_shared": 19,
+        "partial_token_mismatches": 0,
+        "partial_kv_copy_count_delta": 0,
+        "identical_hit_tokens": 304,
+        "identical_hit_blocks": 19,
+        "identical_read_only_1tok_path": false,
+        "identical_token_mismatches": 0,
+        "identical_kv_copy_count_delta": 0,
+        "identical_shared_page_mutation_bytes_delta": 0,
+        "identical_double_cache_advance_count_delta": 0,
+        "prefill_logits_fp64_cosine": 0.99999328,
+        "prefill_logits_max_abs_diff": 0.064632,
+        "comparator": "== 0",
+        "passed": true
+      }
+    ]
+  },
+  "frozen_15_comparison": [
+    {
+      "gate_id": "prefill_mistral7b_gptq.prefill_512_ms",
+      "description": "Mistral-7B-GPTQ Prefill S=512 (ms)",
+      "v5_0_0_before": 53.923,
+      "phase29d_76df656_median": 53.9,
+      "a4_67ebd38_median": 53.923,
+      "a4_mean": 53.207,
+      "run_count": 5,
+      "ci95": [
+        51.756,
+        54.658
+      ],
+      "comparator": "<=",
+      "frozen_target": 55.0,
+      "passed": true
+    },
+    {
+      "gate_id": "prefill_mistral7b_gptq.c1_ttft_ms",
+      "description": "Mistral-7B-GPTQ C=1 TTFT (ms)",
+      "v5_0_0_before": 6.46,
+      "phase29d_76df656_median": 6.37,
+      "a4_67ebd38_median": 6.46,
+      "a4_mean": 6.44,
+      "run_count": 5,
+      "ci95": [
+        6.374,
+        6.506
+      ],
+      "comparator": "<=",
+      "frozen_target": 10.5,
+      "passed": true
+    },
+    {
+      "gate_id": "small_lm_qwen25_05b.prefill_512_ms",
+      "description": "Qwen2.5-0.5B Prefill S=512 (ms)",
+      "v5_0_0_before": 4.147,
+      "phase29d_76df656_median": 4.131,
+      "a4_67ebd38_median": 4.601,
+      "a4_mean": 6.69,
+      "run_count": 5,
+      "ci95": [
+        0.276,
+        13.103
+      ],
+      "comparator": "<=",
+      "frozen_target": 8.0,
+      "passed": true
+    },
+    {
+      "gate_id": "small_lm_qwen25_05b.c1_decode_tok_s",
+      "description": "Qwen2.5-0.5B C=1 Decode (tok/s)",
+      "v5_0_0_before": 828.01,
+      "phase29d_76df656_median": 833.54,
+      "a4_67ebd38_median": 823.77,
+      "a4_mean": 805.72,
+      "run_count": 5,
+      "ci95": [
+        764.56,
+        846.88
+      ],
+      "comparator": ">=",
+      "frozen_target": 500.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c1_tok_s",
+      "description": "Mistral-7B-GPTQ C=1 Decode (tok/s)",
+      "v5_0_0_before": 251.33,
+      "phase29d_76df656_median": 252.34,
+      "a4_67ebd38_median": 251.85,
+      "a4_mean": 249.82,
+      "run_count": 5,
+      "ci95": [
+        245.07,
+        254.56
+      ],
+      "comparator": ">=",
+      "frozen_target": 220.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c4_tok_s",
+      "description": "Mistral-7B-GPTQ C=4 Decode (tok/s)",
+      "v5_0_0_before": 919.23,
+      "phase29d_76df656_median": 904.05,
+      "a4_67ebd38_median": 897.42,
+      "a4_mean": 894.78,
+      "run_count": 5,
+      "ci95": [
+        866.58,
+        922.98
+      ],
+      "comparator": ">=",
+      "frozen_target": 800.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c16_tok_s",
+      "description": "Mistral-7B-GPTQ C=16 Decode (tok/s)",
+      "v5_0_0_before": 3355.41,
+      "phase29d_76df656_median": 3380.61,
+      "a4_67ebd38_median": 3332.55,
+      "a4_mean": 3337.42,
+      "run_count": 5,
+      "ci95": [
+        3226.06,
+        3448.79
+      ],
+      "comparator": ">=",
+      "frozen_target": 2850.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mistral7b_gptq.c1_itl_p50_ms",
+      "description": "Mistral-7B-GPTQ C=1 ITL p50 (ms)",
+      "v5_0_0_before": 3.98,
+      "phase29d_76df656_median": 3.963,
+      "a4_67ebd38_median": 3.971,
+      "a4_mean": 4.004,
+      "run_count": 5,
+      "ci95": [
+        3.927,
+        4.081
+      ],
+      "comparator": "<=",
+      "frozen_target": 4.5,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mixtral_8x7b_gptq.c1_tok_s",
+      "description": "Mixtral-8x7B-GPTQ C=1 Decode (tok/s)",
+      "v5_0_0_before": 138.68,
+      "phase29d_76df656_median": 140.62,
+      "a4_67ebd38_median": 139.71,
+      "a4_mean": 138.77,
+      "run_count": 5,
+      "ci95": [
+        131.43,
+        146.11
+      ],
+      "comparator": ">=",
+      "frozen_target": 62.0,
+      "passed": true
+    },
+    {
+      "gate_id": "decode_mixtral_8x7b_gptq.routing_host_syncs_per_step",
+      "description": "Mixtral-8x7B-GPTQ Routing Host Syncs / Step",
+      "v5_0_0_before": 0.0,
+      "phase29d_76df656_median": 0.0,
+      "a4_67ebd38_median": 0.0,
+      "a4_mean": 0.0,
+      "run_count": 1,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "comparator": "<=",
+      "frozen_target": 0.0,
+      "passed": true
+    },
+    {
+      "gate_id": "memory_and_fp8_kv.fp8_bytes_per_token",
+      "description": "FP8 KV Bytes/tok/layer (H_kv=8, D=128)",
+      "v5_0_0_before": 2056.0,
+      "phase29d_76df656_median": 2056.0,
+      "a4_67ebd38_median": 2056.0,
+      "a4_mean": 2056.0,
+      "run_count": 1,
+      "ci95": [
+        2056.0,
+        2056.0
+      ],
+      "comparator": "<=",
+      "frozen_target": 2056.0,
+      "passed": true
+    },
+    {
+      "gate_id": "memory_and_fp8_kv.mistral_vram_mb",
+      "description": "Mistral-7B-GPTQ Peak VRAM (MB)",
+      "v5_0_0_before": 8616.6,
+      "phase29d_76df656_median": 8616.6,
+      "a4_67ebd38_median": 8616.6,
+      "a4_mean": 8616.6,
+      "run_count": 1,
+      "ci95": [
+        8616.6,
+        8616.6
+      ],
+      "comparator": "<=",
+      "frozen_target": 8800.0,
+      "passed": true
+    },
+    {
+      "gate_id": "memory_and_fp8_kv.32l_32k_fp8_ms_per_step",
+      "description": "32L 32K FP8 Decode Step Latency (ms)",
+      "v5_0_0_before": 3.8255,
+      "phase29d_76df656_median": 3.82,
+      "a4_67ebd38_median": 3.8144,
+      "a4_mean": 3.8149,
+      "run_count": 5,
+      "ci95": [
+        3.8101,
+        3.8197
+      ],
+      "comparator": "<=",
+      "frozen_target": 3.86,
+      "passed": true
+    },
+    {
+      "gate_id": "http_serving_c64_nonstream.http_nonstream_pct",
+      "description": "HTTP Non-Streaming C=64 Efficiency (%)",
+      "v5_0_0_before": 90.5,
+      "phase29d_76df656_median": 89.92,
+      "a4_67ebd38_median": 89.89,
+      "a4_mean": 89.82,
+      "run_count": 3,
+      "ci95": [
+        89.04,
+        90.61
+      ],
+      "comparator": ">=",
+      "frozen_target": 88.0,
+      "passed": true
+    },
+    {
+      "gate_id": "http_serving_c64_nonstream.http_nonstream_c64_tok_s",
+      "description": "HTTP Non-Streaming C=64 Throughput (tok/s)",
+      "v5_0_0_before": 2986.09,
+      "phase29d_76df656_median": 2983.03,
+      "a4_67ebd38_median": 2981.7,
+      "a4_mean": 2979.5,
+      "run_count": 3,
+      "ci95": [
+        2953.33,
+        3005.67
+      ],
+      "comparator": ">=",
+      "frozen_target": 2610.0,
+      "passed": true
+    }
+  ],
+  "frozen_15_full": {
+    "imported_cutile_forge_file": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+    "commit": "67ebd38863e832f5faba9b737ac0637b4ad02f48",
+    "cutile_forge_tree": "cef71cc996403297b66b1a8a071dc9b18ff8f9e8",
+    "evaluated_kernel_commit": "67ebd38863e832f5faba9b737ac0637b4ad02f48",
+    "v5_0_0_baseline_artifact": "benchmarks/validation_artifacts/v5.0.0/frozen_15_gates_reconciliation.json",
+    "frozen_manifest": "benchmarks/validation_artifacts/v4.0.0/phase24_freeze/frozen_targets.json",
+    "inproc_c64_tok_s": 3317.0,
+    "gates_passed_count": 15,
+    "gates_total": 15,
+    "all_passed": true,
+    "gates": [
+      {
+        "gate_id": "prefill_mistral7b_gptq.prefill_512_ms",
+        "description": "Mistral-7B-GPTQ Prefill S=512 (ms)",
+        "v5_0_0_before": 53.923,
+        "after_median": 53.923,
+        "after_mean": 53.207,
+        "after_std": 1.168,
+        "run_count": 5,
+        "ci95_low": 51.756,
+        "ci95_high": 54.658,
+        "raw_runs": [
+          52.935,
+          53.986,
+          53.923,
+          53.923,
+          51.269
+        ],
+        "comparator": "<=",
+        "frozen_target": 55.0,
+        "passed": true
+      },
+      {
+        "gate_id": "prefill_mistral7b_gptq.c1_ttft_ms",
+        "description": "Mistral-7B-GPTQ C=1 TTFT (ms)",
+        "v5_0_0_before": 6.46,
+        "after_median": 6.46,
+        "after_mean": 6.44,
+        "after_std": 0.053,
+        "run_count": 5,
+        "ci95_low": 6.374,
+        "ci95_high": 6.506,
+        "raw_runs": [
+          6.44,
+          6.46,
+          6.35,
+          6.46,
+          6.49
+        ],
+        "comparator": "<=",
+        "frozen_target": 10.5,
+        "passed": true
+      },
+      {
+        "gate_id": "small_lm_qwen25_05b.prefill_512_ms",
+        "description": "Qwen2.5-0.5B Prefill S=512 (ms)",
+        "v5_0_0_before": 4.147,
+        "after_median": 4.601,
+        "after_mean": 6.69,
+        "after_std": 5.166,
+        "run_count": 5,
+        "ci95_low": 0.276,
+        "ci95_high": 13.103,
+        "raw_runs": [
+          15.922,
+          4.181,
+          4.143,
+          4.601,
+          4.601
+        ],
+        "comparator": "<=",
+        "frozen_target": 8.0,
+        "passed": true
+      },
+      {
+        "gate_id": "small_lm_qwen25_05b.c1_decode_tok_s",
+        "description": "Qwen2.5-0.5B C=1 Decode (tok/s)",
+        "v5_0_0_before": 828.01,
+        "after_median": 823.77,
+        "after_mean": 805.72,
+        "after_std": 33.15,
+        "run_count": 5,
+        "ci95_low": 764.56,
+        "ci95_high": 846.88,
+        "raw_runs": [
+          832.57,
+          832.81,
+          823.77,
+          766.31,
+          773.14
+        ],
+        "comparator": ">=",
+        "frozen_target": 500.0,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mistral7b_gptq.c1_tok_s",
+        "description": "Mistral-7B-GPTQ C=1 Decode (tok/s)",
+        "v5_0_0_before": 251.33,
+        "after_median": 251.85,
+        "after_mean": 249.82,
+        "after_std": 3.82,
+        "run_count": 5,
+        "ci95_low": 245.07,
+        "ci95_high": 254.56,
+        "raw_runs": [
+          243.58,
+          248.71,
+          251.85,
+          252.5,
+          252.44
+        ],
+        "comparator": ">=",
+        "frozen_target": 220.0,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mistral7b_gptq.c4_tok_s",
+        "description": "Mistral-7B-GPTQ C=4 Decode (tok/s)",
+        "v5_0_0_before": 919.23,
+        "after_median": 897.42,
+        "after_mean": 894.78,
+        "after_std": 22.71,
+        "run_count": 5,
+        "ci95_low": 866.58,
+        "ci95_high": 922.98,
+        "raw_runs": [
+          870.59,
+          897.42,
+          925.17,
+          906.3,
+          874.42
+        ],
+        "comparator": ">=",
+        "frozen_target": 800.0,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mistral7b_gptq.c16_tok_s",
+        "description": "Mistral-7B-GPTQ C=16 Decode (tok/s)",
+        "v5_0_0_before": 3355.41,
+        "after_median": 3332.55,
+        "after_mean": 3337.42,
+        "after_std": 89.69,
+        "run_count": 5,
+        "ci95_low": 3226.06,
+        "ci95_high": 3448.79,
+        "raw_runs": [
+          3242.38,
+          3332.55,
+          3333.41,
+          3295.32,
+          3483.47
+        ],
+        "comparator": ">=",
+        "frozen_target": 2850.0,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mistral7b_gptq.c1_itl_p50_ms",
+        "description": "Mistral-7B-GPTQ C=1 ITL p50 (ms)",
+        "v5_0_0_before": 3.98,
+        "after_median": 3.971,
+        "after_mean": 4.004,
+        "after_std": 0.062,
+        "run_count": 5,
+        "ci95_low": 3.927,
+        "ci95_high": 4.081,
+        "raw_runs": [
+          4.105,
+          4.021,
+          3.971,
+          3.96,
+          3.961
+        ],
+        "comparator": "<=",
+        "frozen_target": 4.5,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mixtral_8x7b_gptq.c1_tok_s",
+        "description": "Mixtral-8x7B-GPTQ C=1 Decode (tok/s)",
+        "v5_0_0_before": 138.68,
+        "after_median": 139.71,
+        "after_mean": 138.77,
+        "after_std": 5.91,
+        "run_count": 5,
+        "ci95_low": 131.43,
+        "ci95_high": 146.11,
+        "raw_runs": [
+          129.32,
+          139.71,
+          143.4,
+          143.91,
+          137.48
+        ],
+        "comparator": ">=",
+        "frozen_target": 62.0,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mixtral_8x7b_gptq.routing_host_syncs_per_step",
+        "description": "Mixtral-8x7B-GPTQ Routing Host Syncs / Step",
+        "v5_0_0_before": 0.0,
+        "after_median": 0.0,
+        "after_mean": 0.0,
+        "after_std": 0.0,
+        "run_count": 1,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "raw_runs": [
+          0.0
+        ],
+        "comparator": "<=",
+        "frozen_target": 0.0,
+        "passed": true
+      },
+      {
+        "gate_id": "memory_and_fp8_kv.fp8_bytes_per_token",
+        "description": "FP8 KV Bytes/tok/layer (H_kv=8, D=128)",
+        "v5_0_0_before": 2056.0,
+        "after_median": 2056.0,
+        "after_mean": 2056.0,
+        "after_std": 0.0,
+        "run_count": 1,
+        "ci95_low": 2056.0,
+        "ci95_high": 2056.0,
+        "raw_runs": [
+          2056.0
+        ],
+        "comparator": "<=",
+        "frozen_target": 2056.0,
+        "passed": true
+      },
+      {
+        "gate_id": "memory_and_fp8_kv.mistral_vram_mb",
+        "description": "Mistral-7B-GPTQ Peak VRAM (MB)",
+        "v5_0_0_before": 8616.6,
+        "after_median": 8616.6,
+        "after_mean": 8616.6,
+        "after_std": 0.0,
+        "run_count": 1,
+        "ci95_low": 8616.6,
+        "ci95_high": 8616.6,
+        "raw_runs": [
+          8616.6
+        ],
+        "comparator": "<=",
+        "frozen_target": 8800.0,
+        "passed": true
+      },
+      {
+        "gate_id": "memory_and_fp8_kv.32l_32k_fp8_ms_per_step",
+        "description": "32L 32K FP8 Decode Step Latency (ms)",
+        "v5_0_0_before": 3.8255,
+        "after_median": 3.8144,
+        "after_mean": 3.8149,
+        "after_std": 0.0039,
+        "run_count": 5,
+        "ci95_low": 3.8101,
+        "ci95_high": 3.8197,
+        "raw_runs": [
+          3.8153,
+          3.8212,
+          3.8115,
+          3.8144,
+          3.8121
+        ],
+        "comparator": "<=",
+        "frozen_target": 3.86,
+        "passed": true
+      },
+      {
+        "gate_id": "http_serving_c64_nonstream.http_nonstream_pct",
+        "description": "HTTP Non-Streaming C=64 Efficiency (%)",
+        "v5_0_0_before": 90.5,
+        "after_median": 89.89,
+        "after_mean": 89.82,
+        "after_std": 0.32,
+        "run_count": 3,
+        "ci95_low": 89.04,
+        "ci95_high": 90.61,
+        "raw_runs": [
+          89.89,
+          90.1,
+          89.48
+        ],
+        "comparator": ">=",
+        "frozen_target": 88.0,
+        "passed": true
+      },
+      {
+        "gate_id": "http_serving_c64_nonstream.http_nonstream_c64_tok_s",
+        "description": "HTTP Non-Streaming C=64 Throughput (tok/s)",
+        "v5_0_0_before": 2986.09,
+        "after_median": 2981.7,
+        "after_mean": 2979.5,
+        "after_std": 10.53,
+        "run_count": 3,
+        "ci95_low": 2953.33,
+        "ci95_high": 3005.67,
+        "raw_runs": [
+          2981.7,
+          2988.76,
+          2968.04
+        ],
+        "comparator": ">=",
+        "frozen_target": 2610.0,
+        "passed": true
+      }
+    ],
+    "supplementary_serving": {
+      "http_stream_c64_tok_s": {
+        "raw_runs": [
+          2965.22,
+          2955.41,
+          2951.11
+        ],
+        "run_count": 3,
+        "after_median": 2955.41,
+        "after_mean": 2957.25,
+        "after_std": 7.23,
+        "ci95_low": 2939.28,
+        "ci95_high": 2975.21
+      },
+      "http_stream_c64_pct": {
+        "raw_runs": [
+          89.39,
+          89.1,
+          88.97
+        ],
+        "run_count": 3,
+        "after_median": 89.1,
+        "after_mean": 89.15,
+        "after_std": 0.22,
+        "ci95_low": 88.62,
+        "ci95_high": 89.69
+      },
+      "reproducibility_summary": {
+        "stage": "reproducibility_summary_3runs",
+        "metrics": {
+          "http_nonstream_c1": {
+            "agg_tok_s_med": 235.26,
+            "agg_tok_s_min": 232.45,
+            "agg_tok_s_max": 235.62,
+            "agg_tok_s_cv_pct": 0.74,
+            "vs_inproc_pct_med": 102.7,
+            "ttft_p99_med_ms": 282.67,
+            "ttft_p99_max_ms": 288.08,
+            "itl_p99_med_ms": 4.42,
+            "itl_p99_max_ms": 4.5
+          },
+          "http_nonstream_c4": {
+            "agg_tok_s_med": 761.97,
+            "agg_tok_s_min": 761.7,
+            "agg_tok_s_max": 763.33,
+            "agg_tok_s_cv_pct": 0.11,
+            "vs_inproc_pct_med": 99.18,
+            "ttft_p99_med_ms": 336.3,
+            "ttft_p99_max_ms": 339.85,
+            "itl_p99_med_ms": 5.25,
+            "itl_p99_max_ms": 5.31
+          },
+          "http_nonstream_c16": {
+            "agg_tok_s_med": 2806.86,
+            "agg_tok_s_min": 2791.21,
+            "agg_tok_s_max": 2810.36,
+            "agg_tok_s_cv_pct": 0.36,
+            "vs_inproc_pct_med": 98.0,
+            "ttft_p99_med_ms": 382.26,
+            "ttft_p99_max_ms": 391.71,
+            "itl_p99_med_ms": 5.97,
+            "itl_p99_max_ms": 6.12
+          },
+          "http_nonstream_c64": {
+            "agg_tok_s_med": 2981.7,
+            "agg_tok_s_min": 2968.04,
+            "agg_tok_s_max": 2988.76,
+            "agg_tok_s_cv_pct": 0.35,
+            "vs_inproc_pct_med": 89.89,
+            "ttft_p99_med_ms": 1401.3,
+            "ttft_p99_max_ms": 1457.58,
+            "itl_p99_med_ms": 21.9,
+            "itl_p99_max_ms": 22.77
+          },
+          "http_stream_c1": {
+            "agg_tok_s_med": 235.49,
+            "agg_tok_s_min": 235.43,
+            "agg_tok_s_max": 235.55,
+            "agg_tok_s_cv_pct": 0.03,
+            "vs_inproc_pct_med": 102.8,
+            "ttft_p99_med_ms": 21.22,
+            "ttft_p99_max_ms": 21.27,
+            "itl_p99_med_ms": 4.19,
+            "itl_p99_max_ms": 4.4
+          },
+          "http_stream_c4": {
+            "agg_tok_s_med": 760.45,
+            "agg_tok_s_min": 760.18,
+            "agg_tok_s_max": 761.4,
+            "agg_tok_s_cv_pct": 0.08,
+            "vs_inproc_pct_med": 98.98,
+            "ttft_p99_med_ms": 75.97,
+            "ttft_p99_max_ms": 77.32,
+            "itl_p99_med_ms": 4.71,
+            "itl_p99_max_ms": 4.78
+          },
+          "http_stream_c16": {
+            "agg_tok_s_med": 2783.04,
+            "agg_tok_s_min": 2777.18,
+            "agg_tok_s_max": 2783.5,
+            "agg_tok_s_cv_pct": 0.13,
+            "vs_inproc_pct_med": 97.17,
+            "ttft_p99_med_ms": 93.03,
+            "ttft_p99_max_ms": 93.07,
+            "itl_p99_med_ms": 4.63,
+            "itl_p99_max_ms": 4.97
+          },
+          "http_stream_c64": {
+            "agg_tok_s_med": 2955.41,
+            "agg_tok_s_min": 2951.11,
+            "agg_tok_s_max": 2965.22,
+            "agg_tok_s_cv_pct": 0.24,
+            "vs_inproc_pct_med": 89.1,
+            "ttft_p99_med_ms": 249.34,
+            "ttft_p99_max_ms": 253.75,
+            "itl_p99_med_ms": 21.63,
+            "itl_p99_max_ms": 22.26
+          }
+        }
+      },
+      "isolation_records": [
+        {
+          "stage": "run0_request_isolation",
+          "c4_matches": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "c4_exact_match_count": 4,
+          "c16_exact_match_count": 16,
+          "c16_total": 16
+        },
+        {
+          "stage": "run1_request_isolation",
+          "c4_matches": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "c4_exact_match_count": 4,
+          "c16_exact_match_count": 16,
+          "c16_total": 16
+        },
+        {
+          "stage": "run2_request_isolation",
+          "c4_matches": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "c4_exact_match_count": 4,
+          "c16_exact_match_count": 16,
+          "c16_total": 16
+        }
+      ]
+    },
+    "extra_checks": {
+      "qwen_graph_fallback_count": 0,
+      "mixtral_cuda_sync_debug_error_clean": true,
+      "frozen_keys_checked": [
+        "decode_mistral7b_gptq",
+        "decode_mixtral_8x7b_gptq",
+        "http_serving_c64_nonstream",
+        "memory_and_fp8_kv",
+        "prefill_mistral7b_gptq",
+        "small_lm_qwen25_05b"
+      ]
+    }
+  },
+  "pytest_suites": {
+    "cpu": {
+      "collected": 415,
+      "passed": 254,
+      "skipped": 161,
+      "failed": 0,
+      "duration_s": 20.07
+    },
+    "gpu": {
+      "collected": 415,
+      "passed": 415,
+      "skipped": 0,
+      "failed": 0,
+      "warnings": 1,
+      "duration_s": 99.23
+    }
+  },
+  "immutable_artifacts_diff_bytes": 0
+}
