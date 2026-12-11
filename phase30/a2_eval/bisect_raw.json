@@ -1,0 +1,1197 @@
+{
+  "bisect_range": "6fca8719a42bf43d02cfffdb16fda00258984713..ed53d3b7264cca6c4ffc617ec5617c978cd1b75d",
+  "total_commits_in_range": 19,
+  "evaluated_count": 6,
+  "last_reproducing_commit": "fd448a9b73469397b1b51489e634b255fb91384d",
+  "last_reproducing_subject": "chore(phase24): commit baseline bottleneck profile (Stage 24A)",
+  "first_fixed_commit": "b759afcdbdece1b5a15067e94dfbe3bd9f1cc2f1",
+  "first_fixed_subject": "perf(phase24b): Split-K INT4 dequant GEMMs, prefill tiles, and fused RMSNorm-permute",
+  "evaluated_commits": [
+    {
+      "commit": "6fca8719a42bf43d02cfffdb16fda00258984713",
+      "imported_cutile_forge_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt/cutile_forge/__init__.py",
+      "worktree_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt",
+      "version": "3.9.0",
+      "watched_file_sha256": {
+        "cutile_forge/__init__.py": "4e6fb808f029eb06544873594e9a122117d712da25d7e128462cb0e32a473e24",
+        "cutile_forge/engine/model.py": "013dd88a27e083b6122254511e4806e5b37825eda4ac2089ce68b4621cb7cf26",
+        "cutile_forge/engine/kv_cache.py": "5083d05aa6e7e778ea34118ac6e7d3e84076624d7921d3e3b34427aab281aa54",
+        "cutile_forge/engine/weight_loader.py": "a0c83cf17a19b54b274114e1469c0981938136ee0fd7c5c93f44782eb74e9a61",
+        "cutile_forge/kernels/moe_fused.py": "cfcb3cf5bf3df1df6b283e8cd37a3fed8ca23e86b67e5658491c7aaf92cfacb5",
+        "cutile_forge/kernels/gemm_dequant.py": "f93558dc39f2dbae7add708451dbc5cba5820e90713d3a0d5b9b5c8dbfb3ed7f",
+        "cutile_forge/kernels/attention_gqa.py": "1f02c3656476f13d578d787c6f3fe6ff3a5ee1d259e2166720fdc0af2381fde8"
+      },
+      "step_185": {
+        "cu_kv": {
+          "argmax": 28723,
+          "top1_topk": 28723,
+          "top2_topk": 28725,
+          "top1_logit": 22.4375,
+          "top2_logit": 22.39062,
+          "margin": 0.046875,
+          "logit_28723": 22.4375,
+          "logit_28725": 22.39062
+        },
+        "cu_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.40625,
+          "margin": 0.078125,
+          "logit_28723": 22.40625,
+          "logit_28725": 22.48438
+        },
+        "pt_kv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.40625,
+          "margin": 0.078125,
+          "logit_28723": 22.40625,
+          "logit_28725": 22.48438
+        },
+        "pt_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.42188,
+          "margin": 0.0625,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.48438
+        }
+      },
+      "step_185_4way_agree_on_28725": false,
+      "cu_kv_selects_28725": false,
+      "reproduces_step185_divergence": true,
+      "substantive_non_tie_mismatches": 0,
+      "pair_details": {
+        "cu_kv_vs_cu_nokv": {
+          "mismatch_steps": [
+            51,
+            62,
+            185
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "cu_kv_argmax": 28725,
+              "cu_nokv_argmax": 297,
+              "cu_kv_margin": 0.015625,
+              "cu_nokv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.199219,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_kv_argmax": 706,
+              "cu_nokv_argmax": 652,
+              "cu_kv_margin": 0.0625,
+              "cu_nokv_margin": 0.046875,
+              "competing_gap_a": 0.0625,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.109375,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 185,
+              "abs_pos": 197,
+              "cu_kv_argmax": 28723,
+              "cu_nokv_argmax": 28725,
+              "cu_kv_margin": 0.046875,
+              "cu_nokv_margin": 0.078125,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.078125,
+              "max_abs_logit_diff": 0.25,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_kv_vs_pt_kv": {
+          "mismatch_steps": [
+            57,
+            185
+          ],
+          "details": [
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "cu_kv_argmax": 12108,
+              "pt_kv_argmax": 2572,
+              "cu_kv_margin": 0.015625,
+              "pt_kv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.019531,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 185,
+              "abs_pos": 197,
+              "cu_kv_argmax": 28723,
+              "pt_kv_argmax": 28725,
+              "cu_kv_margin": 0.046875,
+              "pt_kv_margin": 0.078125,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.078125,
+              "max_abs_logit_diff": 0.1875,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            51,
+            185
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "cu_kv_argmax": 28725,
+              "pt_nokv_argmax": 297,
+              "cu_kv_margin": 0.015625,
+              "pt_nokv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.03125,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 185,
+              "abs_pos": 197,
+              "cu_kv_argmax": 28723,
+              "pt_nokv_argmax": 28725,
+              "cu_kv_margin": 0.046875,
+              "pt_nokv_margin": 0.0625,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.0625,
+              "max_abs_logit_diff": 0.25,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_nokv_vs_pt_nokv": {
+          "mismatch_steps": [
+            62
+          ],
+          "details": [
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_nokv_argmax": 652,
+              "pt_nokv_argmax": 706,
+              "cu_nokv_margin": 0.046875,
+              "pt_nokv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.101562,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "pt_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            51,
+            57
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "pt_kv_argmax": 28725,
+              "pt_nokv_argmax": 297,
+              "pt_kv_margin": 0.015625,
+              "pt_nokv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.03125,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "pt_kv_argmax": 2572,
+              "pt_nokv_argmax": 12108,
+              "pt_kv_margin": 0.0,
+              "pt_nokv_margin": 0.015625,
+              "competing_gap_a": 0.0,
+              "competing_gap_b": 0.015625,
+              "max_abs_logit_diff": 0.023438,
+              "diagnostic_near_tie": true
+            }
+          ]
+        }
+      },
+      "commit_index": 0,
+      "subject": "chore(release): release v3.9.0 with clean-candidate Phase 23 audit and README sync"
+    },
+    {
+      "commit": "fd448a9b73469397b1b51489e634b255fb91384d",
+      "imported_cutile_forge_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt/cutile_forge/__init__.py",
+      "worktree_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt",
+      "version": "3.9.0",
+      "watched_file_sha256": {
+        "cutile_forge/__init__.py": "4e6fb808f029eb06544873594e9a122117d712da25d7e128462cb0e32a473e24",
+        "cutile_forge/engine/model.py": "013dd88a27e083b6122254511e4806e5b37825eda4ac2089ce68b4621cb7cf26",
+        "cutile_forge/engine/kv_cache.py": "5083d05aa6e7e778ea34118ac6e7d3e84076624d7921d3e3b34427aab281aa54",
+        "cutile_forge/engine/weight_loader.py": "a0c83cf17a19b54b274114e1469c0981938136ee0fd7c5c93f44782eb74e9a61",
+        "cutile_forge/kernels/moe_fused.py": "cfcb3cf5bf3df1df6b283e8cd37a3fed8ca23e86b67e5658491c7aaf92cfacb5",
+        "cutile_forge/kernels/gemm_dequant.py": "f93558dc39f2dbae7add708451dbc5cba5820e90713d3a0d5b9b5c8dbfb3ed7f",
+        "cutile_forge/kernels/attention_gqa.py": "1f02c3656476f13d578d787c6f3fe6ff3a5ee1d259e2166720fdc0af2381fde8"
+      },
+      "step_185": {
+        "cu_kv": {
+          "argmax": 28723,
+          "top1_topk": 28723,
+          "top2_topk": 28725,
+          "top1_logit": 22.4375,
+          "top2_logit": 22.39062,
+          "margin": 0.046875,
+          "logit_28723": 22.4375,
+          "logit_28725": 22.39062
+        },
+        "cu_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.40625,
+          "margin": 0.078125,
+          "logit_28723": 22.40625,
+          "logit_28725": 22.48438
+        },
+        "pt_kv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.40625,
+          "margin": 0.078125,
+          "logit_28723": 22.40625,
+          "logit_28725": 22.48438
+        },
+        "pt_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.42188,
+          "margin": 0.0625,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.48438
+        }
+      },
+      "step_185_4way_agree_on_28725": false,
+      "cu_kv_selects_28725": false,
+      "reproduces_step185_divergence": true,
+      "substantive_non_tie_mismatches": 0,
+      "pair_details": {
+        "cu_kv_vs_cu_nokv": {
+          "mismatch_steps": [
+            51,
+            62,
+            185
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "cu_kv_argmax": 28725,
+              "cu_nokv_argmax": 297,
+              "cu_kv_margin": 0.015625,
+              "cu_nokv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.199219,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_kv_argmax": 706,
+              "cu_nokv_argmax": 652,
+              "cu_kv_margin": 0.0625,
+              "cu_nokv_margin": 0.046875,
+              "competing_gap_a": 0.0625,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.109375,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 185,
+              "abs_pos": 197,
+              "cu_kv_argmax": 28723,
+              "cu_nokv_argmax": 28725,
+              "cu_kv_margin": 0.046875,
+              "cu_nokv_margin": 0.078125,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.078125,
+              "max_abs_logit_diff": 0.25,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_kv_vs_pt_kv": {
+          "mismatch_steps": [
+            57,
+            185
+          ],
+          "details": [
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "cu_kv_argmax": 12108,
+              "pt_kv_argmax": 2572,
+              "cu_kv_margin": 0.015625,
+              "pt_kv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.019531,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 185,
+              "abs_pos": 197,
+              "cu_kv_argmax": 28723,
+              "pt_kv_argmax": 28725,
+              "cu_kv_margin": 0.046875,
+              "pt_kv_margin": 0.078125,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.078125,
+              "max_abs_logit_diff": 0.1875,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            51,
+            185
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "cu_kv_argmax": 28725,
+              "pt_nokv_argmax": 297,
+              "cu_kv_margin": 0.015625,
+              "pt_nokv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.03125,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 185,
+              "abs_pos": 197,
+              "cu_kv_argmax": 28723,
+              "pt_nokv_argmax": 28725,
+              "cu_kv_margin": 0.046875,
+              "pt_nokv_margin": 0.0625,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.0625,
+              "max_abs_logit_diff": 0.25,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_nokv_vs_pt_nokv": {
+          "mismatch_steps": [
+            62
+          ],
+          "details": [
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_nokv_argmax": 652,
+              "pt_nokv_argmax": 706,
+              "cu_nokv_margin": 0.046875,
+              "pt_nokv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.101562,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "pt_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            51,
+            57
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "pt_kv_argmax": 28725,
+              "pt_nokv_argmax": 297,
+              "pt_kv_margin": 0.015625,
+              "pt_nokv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.03125,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "pt_kv_argmax": 2572,
+              "pt_nokv_argmax": 12108,
+              "pt_kv_margin": 0.0,
+              "pt_nokv_margin": 0.015625,
+              "competing_gap_a": 0.0,
+              "competing_gap_b": 0.015625,
+              "max_abs_logit_diff": 0.023438,
+              "diagnostic_near_tie": true
+            }
+          ]
+        }
+      },
+      "commit_index": 2,
+      "subject": "chore(phase24): commit baseline bottleneck profile (Stage 24A)"
+    },
+    {
+      "commit": "b759afcdbdece1b5a15067e94dfbe3bd9f1cc2f1",
+      "imported_cutile_forge_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt/cutile_forge/__init__.py",
+      "worktree_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt",
+      "version": "3.9.0",
+      "watched_file_sha256": {
+        "cutile_forge/__init__.py": "4e6fb808f029eb06544873594e9a122117d712da25d7e128462cb0e32a473e24",
+        "cutile_forge/engine/model.py": "013dd88a27e083b6122254511e4806e5b37825eda4ac2089ce68b4621cb7cf26",
+        "cutile_forge/engine/kv_cache.py": "5083d05aa6e7e778ea34118ac6e7d3e84076624d7921d3e3b34427aab281aa54",
+        "cutile_forge/engine/weight_loader.py": "a0c83cf17a19b54b274114e1469c0981938136ee0fd7c5c93f44782eb74e9a61",
+        "cutile_forge/kernels/moe_fused.py": "cfcb3cf5bf3df1df6b283e8cd37a3fed8ca23e86b67e5658491c7aaf92cfacb5",
+        "cutile_forge/kernels/gemm_dequant.py": "bd0437896106d8831d0b4e313c9a1958f80febe767aa05aa6d3d089a375ff947",
+        "cutile_forge/kernels/attention_gqa.py": "1f02c3656476f13d578d787c6f3fe6ff3a5ee1d259e2166720fdc0af2381fde8"
+      },
+      "step_185": {
+        "cu_kv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.5,
+          "top2_logit": 22.42188,
+          "margin": 0.078125,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.5
+        },
+        "cu_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.5,
+          "top2_logit": 22.42188,
+          "margin": 0.078125,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.5
+        },
+        "pt_kv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.40625,
+          "margin": 0.078125,
+          "logit_28723": 22.40625,
+          "logit_28725": 22.48438
+        },
+        "pt_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.42188,
+          "margin": 0.0625,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.48438
+        }
+      },
+      "step_185_4way_agree_on_28725": true,
+      "cu_kv_selects_28725": true,
+      "reproduces_step185_divergence": false,
+      "substantive_non_tie_mismatches": 0,
+      "pair_details": {
+        "cu_kv_vs_cu_nokv": {
+          "mismatch_steps": [],
+          "details": []
+        },
+        "cu_kv_vs_pt_kv": {
+          "mismatch_steps": [
+            51,
+            57,
+            62
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "cu_kv_argmax": 297,
+              "pt_kv_argmax": 28725,
+              "cu_kv_margin": 0.0,
+              "pt_kv_margin": 0.015625,
+              "competing_gap_a": 0.0,
+              "competing_gap_b": 0.015625,
+              "max_abs_logit_diff": 0.195312,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "cu_kv_argmax": 12108,
+              "pt_kv_argmax": 2572,
+              "cu_kv_margin": 0.0625,
+              "pt_kv_margin": 0.0,
+              "competing_gap_a": 0.0625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.140625,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_kv_argmax": 652,
+              "pt_kv_argmax": 706,
+              "cu_kv_margin": 0.046875,
+              "pt_kv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.109375,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            62
+          ],
+          "details": [
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_kv_argmax": 652,
+              "pt_nokv_argmax": 706,
+              "cu_kv_margin": 0.046875,
+              "pt_nokv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.109375,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_nokv_vs_pt_nokv": {
+          "mismatch_steps": [
+            62
+          ],
+          "details": [
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_nokv_argmax": 652,
+              "pt_nokv_argmax": 706,
+              "cu_nokv_margin": 0.046875,
+              "pt_nokv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.101562,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "pt_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            51,
+            57
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "pt_kv_argmax": 28725,
+              "pt_nokv_argmax": 297,
+              "pt_kv_margin": 0.015625,
+              "pt_nokv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.03125,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "pt_kv_argmax": 2572,
+              "pt_nokv_argmax": 12108,
+              "pt_kv_margin": 0.0,
+              "pt_nokv_margin": 0.015625,
+              "competing_gap_a": 0.0,
+              "competing_gap_b": 0.015625,
+              "max_abs_logit_diff": 0.023438,
+              "diagnostic_near_tie": true
+            }
+          ]
+        }
+      },
+      "commit_index": 3,
+      "subject": "perf(phase24b): Split-K INT4 dequant GEMMs, prefill tiles, and fused RMSNorm-permute"
+    },
+    {
+      "commit": "17543ec7dce23d5b3108994a9db7c5582c1b9c86",
+      "imported_cutile_forge_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt/cutile_forge/__init__.py",
+      "worktree_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt",
+      "version": "3.9.0",
+      "watched_file_sha256": {
+        "cutile_forge/__init__.py": "4e6fb808f029eb06544873594e9a122117d712da25d7e128462cb0e32a473e24",
+        "cutile_forge/engine/model.py": "013dd88a27e083b6122254511e4806e5b37825eda4ac2089ce68b4621cb7cf26",
+        "cutile_forge/engine/kv_cache.py": "5083d05aa6e7e778ea34118ac6e7d3e84076624d7921d3e3b34427aab281aa54",
+        "cutile_forge/engine/weight_loader.py": "a0c83cf17a19b54b274114e1469c0981938136ee0fd7c5c93f44782eb74e9a61",
+        "cutile_forge/kernels/moe_fused.py": "cfcb3cf5bf3df1df6b283e8cd37a3fed8ca23e86b67e5658491c7aaf92cfacb5",
+        "cutile_forge/kernels/gemm_dequant.py": "bd0437896106d8831d0b4e313c9a1958f80febe767aa05aa6d3d089a375ff947",
+        "cutile_forge/kernels/attention_gqa.py": "9358373f8a926e3aa9f57b3d01d6fec0eb356ed110d401a8545dda4c8cbf28fc"
+      },
+      "step_185": {
+        "cu_kv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.5,
+          "top2_logit": 22.42188,
+          "margin": 0.078125,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.5
+        },
+        "cu_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.5,
+          "top2_logit": 22.42188,
+          "margin": 0.078125,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.5
+        },
+        "pt_kv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.40625,
+          "margin": 0.078125,
+          "logit_28723": 22.40625,
+          "logit_28725": 22.48438
+        },
+        "pt_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.42188,
+          "margin": 0.0625,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.48438
+        }
+      },
+      "step_185_4way_agree_on_28725": true,
+      "cu_kv_selects_28725": true,
+      "reproduces_step185_divergence": false,
+      "substantive_non_tie_mismatches": 0,
+      "pair_details": {
+        "cu_kv_vs_cu_nokv": {
+          "mismatch_steps": [],
+          "details": []
+        },
+        "cu_kv_vs_pt_kv": {
+          "mismatch_steps": [
+            51,
+            57,
+            62
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "cu_kv_argmax": 297,
+              "pt_kv_argmax": 28725,
+              "cu_kv_margin": 0.0,
+              "pt_kv_margin": 0.015625,
+              "competing_gap_a": 0.0,
+              "competing_gap_b": 0.015625,
+              "max_abs_logit_diff": 0.195312,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "cu_kv_argmax": 12108,
+              "pt_kv_argmax": 2572,
+              "cu_kv_margin": 0.0625,
+              "pt_kv_margin": 0.0,
+              "competing_gap_a": 0.0625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.140625,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_kv_argmax": 652,
+              "pt_kv_argmax": 706,
+              "cu_kv_margin": 0.046875,
+              "pt_kv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.109375,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            62
+          ],
+          "details": [
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_kv_argmax": 652,
+              "pt_nokv_argmax": 706,
+              "cu_kv_margin": 0.046875,
+              "pt_nokv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.109375,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_nokv_vs_pt_nokv": {
+          "mismatch_steps": [
+            62
+          ],
+          "details": [
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_nokv_argmax": 652,
+              "pt_nokv_argmax": 706,
+              "cu_nokv_margin": 0.046875,
+              "pt_nokv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.101562,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "pt_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            51,
+            57
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "pt_kv_argmax": 28725,
+              "pt_nokv_argmax": 297,
+              "pt_kv_margin": 0.015625,
+              "pt_nokv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.03125,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "pt_kv_argmax": 2572,
+              "pt_nokv_argmax": 12108,
+              "pt_kv_margin": 0.0,
+              "pt_nokv_margin": 0.015625,
+              "competing_gap_a": 0.0,
+              "competing_gap_b": 0.015625,
+              "max_abs_logit_diff": 0.023438,
+              "diagnostic_near_tie": true
+            }
+          ]
+        }
+      },
+      "commit_index": 4,
+      "subject": "perf(phase24c): direct FP8 KV loads in flash_decoding_split_kv and lazy scratchpad"
+    },
+    {
+      "commit": "215409310a36384db34366a95550bd69c27925b5",
+      "imported_cutile_forge_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt/cutile_forge/__init__.py",
+      "worktree_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt",
+      "version": "3.9.0",
+      "watched_file_sha256": {
+        "cutile_forge/__init__.py": "4e6fb808f029eb06544873594e9a122117d712da25d7e128462cb0e32a473e24",
+        "cutile_forge/engine/model.py": "7009e977e6036cc8cacc7952126fea7044ce3dc1e05e78fb027aee3c6f1787fd",
+        "cutile_forge/engine/kv_cache.py": "5083d05aa6e7e778ea34118ac6e7d3e84076624d7921d3e3b34427aab281aa54",
+        "cutile_forge/engine/weight_loader.py": "bcf977a7f74d8e00f5bf56a0df0fb748270647531f850ca6da8f91727565cad0",
+        "cutile_forge/kernels/moe_fused.py": "9c654cceac95f41279475438693b9e536d90295ee31d6c0739a8a6c26958f669",
+        "cutile_forge/kernels/gemm_dequant.py": "5c935dad36235791ced3481d718e6e5f50d77332cc9a247117c5ff7e23a4f669",
+        "cutile_forge/kernels/attention_gqa.py": "9358373f8a926e3aa9f57b3d01d6fec0eb356ed110d401a8545dda4c8cbf28fc"
+      },
+      "step_185": {
+        "cu_kv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.5,
+          "top2_logit": 22.4375,
+          "margin": 0.0625,
+          "logit_28723": 22.4375,
+          "logit_28725": 22.5
+        },
+        "cu_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.5,
+          "top2_logit": 22.42188,
+          "margin": 0.078125,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.5
+        },
+        "pt_kv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.40625,
+          "margin": 0.078125,
+          "logit_28723": 22.40625,
+          "logit_28725": 22.48438
+        },
+        "pt_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.42188,
+          "margin": 0.0625,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.48438
+        }
+      },
+      "step_185_4way_agree_on_28725": true,
+      "cu_kv_selects_28725": true,
+      "reproduces_step185_divergence": false,
+      "substantive_non_tie_mismatches": 0,
+      "pair_details": {
+        "cu_kv_vs_cu_nokv": {
+          "mismatch_steps": [],
+          "details": []
+        },
+        "cu_kv_vs_pt_kv": {
+          "mismatch_steps": [
+            51,
+            57,
+            62
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "cu_kv_argmax": 297,
+              "pt_kv_argmax": 28725,
+              "cu_kv_margin": 0.0,
+              "pt_kv_margin": 0.015625,
+              "competing_gap_a": 0.0,
+              "competing_gap_b": 0.015625,
+              "max_abs_logit_diff": 0.195312,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "cu_kv_argmax": 12108,
+              "pt_kv_argmax": 2572,
+              "cu_kv_margin": 0.0625,
+              "pt_kv_margin": 0.0,
+              "competing_gap_a": 0.0625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.109375,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_kv_argmax": 652,
+              "pt_kv_argmax": 706,
+              "cu_kv_margin": 0.046875,
+              "pt_kv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.109375,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            62
+          ],
+          "details": [
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_kv_argmax": 652,
+              "pt_nokv_argmax": 706,
+              "cu_kv_margin": 0.046875,
+              "pt_nokv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.09375,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_nokv_vs_pt_nokv": {
+          "mismatch_steps": [
+            62
+          ],
+          "details": [
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_nokv_argmax": 652,
+              "pt_nokv_argmax": 706,
+              "cu_nokv_margin": 0.046875,
+              "pt_nokv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.101562,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "pt_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            51,
+            57
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "pt_kv_argmax": 28725,
+              "pt_nokv_argmax": 297,
+              "pt_kv_margin": 0.015625,
+              "pt_nokv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.03125,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "pt_kv_argmax": 2572,
+              "pt_nokv_argmax": 12108,
+              "pt_kv_margin": 0.0,
+              "pt_nokv_margin": 0.015625,
+              "competing_gap_a": 0.0,
+              "competing_gap_b": 0.015625,
+              "max_abs_logit_diff": 0.023438,
+              "diagnostic_near_tie": true
+            }
+          ]
+        }
+      },
+      "commit_index": 9,
+      "subject": "fix(phase24e): defer model_graph import in native_fp16_engine to preserve runtime isolation"
+    },
+    {
+      "commit": "ed53d3b7264cca6c4ffc617ec5617c978cd1b75d",
+      "imported_cutile_forge_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt/cutile_forge/__init__.py",
+      "worktree_path": "/var/tmp/arrhat_models/p30_a2_bisect_wt",
+      "version": "4.0.0",
+      "watched_file_sha256": {
+        "cutile_forge/__init__.py": "25ce78b93eaec90b5e97d1e80daf2711751f9fa69dd551eda862475652a28e6e",
+        "cutile_forge/engine/model.py": "7009e977e6036cc8cacc7952126fea7044ce3dc1e05e78fb027aee3c6f1787fd",
+        "cutile_forge/engine/kv_cache.py": "5083d05aa6e7e778ea34118ac6e7d3e84076624d7921d3e3b34427aab281aa54",
+        "cutile_forge/engine/weight_loader.py": "bcf977a7f74d8e00f5bf56a0df0fb748270647531f850ca6da8f91727565cad0",
+        "cutile_forge/kernels/moe_fused.py": "9c654cceac95f41279475438693b9e536d90295ee31d6c0739a8a6c26958f669",
+        "cutile_forge/kernels/gemm_dequant.py": "aaf9ef3b0b290fc0944f3158dc5b8e6263f27a6e52bbed87920529ad6d30b32a",
+        "cutile_forge/kernels/attention_gqa.py": "9358373f8a926e3aa9f57b3d01d6fec0eb356ed110d401a8545dda4c8cbf28fc"
+      },
+      "step_185": {
+        "cu_kv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.5,
+          "top2_logit": 22.4375,
+          "margin": 0.0625,
+          "logit_28723": 22.4375,
+          "logit_28725": 22.5
+        },
+        "cu_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.5,
+          "top2_logit": 22.42188,
+          "margin": 0.078125,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.5
+        },
+        "pt_kv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.40625,
+          "margin": 0.078125,
+          "logit_28723": 22.40625,
+          "logit_28725": 22.48438
+        },
+        "pt_nokv": {
+          "argmax": 28725,
+          "top1_topk": 28725,
+          "top2_topk": 28723,
+          "top1_logit": 22.48438,
+          "top2_logit": 22.42188,
+          "margin": 0.0625,
+          "logit_28723": 22.42188,
+          "logit_28725": 22.48438
+        }
+      },
+      "step_185_4way_agree_on_28725": true,
+      "cu_kv_selects_28725": true,
+      "reproduces_step185_divergence": false,
+      "substantive_non_tie_mismatches": 0,
+      "pair_details": {
+        "cu_kv_vs_cu_nokv": {
+          "mismatch_steps": [],
+          "details": []
+        },
+        "cu_kv_vs_pt_kv": {
+          "mismatch_steps": [
+            51,
+            57,
+            62
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "cu_kv_argmax": 297,
+              "pt_kv_argmax": 28725,
+              "cu_kv_margin": 0.0,
+              "pt_kv_margin": 0.015625,
+              "competing_gap_a": 0.0,
+              "competing_gap_b": 0.015625,
+              "max_abs_logit_diff": 0.195312,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "cu_kv_argmax": 12108,
+              "pt_kv_argmax": 2572,
+              "cu_kv_margin": 0.0625,
+              "pt_kv_margin": 0.0,
+              "competing_gap_a": 0.0625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.109375,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_kv_argmax": 652,
+              "pt_kv_argmax": 706,
+              "cu_kv_margin": 0.046875,
+              "pt_kv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.109375,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            62
+          ],
+          "details": [
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_kv_argmax": 652,
+              "pt_nokv_argmax": 706,
+              "cu_kv_margin": 0.046875,
+              "pt_nokv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.09375,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "cu_nokv_vs_pt_nokv": {
+          "mismatch_steps": [
+            62
+          ],
+          "details": [
+            {
+              "step": 62,
+              "abs_pos": 74,
+              "cu_nokv_argmax": 652,
+              "pt_nokv_argmax": 706,
+              "cu_nokv_margin": 0.046875,
+              "pt_nokv_margin": 0.046875,
+              "competing_gap_a": 0.046875,
+              "competing_gap_b": 0.046875,
+              "max_abs_logit_diff": 0.101562,
+              "diagnostic_near_tie": true
+            }
+          ]
+        },
+        "pt_kv_vs_pt_nokv": {
+          "mismatch_steps": [
+            51,
+            57
+          ],
+          "details": [
+            {
+              "step": 51,
+              "abs_pos": 63,
+              "pt_kv_argmax": 28725,
+              "pt_nokv_argmax": 297,
+              "pt_kv_margin": 0.015625,
+              "pt_nokv_margin": 0.0,
+              "competing_gap_a": 0.015625,
+              "competing_gap_b": 0.0,
+              "max_abs_logit_diff": 0.03125,
+              "diagnostic_near_tie": true
+            },
+            {
+              "step": 57,
+              "abs_pos": 69,
+              "pt_kv_argmax": 2572,
+              "pt_nokv_argmax": 12108,
+              "pt_kv_margin": 0.0,
+              "pt_nokv_margin": 0.015625,
+              "competing_gap_a": 0.0,
+              "competing_gap_b": 0.015625,
+              "max_abs_logit_diff": 0.023438,
+              "diagnostic_near_tie": true
+            }
+          ]
+        }
+      },
+      "commit_index": 18,
+      "subject": "chore(release): release v4.0.0 with Phase 24 RC2 qualification and pre-tag checks"
+    }
+  ]
+}
