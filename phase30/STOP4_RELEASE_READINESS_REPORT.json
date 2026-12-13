@@ -1,0 +1,444 @@
+{
+  "schema_version": "phase30_stop4_release_readiness_v1",
+  "base_commit_v510": "d44ad0b0e69a98c07563d3d6e721b4a311339e47",
+  "verified_code_commit": "8c8e5aced329521286da50d57fb5d0e82454897b",
+  "imported_cutile_forge_path": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+  "source_artifacts": {
+    "regress_full_json": {
+      "path": "phase30/stop4_eval/regress_full/regress_full.json",
+      "sha256": "78c169c205ac9e5c4773f6dc58519953e0309cc8049bfa66c2f74b371b0c08c4"
+    },
+    "frozen_15_report_json": {
+      "path": "phase30/stop4_eval/frozen_15_check/frozen_15_report.json",
+      "sha256": "c40c444bfe84440e0fc2c3bd5d5a47e500e0b87cfd0e5480f206d60d3fd919f3"
+    }
+  },
+  "strict_8_model_regression": {
+    "summary": "3 PASS / 5 FAIL",
+    "matches_part_a4_identical": true,
+    "models": [
+      {
+        "model": "Mistral-7B",
+        "status": "PASS",
+        "failing_check": null,
+        "gates": [
+          {
+            "gate_name": "logit_cos_sim",
+            "raw_value": 0.9999995231628418,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "ppl_rel_diff",
+            "raw_value": 2.896827693329674e-05,
+            "comparator": "<=",
+            "threshold": 0.01,
+            "passed": true
+          },
+          {
+            "gate_name": "greedy_exact_matches",
+            "raw_value": 5.0,
+            "comparator": "==",
+            "threshold": 5.0,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "model": "Qwen2.5-0.5B",
+        "status": "FAIL",
+        "failing_check": "greedy_exact_matches=4.0 (== 5.0)",
+        "gates": [
+          {
+            "gate_name": "logit_cos_sim",
+            "raw_value": 0.9999974966049194,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "ppl_rel_diff",
+            "raw_value": 0.0002510232521837972,
+            "comparator": "<=",
+            "threshold": 0.01,
+            "passed": true
+          },
+          {
+            "gate_name": "greedy_exact_matches",
+            "raw_value": 4.0,
+            "comparator": "==",
+            "threshold": 5.0,
+            "passed": false
+          }
+        ]
+      },
+      {
+        "model": "Mixtral-8x7B",
+        "status": "FAIL",
+        "failing_check": "greedy_exact_matches=3.0 (== 5.0)",
+        "gates": [
+          {
+            "gate_name": "logit_cos_sim",
+            "raw_value": 0.9999945759773254,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "ppl_rel_diff",
+            "raw_value": 0.0013126397806521456,
+            "comparator": "<=",
+            "threshold": 0.01,
+            "passed": true
+          },
+          {
+            "gate_name": "greedy_exact_matches",
+            "raw_value": 3.0,
+            "comparator": "==",
+            "threshold": 5.0,
+            "passed": false
+          }
+        ]
+      },
+      {
+        "model": "SigLIP ViT-B/16",
+        "status": "FAIL",
+        "failing_check": "max_abs_diff=0.125 (< 0.05)",
+        "gates": [
+          {
+            "gate_name": "emb_cos_sim",
+            "raw_value": 0.9999792575836182,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "max_abs_diff",
+            "raw_value": 0.125,
+            "comparator": "<",
+            "threshold": 0.05,
+            "passed": false
+          }
+        ]
+      },
+      {
+        "model": "Whisper-Tiny",
+        "status": "FAIL",
+        "failing_check": "max_abs_diff=0.3134765625 (< 0.1)",
+        "gates": [
+          {
+            "gate_name": "emb_cos_sim",
+            "raw_value": 0.9999958276748657,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "max_abs_diff",
+            "raw_value": 0.3134765625,
+            "comparator": "<",
+            "threshold": 0.1,
+            "passed": false
+          }
+        ]
+      },
+      {
+        "model": "LLaVA-1.5",
+        "status": "PASS",
+        "failing_check": null,
+        "gates": [
+          {
+            "gate_name": "logit_cos_sim",
+            "raw_value": 0.9999998211860657,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "greedy_token_matches",
+            "raw_value": 16.0,
+            "comparator": "==",
+            "threshold": 16.0,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "model": "DiT-XL/2",
+        "status": "PASS",
+        "failing_check": null,
+        "gates": [
+          {
+            "gate_name": "output_cos_sim",
+            "raw_value": 0.9999986290931702,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "max_abs_diff",
+            "raw_value": 0.00439453125,
+            "comparator": "<",
+            "threshold": 0.05,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "model": "Llama-2-70B",
+        "status": "FAIL",
+        "failing_check": "greedy_exact_matches=4.0 (== 5.0)",
+        "gates": [
+          {
+            "gate_name": "logit_cos_sim",
+            "raw_value": 0.9999979734420776,
+            "comparator": ">=",
+            "threshold": 0.9999,
+            "passed": true
+          },
+          {
+            "gate_name": "ppl_rel_diff",
+            "raw_value": 0.00023808928998998453,
+            "comparator": "<=",
+            "threshold": 0.01,
+            "passed": true
+          },
+          {
+            "gate_name": "greedy_exact_matches",
+            "raw_value": 4.0,
+            "comparator": "==",
+            "threshold": 5.0,
+            "passed": false
+          }
+        ]
+      }
+    ]
+  },
+  "frozen_15_gates": {
+    "gates_passed_count": 15,
+    "gates_total": 15,
+    "all_passed": true,
+    "inproc_c64_tok_s": 3300.51,
+    "gates": [
+      {
+        "gate_id": "prefill_mistral7b_gptq.prefill_512_ms",
+        "v5_0_0_before": 53.923,
+        "after_median": 47.22,
+        "after_mean": 47.228,
+        "ci95": [
+          47.207,
+          47.248
+        ],
+        "comparator": "<=",
+        "frozen_target": 55.0,
+        "passed": true
+      },
+      {
+        "gate_id": "prefill_mistral7b_gptq.c1_ttft_ms",
+        "v5_0_0_before": 6.46,
+        "after_median": 6.44,
+        "after_mean": 6.55,
+        "ci95": [
+          6.212,
+          6.888
+        ],
+        "comparator": "<=",
+        "frozen_target": 10.5,
+        "passed": true
+      },
+      {
+        "gate_id": "small_lm_qwen25_05b.prefill_512_ms",
+        "v5_0_0_before": 4.147,
+        "after_median": 3.634,
+        "after_mean": 6.101,
+        "ci95": [
+          -0.765,
+          12.967
+        ],
+        "comparator": "<=",
+        "frozen_target": 8.0,
+        "passed": true
+      },
+      {
+        "gate_id": "small_lm_qwen25_05b.c1_decode_tok_s",
+        "v5_0_0_before": 828.01,
+        "after_median": 875.51,
+        "after_mean": 874.47,
+        "ci95": [
+          870.03,
+          878.91
+        ],
+        "comparator": ">=",
+        "frozen_target": 500.0,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mistral7b_gptq.c1_tok_s",
+        "v5_0_0_before": 251.33,
+        "after_median": 252.22,
+        "after_mean": 247.81,
+        "ci95": [
+          239.59,
+          256.02
+        ],
+        "comparator": ">=",
+        "frozen_target": 220.0,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mistral7b_gptq.c4_tok_s",
+        "v5_0_0_before": 919.23,
+        "after_median": 932.59,
+        "after_mean": 932.43,
+        "ci95": [
+          931.57,
+          933.28
+        ],
+        "comparator": ">=",
+        "frozen_target": 800.0,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mistral7b_gptq.c16_tok_s",
+        "v5_0_0_before": 3355.41,
+        "after_median": 3487.66,
+        "after_mean": 3486.73,
+        "ci95": [
+          3483.74,
+          3489.72
+        ],
+        "comparator": ">=",
+        "frozen_target": 2850.0,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mistral7b_gptq.c1_itl_p50_ms",
+        "v5_0_0_before": 3.98,
+        "after_median": 3.965,
+        "after_mean": 4.038,
+        "ci95": [
+          3.903,
+          4.173
+        ],
+        "comparator": "<=",
+        "frozen_target": 4.5,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mixtral_8x7b_gptq.c1_tok_s",
+        "v5_0_0_before": 138.68,
+        "after_median": 143.48,
+        "after_mean": 140.98,
+        "ci95": [
+          136.51,
+          145.45
+        ],
+        "comparator": ">=",
+        "frozen_target": 62.0,
+        "passed": true
+      },
+      {
+        "gate_id": "decode_mixtral_8x7b_gptq.routing_host_syncs_per_step",
+        "v5_0_0_before": 0.0,
+        "after_median": 0.0,
+        "after_mean": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "comparator": "<=",
+        "frozen_target": 0.0,
+        "passed": true
+      },
+      {
+        "gate_id": "memory_and_fp8_kv.fp8_bytes_per_token",
+        "v5_0_0_before": 2056.0,
+        "after_median": 2056.0,
+        "after_mean": 2056.0,
+        "ci95": [
+          2056.0,
+          2056.0
+        ],
+        "comparator": "<=",
+        "frozen_target": 2056.0,
+        "passed": true
+      },
+      {
+        "gate_id": "memory_and_fp8_kv.mistral_vram_mb",
+        "v5_0_0_before": 8616.6,
+        "after_median": 8616.6,
+        "after_mean": 8616.6,
+        "ci95": [
+          8616.6,
+          8616.6
+        ],
+        "comparator": "<=",
+        "frozen_target": 8800.0,
+        "passed": true
+      },
+      {
+        "gate_id": "memory_and_fp8_kv.32l_32k_fp8_ms_per_step",
+        "v5_0_0_before": 3.8255,
+        "after_median": 3.2862,
+        "after_mean": 3.2859,
+        "ci95": [
+          3.2828,
+          3.289
+        ],
+        "comparator": "<=",
+        "frozen_target": 3.86,
+        "passed": true
+      },
+      {
+        "gate_id": "http_serving_c64_nonstream.http_nonstream_pct",
+        "v5_0_0_before": 90.5,
+        "after_median": 92.34,
+        "after_mean": 92.36,
+        "ci95": [
+          90.6,
+          94.11
+        ],
+        "comparator": ">=",
+        "frozen_target": 88.0,
+        "passed": true
+      },
+      {
+        "gate_id": "http_serving_c64_nonstream.http_nonstream_c64_tok_s",
+        "v5_0_0_before": 2986.09,
+        "after_median": 3047.74,
+        "after_mean": 3048.31,
+        "ci95": [
+          2990.49,
+          3106.13
+        ],
+        "comparator": ">=",
+        "frozen_target": 2610.0,
+        "passed": true
+      }
+    ]
+  },
+  "pytest_suites": {
+    "gpu": {
+      "command": "pytest -q tests/ benchmarks/correctness/",
+      "passed": 445,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 156.93
+    },
+    "cpu": {
+      "command": "CUDA_VISIBLE_DEVICES=\"\" pytest -q tests/ benchmarks/correctness/",
+      "passed": 254,
+      "failed": 0,
+      "skipped": 191,
+      "duration_s": 19.94
+    }
+  },
+  "linters_and_typing": {
+    "black_check": "259 files would be left unchanged",
+    "ruff_check": "All checks passed",
+    "mypy": "Success: no issues found in 101 source files"
+  },
+  "version_still_5_1_0": true,
+  "frozen_artifacts_diff_bytes": 0
+}
