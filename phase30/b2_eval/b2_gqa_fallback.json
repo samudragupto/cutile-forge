@@ -1,0 +1,324 @@
+{
+  "schema_version": "phase30_b2_gqa_fallback_v1",
+  "code_commit_sha": "23915ec569bff78de72fea6786a4d647719aa638",
+  "imported_cutile_forge_path": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+  "model": "Qwen/Qwen2.5-0.5B",
+  "live_qwen_trace_default": {
+    "cutile_force_ungrouped_gqa": "0",
+    "batch_size": 4,
+    "decode_steps": 16,
+    "attention_kernels": {
+      "attention_gqa_grouped_decode_pos_kernel": {
+        "count": 48,
+        "grids": [
+          [
+            1,
+            8,
+            1
+          ]
+        ]
+      },
+      "attention_gqa_kernel": {
+        "count": 24,
+        "grids": [
+          [
+            1,
+            56,
+            1
+          ]
+        ]
+      }
+    },
+    "all_kernel_counts": {
+      "attention_gqa_grouped_decode_pos_kernel": 48,
+      "attention_gqa_kernel": 24,
+      "cutile_kv_cache_write_hm_kernel": 24,
+      "gather_rows_kernel": 3,
+      "gemm_fp16_bias_kernel": 24,
+      "gemm_fp16_kernel": 24,
+      "gemm_fp16_splitk_kernel": 168,
+      "gemm_fp16_swiglu_kernel": 24,
+      "gemm_fp16_swiglu_splitk_kernel": 48,
+      "lm_head_reduce_argmax_kernel": 3,
+      "lm_head_tile_argmax_kernel": 3,
+      "record_and_advance_step_kernel": 2,
+      "rmsnorm_kernel": 75,
+      "rmsnorm_residual_kernel": 72,
+      "rope_kernel": 48,
+      "rope_qk_kv_write_pos_kernel": 48,
+      "splitk_reduce_add_fp16_kernel": 72,
+      "splitk_reduce_bias_fp16_kernel": 48,
+      "splitk_reduce_fp16_kernel": 48,
+      "splitk_reduce_swiglu_fp16_kernel": 48
+    },
+    "generated_tokens": [
+      [
+        36003,
+        6500,
+        624,
+        47,
+        3279,
+        1376,
+        19083,
+        47430,
+        54852,
+        87352,
+        304,
+        444,
+        36003,
+        6500,
+        553,
+        1667
+      ],
+      [
+        374,
+        2677,
+        1496,
+        13,
+        2014,
+        12118,
+        429,
+        279,
+        2629,
+        315,
+        1378,
+        1496,
+        25780,
+        374,
+        2677,
+        1496
+      ],
+      [
+        624,
+        16,
+        13,
+        4968,
+        7559,
+        10262,
+        25,
+        758,
+        279,
+        855,
+        7559,
+        10262,
+        11,
+        279,
+        42578,
+        1614
+      ],
+      [
+        220,
+        16,
+        13,
+        34907,
+        4532,
+        10001,
+        6589,
+        25351,
+        429,
+        279,
+        30549,
+        1273,
+        374,
+        12966,
+        448,
+        279
+      ]
+    ]
+  },
+  "live_qwen_trace_forced": {
+    "cutile_force_ungrouped_gqa": "1",
+    "batch_size": 4,
+    "decode_steps": 16,
+    "attention_kernels": {
+      "attention_gqa_decode_pos_kernel": {
+        "count": 48,
+        "grids": [
+          [
+            1,
+            56,
+            1
+          ]
+        ]
+      },
+      "attention_gqa_kernel": {
+        "count": 24,
+        "grids": [
+          [
+            1,
+            56,
+            1
+          ]
+        ]
+      }
+    },
+    "all_kernel_counts": {
+      "attention_gqa_decode_pos_kernel": 48,
+      "attention_gqa_kernel": 24,
+      "cutile_kv_cache_write_hm_kernel": 24,
+      "gather_rows_kernel": 3,
+      "gemm_fp16_bias_kernel": 24,
+      "gemm_fp16_kernel": 24,
+      "gemm_fp16_splitk_kernel": 168,
+      "gemm_fp16_swiglu_kernel": 24,
+      "gemm_fp16_swiglu_splitk_kernel": 48,
+      "lm_head_reduce_argmax_kernel": 3,
+      "lm_head_tile_argmax_kernel": 3,
+      "record_and_advance_step_kernel": 2,
+      "rmsnorm_kernel": 75,
+      "rmsnorm_residual_kernel": 72,
+      "rope_kernel": 48,
+      "rope_qk_kv_write_pos_kernel": 48,
+      "splitk_reduce_add_fp16_kernel": 72,
+      "splitk_reduce_bias_fp16_kernel": 48,
+      "splitk_reduce_fp16_kernel": 48,
+      "splitk_reduce_swiglu_fp16_kernel": 48
+    },
+    "generated_tokens": [
+      [
+        36003,
+        6500,
+        624,
+        47,
+        3279,
+        1376,
+        19083,
+        47430,
+        54852,
+        87352,
+        304,
+        444,
+        36003,
+        6500,
+        553,
+        1667
+      ],
+      [
+        374,
+        2677,
+        1496,
+        13,
+        2014,
+        12118,
+        429,
+        279,
+        2629,
+        315,
+        1378,
+        1496,
+        25780,
+        374,
+        2677,
+        1496
+      ],
+      [
+        624,
+        16,
+        13,
+        4968,
+        7559,
+        10262,
+        25,
+        758,
+        279,
+        855,
+        7559,
+        10262,
+        11,
+        279,
+        42578,
+        1614
+      ],
+      [
+        220,
+        16,
+        13,
+        34907,
+        4532,
+        10001,
+        6589,
+        25351,
+        429,
+        279,
+        30549,
+        1273,
+        374,
+        12966,
+        448,
+        279
+      ]
+    ]
+  },
+  "live_qwen_token_mismatches": 0,
+  "live_qwen_total_tokens": 64,
+  "synthetic_g32_validation": [
+    {
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 64,
+      "paged": false,
+      "sliding_window": 0,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999996,
+      "max_abs_diff": 7.4e-05,
+      "pass": true
+    },
+    {
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 64,
+      "paged": true,
+      "sliding_window": 64,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999996,
+      "max_abs_diff": 6.5e-05,
+      "pass": true
+    },
+    {
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 128,
+      "paged": false,
+      "sliding_window": 0,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999996,
+      "max_abs_diff": 5.5e-05,
+      "pass": true
+    },
+    {
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 128,
+      "paged": true,
+      "sliding_window": 64,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999996,
+      "max_abs_diff": 8.2e-05,
+      "pass": true
+    }
+  ]
+}

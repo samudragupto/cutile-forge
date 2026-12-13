@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import math
+import os
 
 import cuda.tile as ct
 import torch
 
 _DUMMY_SCALE_1X1: dict[torch.device, torch.Tensor] = {}
 _DUMMY_POS_META_2: dict[torch.device, torch.Tensor] = {}
+
+
+def _force_ungrouped_gqa() -> bool:
+    """Return True when runtime env var disables grouped GQA decode dispatch."""
+    return os.environ.get("CUTILE_FORCE_UNGROUPED_GQA", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
 
 
 def _get_dummy_scale_1x1(device: torch.device) -> torch.Tensor:
@@ -838,7 +849,7 @@ def fused_attention_gqa_decode_pos(
         k_sc_2d = _get_dummy_scale_1x1(q.device)
         v_sc_2d = k_sc_2d
 
-    if 1 < gqa_ratio <= bq:
+    if 1 < gqa_ratio <= bq and not _force_ungrouped_gqa():
         q_c = q if q.is_contiguous() else q.contiguous()
         q_grouped = q_c.view(bsz * h_kv, gqa_ratio, d_head)
         out_target = out if out.is_contiguous() else torch.empty_like(q_c)

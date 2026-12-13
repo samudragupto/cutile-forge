@@ -1,0 +1,787 @@
+{
+  "schema_version": "phase30_b3_exact_sparsity_v1",
+  "code_commit_sha": "23915ec569bff78de72fea6786a4d647719aa638",
+  "imported_cutile_forge_path": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+  "hardware": "NVIDIA GeForce RTX 5090",
+  "geometry": {
+    "h_q": 32,
+    "h_kv": 8,
+    "gqa_ratio": 4,
+    "d_head": 128,
+    "sliding_window_mistral": 4096
+  },
+  "prefill_block_skipping_n7": [
+    {
+      "kernel": "attention_gqa_kernel",
+      "mode": "causal_only_sw0",
+      "batch_size": 1,
+      "seq_len": 4096,
+      "sliding_window": 0,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "cosine": 0.99999988,
+      "dense_ms": {
+        "n": 7,
+        "mean": 1.537,
+        "median": 1.5515,
+        "sd": 0.033,
+        "min": 1.464,
+        "max": 1.5542,
+        "ci95_low": 1.5065,
+        "ci95_high": 1.5675
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 2.7955,
+        "median": 2.7928,
+        "sd": 0.0373,
+        "min": 2.7474,
+        "max": 2.8616,
+        "ci95_low": 2.7609,
+        "ci95_high": 2.83
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 0.5499,
+        "median": 0.5543,
+        "sd": 0.015,
+        "min": 0.5192,
+        "max": 0.5648,
+        "ci95_low": 0.536,
+        "ci95_high": 0.5638
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": -81.9621,
+        "median": -80.4088,
+        "sd": 5.1481,
+        "min": -92.6009,
+        "max": -77.0608,
+        "ci95_low": -86.7233,
+        "ci95_high": -77.2009
+      },
+      "statistically_significant_gain": false,
+      "disposition": "NO_SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "attention_gqa_kernel",
+      "mode": "causal_plus_sw4096",
+      "batch_size": 1,
+      "seq_len": 4096,
+      "sliding_window": 4096,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "cosine": 0.99999988,
+      "dense_ms": {
+        "n": 7,
+        "mean": 1.5791,
+        "median": 1.5792,
+        "sd": 0.0009,
+        "min": 1.5782,
+        "max": 1.5802,
+        "ci95_low": 1.5783,
+        "ci95_high": 1.5799
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 2.8961,
+        "median": 2.8913,
+        "sd": 0.0239,
+        "min": 2.8743,
+        "max": 2.9399,
+        "ci95_low": 2.874,
+        "ci95_high": 2.9182
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 0.5453,
+        "median": 0.5462,
+        "sd": 0.0044,
+        "min": 0.5372,
+        "max": 0.5494,
+        "ci95_low": 0.5412,
+        "ci95_high": 0.5494
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": -83.3983,
+        "median": -83.0861,
+        "sd": 1.4978,
+        "min": -86.1453,
+        "max": -82.0032,
+        "ci95_low": -84.7836,
+        "ci95_high": -82.0131
+      },
+      "statistically_significant_gain": false,
+      "disposition": "NO_SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "attention_gqa_kernel",
+      "mode": "causal_only_sw0",
+      "batch_size": 1,
+      "seq_len": 16384,
+      "sliding_window": 0,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "cosine": 1.0,
+      "dense_ms": {
+        "n": 7,
+        "mean": 22.7971,
+        "median": 22.8249,
+        "sd": 0.0879,
+        "min": 22.6933,
+        "max": 22.8902,
+        "ci95_low": 22.7158,
+        "ci95_high": 22.8783
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 42.4242,
+        "median": 42.2899,
+        "sd": 0.2818,
+        "min": 42.1226,
+        "max": 42.838,
+        "ci95_low": 42.1635,
+        "ci95_high": 42.6849
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 0.5374,
+        "median": 0.5405,
+        "sd": 0.0055,
+        "min": 0.5299,
+        "max": 0.5434,
+        "ci95_low": 0.5323,
+        "ci95_high": 0.5425
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": -86.1012,
+        "median": -85.0234,
+        "sd": 1.9248,
+        "min": -88.7043,
+        "max": -84.0199,
+        "ci95_low": -87.8813,
+        "ci95_high": -84.3211
+      },
+      "statistically_significant_gain": false,
+      "disposition": "NO_SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "attention_gqa_kernel",
+      "mode": "causal_plus_sw4096",
+      "batch_size": 1,
+      "seq_len": 16384,
+      "sliding_window": 4096,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "cosine": 1.0,
+      "dense_ms": {
+        "n": 7,
+        "mean": 24.2395,
+        "median": 23.7168,
+        "sd": 1.0254,
+        "min": 23.4898,
+        "max": 25.8213,
+        "ci95_low": 23.2912,
+        "ci95_high": 25.1879
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 22.1313,
+        "median": 22.1308,
+        "sd": 0.1214,
+        "min": 21.8996,
+        "max": 22.2914,
+        "ci95_low": 22.019,
+        "ci95_high": 22.2436
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 1.0951,
+        "median": 1.0744,
+        "sd": 0.0422,
+        "min": 1.0626,
+        "max": 1.1623,
+        "ci95_low": 1.0561,
+        "ci95_high": 1.1342
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": 8.5745,
+        "median": 6.9244,
+        "sd": 3.4123,
+        "min": 5.8884,
+        "max": 13.9644,
+        "ci95_low": 5.4187,
+        "ci95_high": 11.7303
+      },
+      "statistically_significant_gain": true,
+      "disposition": "SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "attention_gqa_kernel",
+      "mode": "causal_only_sw0",
+      "batch_size": 1,
+      "seq_len": 32768,
+      "sliding_window": 0,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "cosine": 1.0,
+      "dense_ms": {
+        "n": 7,
+        "mean": 90.7994,
+        "median": 90.7544,
+        "sd": 0.2316,
+        "min": 90.5747,
+        "max": 91.2952,
+        "ci95_low": 90.5852,
+        "ci95_high": 91.0136
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 174.5344,
+        "median": 170.9353,
+        "sd": 6.7561,
+        "min": 170.6673,
+        "max": 188.0728,
+        "ci95_low": 168.2861,
+        "ci95_high": 180.7828
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 0.5209,
+        "median": 0.5307,
+        "sd": 0.0189,
+        "min": 0.4822,
+        "max": 0.5314,
+        "ci95_low": 0.5034,
+        "ci95_high": 0.5384
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": -92.2169,
+        "median": -88.4272,
+        "sd": 7.3412,
+        "min": -107.3857,
+        "max": -88.1743,
+        "ci95_low": -99.0063,
+        "ci95_high": -85.4274
+      },
+      "statistically_significant_gain": false,
+      "disposition": "NO_SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "attention_gqa_kernel",
+      "mode": "causal_plus_sw4096",
+      "batch_size": 1,
+      "seq_len": 32768,
+      "sliding_window": 4096,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "cosine": 1.0,
+      "dense_ms": {
+        "n": 7,
+        "mean": 97.4604,
+        "median": 95.6954,
+        "sd": 4.337,
+        "min": 93.2384,
+        "max": 102.502,
+        "ci95_low": 93.4494,
+        "ci95_high": 101.4715
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 43.3178,
+        "median": 43.339,
+        "sd": 0.0539,
+        "min": 43.2019,
+        "max": 43.3603,
+        "ci95_low": 43.2679,
+        "ci95_high": 43.3676
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 2.2498,
+        "median": 2.2097,
+        "sd": 0.0988,
+        "min": 2.1556,
+        "max": 2.3649,
+        "ci95_low": 2.1585,
+        "ci95_high": 2.3412
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": 55.4795,
+        "median": 54.7459,
+        "sd": 1.9394,
+        "min": 53.6102,
+        "max": 57.7151,
+        "ci95_low": 53.6859,
+        "ci95_high": 57.2732
+      },
+      "statistically_significant_gain": true,
+      "disposition": "SIGNIFICANT_GAIN"
+    }
+  ],
+  "decode_pos_block_skipping_n7": [
+    {
+      "kernel": "attention_gqa_grouped_decode_pos_kernel",
+      "comparison": "dynamic_loop=True (SW skip) vs dynamic_loop=False (full scan), sw=4096",
+      "batch_size": 1,
+      "s_kv": 4096,
+      "sliding_window": 4096,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "dense_ms": {
+        "n": 7,
+        "mean": 0.1037,
+        "median": 0.1037,
+        "sd": 0.0005,
+        "min": 0.1031,
+        "max": 0.1046,
+        "ci95_low": 0.1032,
+        "ci95_high": 0.1042
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 0.1026,
+        "median": 0.1017,
+        "sd": 0.0015,
+        "min": 0.1013,
+        "max": 0.1052,
+        "ci95_low": 0.1013,
+        "ci95_high": 0.104
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 1.0106,
+        "median": 1.0192,
+        "sd": 0.019,
+        "min": 0.9805,
+        "max": 1.0322,
+        "ci95_low": 0.9931,
+        "ci95_high": 1.0282
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": 1.0198,
+        "median": 1.8827,
+        "sd": 1.8735,
+        "min": -1.9857,
+        "max": 3.1193,
+        "ci95_low": -0.713,
+        "ci95_high": 2.7525
+      },
+      "statistically_significant_gain": false,
+      "disposition": "NO_SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "attention_gqa_grouped_decode_pos_kernel",
+      "comparison": "dynamic_loop=True (SW skip) vs dynamic_loop=False (full scan), sw=4096",
+      "batch_size": 1,
+      "s_kv": 16384,
+      "sliding_window": 4096,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "dense_ms": {
+        "n": 7,
+        "mean": 0.3692,
+        "median": 0.3689,
+        "sd": 0.0005,
+        "min": 0.3687,
+        "max": 0.3698,
+        "ci95_low": 0.3688,
+        "ci95_high": 0.3697
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 0.1019,
+        "median": 0.1015,
+        "sd": 0.0012,
+        "min": 0.1012,
+        "max": 0.1045,
+        "ci95_low": 0.1008,
+        "ci95_high": 0.103
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 3.6225,
+        "median": 3.6354,
+        "sd": 0.0392,
+        "min": 3.5367,
+        "max": 3.6552,
+        "ci95_low": 3.5862,
+        "ci95_high": 3.6587
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": 72.3916,
+        "median": 72.4931,
+        "sd": 0.3042,
+        "min": 71.7254,
+        "max": 72.6415,
+        "ci95_low": 72.1103,
+        "ci95_high": 72.673
+      },
+      "statistically_significant_gain": true,
+      "disposition": "SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "attention_gqa_grouped_decode_pos_kernel",
+      "comparison": "dynamic_loop=True (SW skip) vs dynamic_loop=False (full scan), sw=4096",
+      "batch_size": 1,
+      "s_kv": 32768,
+      "sliding_window": 4096,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "dense_ms": {
+        "n": 7,
+        "mean": 0.9148,
+        "median": 0.9152,
+        "sd": 0.0016,
+        "min": 0.912,
+        "max": 0.9164,
+        "ci95_low": 0.9134,
+        "ci95_high": 0.9163
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 0.102,
+        "median": 0.1018,
+        "sd": 0.0007,
+        "min": 0.1015,
+        "max": 0.1036,
+        "ci95_low": 0.1014,
+        "ci95_high": 0.1027
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 8.9664,
+        "median": 8.9789,
+        "sd": 0.0623,
+        "min": 8.8365,
+        "max": 9.0192,
+        "ci95_low": 8.9088,
+        "ci95_high": 9.024
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": 88.8468,
+        "median": 88.8628,
+        "sd": 0.0782,
+        "min": 88.6833,
+        "max": 88.9126,
+        "ci95_low": 88.7745,
+        "ci95_high": 88.9191
+      },
+      "statistically_significant_gain": true,
+      "disposition": "SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "attention_gqa_grouped_decode_pos_kernel",
+      "comparison": "dynamic_loop=True (SW skip) vs dynamic_loop=False (full scan), sw=4096",
+      "batch_size": 16,
+      "s_kv": 4096,
+      "sliding_window": 4096,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "dense_ms": {
+        "n": 7,
+        "mean": 0.1757,
+        "median": 0.1759,
+        "sd": 0.0009,
+        "min": 0.1747,
+        "max": 0.177,
+        "ci95_low": 0.1749,
+        "ci95_high": 0.1766
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 0.1769,
+        "median": 0.1765,
+        "sd": 0.0017,
+        "min": 0.1748,
+        "max": 0.1791,
+        "ci95_low": 0.1752,
+        "ci95_high": 0.1785
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 0.9937,
+        "median": 0.9906,
+        "sd": 0.0104,
+        "min": 0.9832,
+        "max": 1.0126,
+        "ci95_low": 0.9841,
+        "ci95_high": 1.0033
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": -0.6442,
+        "median": -0.9524,
+        "sd": 1.048,
+        "min": -1.7097,
+        "max": 1.2473,
+        "ci95_low": -1.6134,
+        "ci95_high": 0.325
+      },
+      "statistically_significant_gain": false,
+      "disposition": "NO_SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "attention_gqa_grouped_decode_pos_kernel",
+      "comparison": "dynamic_loop=True (SW skip) vs dynamic_loop=False (full scan), sw=4096",
+      "batch_size": 16,
+      "s_kv": 16384,
+      "sliding_window": 4096,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "dense_ms": {
+        "n": 7,
+        "mean": 0.6527,
+        "median": 0.652,
+        "sd": 0.0016,
+        "min": 0.6511,
+        "max": 0.6558,
+        "ci95_low": 0.6513,
+        "ci95_high": 0.6542
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 0.1766,
+        "median": 0.1762,
+        "sd": 0.0015,
+        "min": 0.1746,
+        "max": 0.1789,
+        "ci95_low": 0.1752,
+        "ci95_high": 0.1779
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 3.6964,
+        "median": 3.6949,
+        "sd": 0.0275,
+        "min": 3.6633,
+        "max": 3.7407,
+        "ci95_low": 3.671,
+        "ci95_high": 3.7218
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": 72.9454,
+        "median": 72.9359,
+        "sd": 0.2007,
+        "min": 72.7018,
+        "max": 73.267,
+        "ci95_low": 72.7598,
+        "ci95_high": 73.131
+      },
+      "statistically_significant_gain": true,
+      "disposition": "SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "attention_gqa_grouped_decode_pos_kernel",
+      "comparison": "dynamic_loop=True (SW skip) vs dynamic_loop=False (full scan), sw=4096",
+      "batch_size": 16,
+      "s_kv": 32768,
+      "sliding_window": 4096,
+      "bitwise_identical": true,
+      "max_abs_diff": 0.0,
+      "dense_ms": {
+        "n": 7,
+        "mean": 1.2881,
+        "median": 1.2868,
+        "sd": 0.0033,
+        "min": 1.2859,
+        "max": 1.2954,
+        "ci95_low": 1.285,
+        "ci95_high": 1.2912
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 0.1759,
+        "median": 0.176,
+        "sd": 0.0009,
+        "min": 0.1745,
+        "max": 0.1772,
+        "ci95_low": 0.175,
+        "ci95_high": 0.1767
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 7.3246,
+        "median": 7.3176,
+        "sd": 0.0371,
+        "min": 7.2708,
+        "max": 7.3678,
+        "ci95_low": 7.2903,
+        "ci95_high": 7.359
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": 86.3471,
+        "median": 86.3344,
+        "sd": 0.0692,
+        "min": 86.2464,
+        "max": 86.4274,
+        "ci95_low": 86.2831,
+        "ci95_high": 86.4112
+      },
+      "statistically_significant_gain": true,
+      "disposition": "SIGNIFICANT_GAIN"
+    }
+  ],
+  "split_kv_decode_skipping_n7": [
+    {
+      "kernel": "flash_decoding_split_kv_kernel",
+      "comparison": "sw=4096 (base_tile skip) vs sw=0 (full causal scan)",
+      "batch_size": 1,
+      "s_kv": 4096,
+      "sliding_window": 4096,
+      "at_4k_same_semantics": true,
+      "dense_ms": {
+        "n": 7,
+        "mean": 0.0398,
+        "median": 0.0396,
+        "sd": 0.001,
+        "min": 0.0388,
+        "max": 0.0415,
+        "ci95_low": 0.0389,
+        "ci95_high": 0.0408
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 0.0431,
+        "median": 0.0423,
+        "sd": 0.0023,
+        "min": 0.0405,
+        "max": 0.0463,
+        "ci95_low": 0.0409,
+        "ci95_high": 0.0452
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 0.9264,
+        "median": 0.9236,
+        "sd": 0.0312,
+        "min": 0.8854,
+        "max": 0.9787,
+        "ci95_low": 0.8976,
+        "ci95_high": 0.9552
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": -8.0483,
+        "median": -8.2719,
+        "sd": 3.6,
+        "min": -12.9485,
+        "max": -2.1809,
+        "ci95_low": -11.3778,
+        "ci95_high": -4.7189
+      },
+      "statistically_significant_gain": false,
+      "disposition": "NO_SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "flash_decoding_split_kv_kernel",
+      "comparison": "sw=4096 (base_tile skip) vs sw=0 (full causal scan)",
+      "batch_size": 1,
+      "s_kv": 16384,
+      "sliding_window": 4096,
+      "at_4k_same_semantics": false,
+      "dense_ms": {
+        "n": 7,
+        "mean": 0.0771,
+        "median": 0.0769,
+        "sd": 0.001,
+        "min": 0.0756,
+        "max": 0.0783,
+        "ci95_low": 0.0762,
+        "ci95_high": 0.078
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 0.0408,
+        "median": 0.0407,
+        "sd": 0.0019,
+        "min": 0.0391,
+        "max": 0.0442,
+        "ci95_low": 0.0391,
+        "ci95_high": 0.0425
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 1.8907,
+        "median": 1.8604,
+        "sd": 0.0831,
+        "min": 1.7699,
+        "max": 1.9935,
+        "ci95_low": 1.8138,
+        "ci95_high": 1.9675
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": 47.0209,
+        "median": 46.2474,
+        "sd": 2.3388,
+        "min": 43.4996,
+        "max": 49.8359,
+        "ci95_low": 44.8579,
+        "ci95_high": 49.1839
+      },
+      "statistically_significant_gain": true,
+      "disposition": "SIGNIFICANT_GAIN"
+    },
+    {
+      "kernel": "flash_decoding_split_kv_kernel",
+      "comparison": "sw=4096 (base_tile skip) vs sw=0 (full causal scan)",
+      "batch_size": 1,
+      "s_kv": 32768,
+      "sliding_window": 4096,
+      "at_4k_same_semantics": false,
+      "dense_ms": {
+        "n": 7,
+        "mean": 0.131,
+        "median": 0.1306,
+        "sd": 0.0019,
+        "min": 0.1286,
+        "max": 0.134,
+        "ci95_low": 0.1293,
+        "ci95_high": 0.1327
+      },
+      "sparse_ms": {
+        "n": 7,
+        "mean": 0.0412,
+        "median": 0.0414,
+        "sd": 0.0012,
+        "min": 0.0401,
+        "max": 0.0433,
+        "ci95_low": 0.0401,
+        "ci95_high": 0.0424
+      },
+      "speedup_ratio": {
+        "n": 7,
+        "mean": 3.1786,
+        "median": 3.1747,
+        "sd": 0.0778,
+        "min": 3.0818,
+        "max": 3.3083,
+        "ci95_low": 3.1066,
+        "ci95_high": 3.2505
+      },
+      "latency_reduction_pct": {
+        "n": 7,
+        "mean": 68.5232,
+        "median": 68.5005,
+        "sd": 0.7655,
+        "min": 67.551,
+        "max": 69.7731,
+        "ci95_low": 67.8153,
+        "ci95_high": 69.2312
+      },
+      "statistically_significant_gain": true,
+      "disposition": "SIGNIFICANT_GAIN"
+    }
+  ]
+}
