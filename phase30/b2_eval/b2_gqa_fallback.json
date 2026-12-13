@@ -1,8 +1,12 @@
 {
   "schema_version": "phase30_b2_gqa_fallback_v1",
-  "code_commit_sha": "23915ec569bff78de72fea6786a4d647719aa638",
+  "code_commit_sha": "67d40dd7b56b421a9c53edbdeb6de7f1e5f38585",
   "imported_cutile_forge_path": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
   "model": "Qwen/Qwen2.5-0.5B",
+  "dispatch_semantics": {
+    "evaluation_timing": "Evaluated in Python at dispatch / CUDA Graph capture time; toggling CUTILE_FORCE_UNGROUPED_GQA requires a fresh runtime or graph recapture to take effect.",
+    "launch_count_explanation": "48 decode kernel launches = 24 Qwen layers x 2 (1 initial eager/capture warmup in _capture_full_step_graph + 1 capture pass across 15 decode steps before graph replay)."
+  },
   "live_qwen_trace_default": {
     "cutile_force_ungrouped_gqa": "0",
     "batch_size": 4,
@@ -253,6 +257,7 @@
   "live_qwen_total_tokens": 64,
   "synthetic_g32_validation": [
     {
+      "dtype_mode": "fp16",
       "h_q": 64,
       "h_kv": 2,
       "gqa_ratio": 32,
@@ -266,27 +271,173 @@
         1
       ],
       "cosine": 0.99999996,
+      "max_abs_diff": 4.8e-05,
+      "pass": true
+    },
+    {
+      "dtype_mode": "fp16",
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 64,
+      "paged": true,
+      "sliding_window": 64,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999996,
+      "max_abs_diff": 7.1e-05,
+      "pass": true
+    },
+    {
+      "dtype_mode": "fp16",
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 128,
+      "paged": false,
+      "sliding_window": 0,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999996,
+      "max_abs_diff": 4.9e-05,
+      "pass": true
+    },
+    {
+      "dtype_mode": "fp16",
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 128,
+      "paged": true,
+      "sliding_window": 64,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999996,
+      "max_abs_diff": 8.4e-05,
+      "pass": true
+    },
+    {
+      "dtype_mode": "bf16",
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 64,
+      "paged": false,
+      "sliding_window": 0,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999723,
+      "max_abs_diff": 0.000328,
+      "pass": true
+    },
+    {
+      "dtype_mode": "bf16",
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 64,
+      "paged": true,
+      "sliding_window": 64,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999752,
+      "max_abs_diff": 0.000538,
+      "pass": true
+    },
+    {
+      "dtype_mode": "bf16",
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 128,
+      "paged": false,
+      "sliding_window": 0,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999753,
+      "max_abs_diff": 0.000372,
+      "pass": true
+    },
+    {
+      "dtype_mode": "bf16",
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 128,
+      "paged": true,
+      "sliding_window": 64,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999745,
+      "max_abs_diff": 0.00074,
+      "pass": true
+    },
+    {
+      "dtype_mode": "fp8_e4m3fn",
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 64,
+      "paged": false,
+      "sliding_window": 0,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999993,
+      "max_abs_diff": 4.8e-05,
+      "pass": true
+    },
+    {
+      "dtype_mode": "fp8_e4m3fn",
+      "h_q": 64,
+      "h_kv": 2,
+      "gqa_ratio": 32,
+      "d_head": 64,
+      "paged": true,
+      "sliding_window": 64,
+      "kernel_launched": "attention_gqa_decode_pos_kernel",
+      "grid": [
+        1,
+        128,
+        1
+      ],
+      "cosine": 0.99999994,
       "max_abs_diff": 7.4e-05,
       "pass": true
     },
     {
-      "h_q": 64,
-      "h_kv": 2,
-      "gqa_ratio": 32,
-      "d_head": 64,
-      "paged": true,
-      "sliding_window": 64,
-      "kernel_launched": "attention_gqa_decode_pos_kernel",
-      "grid": [
-        1,
-        128,
-        1
-      ],
-      "cosine": 0.99999996,
-      "max_abs_diff": 6.5e-05,
-      "pass": true
-    },
-    {
+      "dtype_mode": "fp8_e4m3fn",
       "h_q": 64,
       "h_kv": 2,
       "gqa_ratio": 32,
@@ -299,11 +450,12 @@
         128,
         1
       ],
-      "cosine": 0.99999996,
-      "max_abs_diff": 5.5e-05,
+      "cosine": 0.99999994,
+      "max_abs_diff": 6e-05,
       "pass": true
     },
     {
+      "dtype_mode": "fp8_e4m3fn",
       "h_q": 64,
       "h_kv": 2,
       "gqa_ratio": 32,
@@ -316,8 +468,8 @@
         128,
         1
       ],
-      "cosine": 0.99999996,
-      "max_abs_diff": 8.2e-05,
+      "cosine": 0.99999994,
+      "max_abs_diff": 8.8e-05,
       "pass": true
     }
   ]

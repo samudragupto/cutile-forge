@@ -226,6 +226,7 @@
         "v5_0_0_before": 53.923,
         "after_median": 47.22,
         "after_mean": 47.228,
+        "run_count": 5,
         "ci95": [
           47.207,
           47.248
@@ -239,6 +240,7 @@
         "v5_0_0_before": 6.46,
         "after_median": 6.44,
         "after_mean": 6.55,
+        "run_count": 5,
         "ci95": [
           6.212,
           6.888
@@ -252,6 +254,7 @@
         "v5_0_0_before": 4.147,
         "after_median": 3.634,
         "after_mean": 6.101,
+        "run_count": 5,
         "ci95": [
           -0.765,
           12.967
@@ -265,6 +268,7 @@
         "v5_0_0_before": 828.01,
         "after_median": 875.51,
         "after_mean": 874.47,
+        "run_count": 5,
         "ci95": [
           870.03,
           878.91
@@ -278,6 +282,7 @@
         "v5_0_0_before": 251.33,
         "after_median": 252.22,
         "after_mean": 247.81,
+        "run_count": 5,
         "ci95": [
           239.59,
           256.02
@@ -291,6 +296,7 @@
         "v5_0_0_before": 919.23,
         "after_median": 932.59,
         "after_mean": 932.43,
+        "run_count": 5,
         "ci95": [
           931.57,
           933.28
@@ -304,6 +310,7 @@
         "v5_0_0_before": 3355.41,
         "after_median": 3487.66,
         "after_mean": 3486.73,
+        "run_count": 5,
         "ci95": [
           3483.74,
           3489.72
@@ -317,6 +324,7 @@
         "v5_0_0_before": 3.98,
         "after_median": 3.965,
         "after_mean": 4.038,
+        "run_count": 5,
         "ci95": [
           3.903,
           4.173
@@ -330,6 +338,7 @@
         "v5_0_0_before": 138.68,
         "after_median": 143.48,
         "after_mean": 140.98,
+        "run_count": 5,
         "ci95": [
           136.51,
           145.45
@@ -343,6 +352,7 @@
         "v5_0_0_before": 0.0,
         "after_median": 0.0,
         "after_mean": 0.0,
+        "run_count": 1,
         "ci95": [
           0.0,
           0.0
@@ -356,6 +366,7 @@
         "v5_0_0_before": 2056.0,
         "after_median": 2056.0,
         "after_mean": 2056.0,
+        "run_count": 1,
         "ci95": [
           2056.0,
           2056.0
@@ -369,6 +380,7 @@
         "v5_0_0_before": 8616.6,
         "after_median": 8616.6,
         "after_mean": 8616.6,
+        "run_count": 1,
         "ci95": [
           8616.6,
           8616.6
@@ -382,6 +394,7 @@
         "v5_0_0_before": 3.8255,
         "after_median": 3.2862,
         "after_mean": 3.2859,
+        "run_count": 5,
         "ci95": [
           3.2828,
           3.289
@@ -395,6 +408,7 @@
         "v5_0_0_before": 90.5,
         "after_median": 92.34,
         "after_mean": 92.36,
+        "run_count": 3,
         "ci95": [
           90.6,
           94.11
@@ -408,6 +422,7 @@
         "v5_0_0_before": 2986.09,
         "after_median": 3047.74,
         "after_mean": 3048.31,
+        "run_count": 3,
         "ci95": [
           2990.49,
           3106.13
@@ -421,17 +436,17 @@
   "pytest_suites": {
     "gpu": {
       "command": "pytest -q tests/ benchmarks/correctness/",
-      "passed": 445,
+      "passed": 449,
       "failed": 0,
       "skipped": 0,
-      "duration_s": 156.93
+      "duration_s": 100.18
     },
     "cpu": {
       "command": "CUDA_VISIBLE_DEVICES=\"\" pytest -q tests/ benchmarks/correctness/",
       "passed": 254,
       "failed": 0,
-      "skipped": 191,
-      "duration_s": 19.94
+      "skipped": 195,
+      "duration_s": 19.98
     }
   },
   "linters_and_typing": {
@@ -440,5 +455,60 @@
     "mypy": "Success: no issues found in 101 source files"
   },
   "version_still_5_1_0": true,
-  "frozen_artifacts_diff_bytes": 0
+  "frozen_artifacts_diff_bytes": 0,
+  "hard_blocker_3_2862ms_root_cause": {
+    "cutile_forge_diff_67ebd38_to_8c8e5ac": "Only 12-line _force_ungrouped_gqa() guard in fused_attention_gqa_decode_pos; zero changes to flash_decoding_split_kv, flash_decoding_split_kv_kernel, flash_decoding_reduce_kernel, NativePagedKVCache, or any GEMM/KV kernel.",
+    "imported_cutile_forge_file": "/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py",
+    "evaluated_kernel_commit": "8c8e5aced329521286da50d57fb5d0e82454897b",
+    "direct_dec13_repro_fp8_ms": [
+      3.2722,
+      3.2807,
+      3.2705,
+      3.27,
+      3.2696,
+      3.2714,
+      3.2719
+    ],
+    "direct_dec13_repro_fp8_under_load_ms": [
+      3.3402,
+      3.29,
+      3.2837,
+      3.2913,
+      3.285,
+      3.2848,
+      3.2861
+    ],
+    "direct_dec13_repro_fp16_ms": [
+      3.5739,
+      3.5019,
+      3.5079,
+      3.4985,
+      3.4977,
+      3.5098,
+      3.502
+    ],
+    "same_path_verified": {
+      "sliding_window": 0,
+      "causal": false,
+      "num_splits": 32,
+      "k_scales_v_scales": "enabled",
+      "bytes_per_token": 2056.0
+    },
+    "explanation": "Host-wide ~9-14% GPU boost/clock & shared-host state shift between Dec 11 (A3/A4) and Dec 13 (STOP 4) lifting multiple independent gates simultaneously (Mistral prefill_512 53.923->47.22ms, C=4 897.42->932.59 tok/s, C=16 3332.55->3487.66 tok/s, Qwen C=1 823.77->875.51 tok/s, http_nonstream C=64 89.89%->92.34%, 32l_32k_fp8 3.8144->3.2862ms).",
+    "canonical_margin_benchmark": "A3 N=21 (3.8242 ms median, CV=0.13%) remains the canonical conservative 32L 32K FP8 margin benchmark and is NOT superseded."
+  },
+  "commit_chain_v510_to_head": [
+    "758154f",
+    "d3d79c6",
+    "58173a2",
+    "3fae75e",
+    "e31974d",
+    "8884305",
+    "67ebd38",
+    "a2e7918",
+    "23915ec",
+    "8c8e5ac",
+    "67d40dd"
+  ],
+  "heldout_5x256_carryover_justification": "No runtime KV-cache, RoPE, GEMM, or default decode kernel path changed between A4 (67ebd38/a2e7918) and 8c8e5ac (only inert CUTILE_FORCE_UNGROUPED_GQA opt-out guard when unset; 0 bytes changed across native_kv_cache.py, rope.py, and all other kernels), plus B3 added bf16/fp8 identity tests."
 }

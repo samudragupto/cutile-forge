@@ -74,13 +74,20 @@ def _paired_speedup(dense_ms: list[float], sparse_ms: list[float]) -> dict[str, 
     r_stat = _stats_n(ratios)
     p_stat = _stats_n(pct_red)
     sig_gain = r_stat["ci95_low"] > 1.0
+    sig_reg = r_stat["ci95_high"] < 1.0
+    disp = (
+        "SIGNIFICANT_GAIN"
+        if sig_gain
+        else ("SIGNIFICANT_REGRESSION" if sig_reg else "NO_SIGNIFICANT_GAIN")
+    )
     return {
         "dense_ms": _stats_n(dense_ms),
         "sparse_ms": _stats_n(sparse_ms),
         "speedup_ratio": r_stat,
         "latency_reduction_pct": p_stat,
         "statistically_significant_gain": sig_gain,
-        "disposition": "SIGNIFICANT_GAIN" if sig_gain else "NO_SIGNIFICANT_GAIN",
+        "statistically_significant_regression": sig_reg,
+        "disposition": disp,
     }
 
 
@@ -285,6 +292,7 @@ def _bench_split_kv_case(
     return {
         "kernel": "flash_decoding_split_kv_kernel",
         "comparison": "sw=4096 (base_tile skip) vs sw=0 (full causal scan)",
+        "comparison_type": "latency_only_different_math_above_4k",
         "batch_size": 1,
         "s_kv": s_kv,
         "sliding_window": sw_mistral,
@@ -322,6 +330,33 @@ def main() -> None:
         )
         torch.cuda.empty_cache()
 
+    from cutile_forge.kernels.attention_gqa import flash_decoding_split_kv
+    from tests.test_phase30b3_exact_sparsity import _run_split_kv_unskipped_sw
+
+    q_id = torch.randn((1, h_q, 1, d_head), device="cuda", dtype=torch.float16) * 0.25
+    k_id = torch.randn((1, h_kv, 8192, d_head), device="cuda", dtype=torch.float16) * 0.25
+    v_id = torch.randn((1, h_kv, 8192, d_head), device="cuda", dtype=torch.float16) * 0.25
+    out_sw_id = flash_decoding_split_kv(
+        q_id, k_id, v_id, num_splits=16, causal=True, sliding_window=sw_mistral
+    )
+    out_unsk_id = _run_split_kv_unskipped_sw(q_id, k_id, v_id, sliding_window=sw_mistral)
+    split_kv_sw_identity = {
+        "s_kv": 8192,
+        "sliding_window": sw_mistral,
+        "cosine": round(
+            float(
+                F.cosine_similarity(
+                    out_sw_id.float().reshape(1, -1), out_unsk_id.float().reshape(1, -1)
+                ).item()
+            ),
+            8,
+        ),
+        "max_abs_diff": round(
+            float((out_sw_id.float() - out_unsk_id.float()).abs().max().item()), 6
+        ),
+        "bitwise_identical": bool(torch.equal(out_sw_id, out_unsk_id)),
+    }
+
     head_sha = subprocess.check_output(
         ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -331,6 +366,14 @@ def main() -> None:
         "code_commit_sha": head_sha,
         "imported_cutile_forge_path": imported_pkg,
         "hardware": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
+        "audit_metadata": {
+            "b3_modified_attention_gqa_py": False,
+            "tensor_source": "synthetic_shape_matched_fp16",
+            "dtypes_benchmarked": ["fp16"],
+            "bf16_fp8_throughput_measured": False,
+            "bf16_fp8_identity_tested_in_pytest": True,
+            "dynamic_loop_default_on_serving": "True when graph_strategy=='bucketed' (default in NativeModelRuntime & NativeFP16DecoderRuntime; CUDA-Graph-compatible)",
+        },
         "geometry": {
             "h_q": h_q,
             "h_kv": h_kv,
@@ -338,6 +381,7 @@ def main() -> None:
             "d_head": d_head,
             "sliding_window_mistral": sw_mistral,
         },
+        "split_kv_sw4096_vs_unskipped_masked_identity": split_kv_sw_identity,
         "prefill_block_skipping_n7": prefill_results,
         "decode_pos_block_skipping_n7": decode_pos_results,
         "split_kv_decode_skipping_n7": split_kv_results,

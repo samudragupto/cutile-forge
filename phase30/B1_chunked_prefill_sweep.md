@@ -71,10 +71,14 @@ In `c512_b2048_pcTrue`, overlapping ITL p99 (decode steps coinciding with prefil
 
 ### 3.2 Paired Comparisons & Acceptance Gates (`df=6`, `t=2.44691185`)
 
+> **Frozen Gate vs. Exploratory Opt-In Target Disclosure:** On the `N=7` `mixed_length_trace`, `c512_b2048` **FAILs** both original frozen Phase 29 chunked-prefill gates (`TTFT p99 +47.89% > +15.0%` threshold and `ITL p99 max 20.6104 ms > 20.0 ms` ceiling). The Phase 30 B1 criteria (`TTFT p99 <= +50.0%` and `ITL p99 <= 25.0 ms`) are **exploratory opt-in targets**, not frozen qualification gates; `CI95_high` (`+52.1144%`) and `R6` (`+56.4427%`) cross `50.0%`, and `c512_b2048` was selected and validated on the **same `mixed_length_trace`** (in-sample).
+
 | Comparison / Gate | Estimator | Measured Result | Uncertainty / Extremes | Threshold / Criterion | Verdict |
 |---|---|---:|---:|---|---|
-| **TTFT p99 change (`c512_b2048` vs `unchunked`, `pc=True`)** | Paired % delta mean (ratio of means) | **+47.8906%** (+47.8728% ratio, +47.5079% med) | `95% CI [+43.6669%, +52.1144%]`; range `[+43.01%, +56.44%]` (`R6=+56.44%`) | `<= +50.0%` | **PASS** (note: `CI95_high` straddles 50% due to R6) |
-| **Active-decode ITL p99 ceiling (`c512_b2048_pcTrue`)** | Mean & per-run max across `N=7` | **19.5433 ms** mean (19.3919 ms med) | `95% CI [19.0477, 20.0389] ms`; `max = 20.6104 ms` | `<= 25.0 ms` | **PASS** |
+| **Frozen Phase 29C TTFT p99 gate** | Paired % delta mean | **+47.8906%** | `95% CI [+43.6669%, +52.1144%]` | `<= +15.0%` (frozen 29C) | **FAIL** |
+| **Frozen Phase 29C ITL p99 ceiling** | Per-run max across `N=7` | `mean = 19.5433 ms`, **`max = 20.6104 ms`** | `95% CI [19.0477, 20.0389] ms` | `<= 20.0 ms` (frozen 29C) | **FAIL** |
+| **Exploratory B1 TTFT p99 (`c512_b2048` vs `unchunked`)** | Paired % delta mean (ratio of means) | **+47.8906%** (+47.8728% ratio, +47.5079% med) | `95% CI [+43.6669%, +52.1144%]`; range `[+43.01%, +56.44%]` (`R6=+56.44%`) | `<= +50.0%` (exploratory opt-in target) | Mean/Med `<= 50%`; **`CI95_high > 50%`** |
+| **Exploratory B1 Active-decode ITL p99 (`c512_b2048_pcTrue`)** | Mean & per-run max across `N=7` | **19.5433 ms** mean (19.3919 ms med) | `95% CI [19.0477, 20.0389] ms`; `max = 20.6104 ms` | `<= 25.0 ms` (exploratory opt-in target) | Exploratory PASS |
 | **Active-decode ITL p99 reduction (`c512_b2048` vs `unchunked`)** | Paired % reduction mean | **+53.8853%** (+54.0229% ratio, +52.8214% med) | `95% CI [+51.0097%, +56.7610%]`; `2*ref_CV=11.14%`, `power=1.0` | Diagnostic (`>= 25% & CI_low > 2*ref_CV`) | PASS (all 7 runs >= +50.03%) |
 | **TTFT p50 change (`c512_b2048` vs `unchunked`)** | Paired % delta mean | +128.7619% (`47.61 -> 108.94 ms`) | `95% CI [+121.3770%, +136.1468%]` | Descriptive cost | Disclosed tradeoff |
 | **Throughput change (`c512_b2048` vs `unchunked`)** | Paired % loss mean | -12.3871% (`3461.47 -> 3032.75 tok/s`) | `95% CI [11.4543%, 13.3199%]` loss | Descriptive cost | Disclosed tradeoff |

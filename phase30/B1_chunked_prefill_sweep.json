@@ -1374,5 +1374,19 @@
     "prefill_chunk_size": 512,
     "max_num_batched_tokens": 2048
   },
-  "prior_29c_c256_b512_fail_rows_preserved": true
+  "prior_29c_c256_b512_fail_rows_preserved": true,
+  "frozen_phase29c_gates_for_c512_b2048": {
+    "ttft_p99_le_15pct": {
+      "measured_pct": 47.8906,
+      "threshold_pct": 15.0,
+      "pass": false
+    },
+    "active_decode_itl_p99_le_20ms": {
+      "mean_ms": 19.5433,
+      "max_ms": 20.6104,
+      "threshold_ms": 20.0,
+      "pass": false
+    }
+  },
+  "b1_acceptance_target_nature": "exploratory_opt_in_target_selected_and_validated_on_same_mixed_length_trace_in_sample"
 }

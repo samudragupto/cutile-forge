@@ -1,78 +1,96 @@
 # Phase 30 Tasks B2 & B3: Runtime GQA Fallback (`G > 16`) and Exact-Only Block Sparsity (29E Scope)
 
 - **Base Commit (`v5.1.0`):** `d44ad0b0e69a98c07563d3d6e721b4a311339e47`
+- **Code Commit (`cutile_forge/`):** `8c8e5aced329521286da50d57fb5d0e82454897b` (diff vs Part A `67ebd38`: only the 12-line `_force_ungrouped_gqa()` opt-out guard in `fused_attention_gqa_decode_pos`; **B3 did NOT modify `cutile_forge/kernels/attention_gqa.py`**)
 - **Isolated `cutile_forge` Module Path:** `/var/tmp/arrhat_models/cutile_forge_p30/cutile_forge/__init__.py`
 - **Hardware:** NVIDIA GeForce RTX 5090
 - **Machine Summary & Raw Artifacts:**
   - Combined JSON: [`phase30/B2_B3_gqa_fallback_and_exact_sparsity.json`](B2_B3_gqa_fallback_and_exact_sparsity.json)
-  - B2 Live Trace & `G=32` Parity: [`phase30/b2_eval/b2_gqa_fallback.json`](b2_eval/b2_gqa_fallback.json) (`sha256:c6834251021f6804...`)
-  - B3 Exact-Sparsity Benchmark: [`phase30/b3_eval/b3_exact_sparsity.json`](b3_eval/b3_exact_sparsity.json) (`sha256:bff0136a8ad3f686...`)
+  - B2 Live Trace & `G=32` Parity: [`phase30/b2_eval/b2_gqa_fallback.json`](b2_eval/b2_gqa_fallback.json)
+  - B3 Exact-Sparsity Benchmark: [`phase30/b3_eval/b3_exact_sparsity.json`](b3_eval/b3_exact_sparsity.json)
 
 ---
 
 ## Part B2: Runtime GQA Fallback Flag & `G > 16` Validation
 
-### 1. Implementation & Operational Documentation
-- **Code Change (`cutile_forge/kernels/attention_gqa.py`):** Added `_force_ungrouped_gqa()` checking `CUTILE_FORCE_UNGROUPED_GQA` (`"1"`, `"true"`, `"yes"`, `"on"`). In `fused_attention_gqa_decode_pos`, grouped CTA dispatch (`1 < gqa_ratio <= 16`) is guarded by `not _force_ungrouped_gqa()`, falling back to the per-query-head kernel `attention_gqa_decode_pos_kernel` (`grid=(1, B * H_q, 1)`). Default behavior when unset is unchanged.
-- **Documentation (`docs/OPERATIONAL_LIMITS.md`):** Updated Section 8 and added Section 10 documenting `CUTILE_FORCE_UNGROUPED_GQA=1` and automatic `G > 16` ungrouped routing (noting no real `G > 16` checkpoint exists in the shipped matrix).
+### 1. Implementation & Dispatch Semantics
+- **Code Change (`cutile_forge/kernels/attention_gqa.py`):** Added `_force_ungrouped_gqa()` checking `CUTILE_FORCE_UNGROUPED_GQA` (`"1"`, `"true"`, `"yes"`, `"on"`). In `fused_attention_gqa_decode_pos`, grouped CTA dispatch (`1 < gqa_ratio <= 16`) is guarded by `not _force_ungrouped_gqa()`, falling back to `attention_gqa_decode_pos_kernel` (`grid=(1, B * H_q, 1)`).
+- **Capture-Time Evaluation:** `CUTILE_FORCE_UNGROUPED_GQA` is evaluated in Python at kernel dispatch / CUDA Graph capture time; changing the env var requires a fresh runtime or graph recapture to take effect.
+- **Documentation (`docs/OPERATIONAL_LIMITS.md`):** Documented `CUTILE_FORCE_UNGROUPED_GQA=1` and automatic `G > 16` ungrouped routing (no real `G > 16` checkpoint exists in the shipped matrix).
 
 ### 2. Live Checkpoint Launch Trace (`Qwen/Qwen2.5-0.5B`, `G = 7`, `H_q = 14, H_kv = 2`)
-Executed eager/CUDA-Graph-captured `B=4` (`16` decode steps = `64` generated tokens, `24` layers) via `benchmarks/production/eval_phase30_b2_gqa_fallback.py`:
+Executed via `benchmarks/production/eval_phase30_b2_gqa_fallback.py` (`B=4`, `16` decode steps = `64` generated tokens across `24` Qwen layers). In CUDA-Graph mode, `_capture_full_step_graph` runs `1` warmup pass + `1` graph capture pass (`24 layers x 2 = 48` Python-visible `ct.launch` calls) before graph replays execute on GPU:
 
 | Mode (`CUTILE_FORCE_UNGROUPED_GQA`) | Prefill Attention Kernel & Grid | Decode Attention Kernel & Grid | Decode Launches | Token Mismatches vs Default |
 |---|---|---|---:|---:|
-| `0` (unset/default) | `attention_gqa_kernel` `[1, 56, 1]` (`24`) | **`attention_gqa_grouped_decode_pos_kernel`** `[1, 8, 1]` | `48` | — |
-| `1` (forced fallback) | `attention_gqa_kernel` `[1, 56, 1]` (`24`) | **`attention_gqa_decode_pos_kernel`** `[1, 56, 1]` | `48` | **`0 / 64`** |
+| `0` (unset/default) | `attention_gqa_kernel` `[1, 56, 1]` (`24`) | **`attention_gqa_grouped_decode_pos_kernel`** `[1, 8, 1]` | `48` (`24L x 2`) | — |
+| `1` (forced fallback) | `attention_gqa_kernel` `[1, 56, 1]` (`24`) | **`attention_gqa_decode_pos_kernel`** `[1, 56, 1]` | `48` (`24L x 2`) | **`0 / 64`** |
 
-### 3. Unit Suite & Synthetic `G = 32` (`H_q = 64, H_kv = 2`) Validation
-- **Default suite (`pytest -q tests/test_phase29d_gqa_parity.py tests/test_phase30b2_gqa_fallback.py tests/test_phase30b3_exact_sparsity.py`):** **65 passed in 6.05s** (`35` in `test_phase29d_gqa_parity.py`, `16` in `test_phase30b2_gqa_fallback.py`, `14` in `test_phase30b3_exact_sparsity.py`).
-- **Forced fallback parity (`CUTILE_FORCE_UNGROUPED_GQA=1 pytest -q tests/test_phase29d_gqa_parity.py -k "not dispatch_assertion"`):** **31 passed, 4 deselected in 1.84s**.
-- **Synthetic `G = 32` (`H_q = 64, H_kv = 2`, flag unset):** Automatically routed all `12` test variants (`d_head in {64, 128}` x `{contiguous, paged sw=64}` x `{fp16, bf16, fp8_e4m3fn}`) to `attention_gqa_decode_pos_kernel` with `grid=(1, 128, 1)` (`B=2`). On the `4` recorded benchmark traces (`d_head in {64, 128}`, contiguous/paged FP16), `cosine = 0.99999996`, `max_abs_diff <= 8.2e-5` vs head-expanded FP64 reference (**4/4 PASS**).
+### 3. Synthetic `G = 32` (`H_q = 64, H_kv = 2`) Auto-Fallback Validation (`12 / 12 PASS`)
+With `CUTILE_FORCE_UNGROUPED_GQA` unset, all 12 synthetic `G=32` variants (`d_head in {64, 128}` x `{contiguous sw=0, paged sw=64}` x `{fp16, bf16, fp8_e4m3fn}`) auto-dispatch to `attention_gqa_decode_pos_kernel` with `grid=(1, 128, 1)` (`B=2`):
+
+| `dtype_mode` | `d_head` | Layout / SW | Kernel & Grid | Cosine vs FP64 Ref | Max Abs Diff | Status |
+|---|---:|---|---|---:|---:|---|
+| `fp16` | 64 | contiguous (`sw=0`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999996` | `0.000048` | PASS |
+| `fp16` | 64 | paged (`sw=64`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999996` | `0.000071` | PASS |
+| `fp16` | 128 | contiguous (`sw=0`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999996` | `0.000049` | PASS |
+| `fp16` | 128 | paged (`sw=64`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999996` | `0.000084` | PASS |
+| `bf16` | 64 | contiguous (`sw=0`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999723` | `0.000328` | PASS |
+| `bf16` | 64 | paged (`sw=64`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999752` | `0.000538` | PASS |
+| `bf16` | 128 | contiguous (`sw=0`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999753` | `0.000372` | PASS |
+| `bf16` | 128 | paged (`sw=64`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999745` | `0.000740` | PASS |
+| `fp8_e4m3fn` | 64 | contiguous (`sw=0`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999993` | `0.000048` | PASS |
+| `fp8_e4m3fn` | 64 | paged (`sw=64`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999994` | `0.000074` | PASS |
+| `fp8_e4m3fn` | 128 | contiguous (`sw=0`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999994` | `0.000060` | PASS |
+| `fp8_e4m3fn` | 128 | paged (`sw=64`) | `attention_gqa_decode_pos_kernel` `[1, 128, 1]` | `0.99999994` | `0.000088` | PASS |
 
 ---
 
 ## Part B3: Exact-Only Structured Sparsity (29E Scope)
 
-### 1. Kernel Skipping Audit (Exact Only; Zero Approximations Added)
-No approximate pruning (e.g., top-k attention) was introduced. Existing CuTile attention kernels in `cutile_forge/kernels/attention_gqa.py` implement exact zero-contribution block skipping via loop bounds:
-- `attention_gqa_kernel`: causal upper bound `max_k = (q_tile_idx + 1) * bq + kv_offset -> num_kv_tiles`, sliding-window lower bound `min_k = max(0, q_tile_idx * bq + kv_offset - sliding_window + 1) -> start_tile = min_k // bk`.
-- `attention_gqa_paged_prefill_kernel`: same exact causal + sliding-window `[start_tile, num_kv_tiles)` bounds on paged blocks.
-- `attention_gqa_grouped_decode_pos_kernel` & `attention_gqa_decode_pos_kernel`: `dynamic_loop=1` restricts KV iteration to `[start_tile, loop_tiles)` where `start_tile = (cur_pos - sliding_window + 1) // bk` when `sliding_window > 0` and `loop_tiles = min(max_kv_tiles, cdiv(s_kv, bk))`.
-- `flash_decoding_split_kv_kernel`: `base_tile = min_k_host // bk` partitions only the active window `[base_tile, total_kv_tiles)` across `eff_splits`.
+### 1. Audit Scope & Provenance (`b3_modified_attention_gqa_py = false`)
+- **Zero Kernel Modifications in B3:** B3 audited the **already-shipped** exact block-skipping logic in `cutile_forge/kernels/attention_gqa.py` (`git diff 67ebd38..8c8e5ac -- cutile_forge/` shows ONLY the 12-line `_force_ungrouped_gqa()` opt-out guard from B2; zero lines of `attention_gqa_kernel`, `attention_gqa_paged_prefill_kernel`, `attention_gqa_decode_pos_kernel`, `attention_gqa_grouped_decode_pos_kernel`, or `flash_decoding_split_kv_kernel` were altered). Zero approximate or heuristic pruning was introduced.
+- **Serving Path Activation (`dynamic_loop=True`):** In both `NativeModelRuntime` and `NativeFP16DecoderRuntime`, `dynamic_loop` defaults to `True` whenever `graph_strategy == "bucketed"` (the default CUDA Graph serving configuration) and is captured directly inside full-step CUDA Graphs.
+- **Tensors & Dtype Scope:** Latency benchmarks below use **synthetic shape-matched FP16 tensors** matching Mistral-7B (`H_q=32, H_kv=8, D=128, W=4096`). **BF16 and FP8 throughput deltas were not measured** in B3 (`bf16`/`fp8_e4m3fn` exact decode skipping identity is verified in `tests/test_phase30b3_exact_sparsity.py`, with bitwise `torch.equal` identity at `cur_pos=8191, sw=4096`).
 
-### 2. Identity Verification (`tests/test_phase30b3_exact_sparsity.py` & `eval_phase30_b3_exact_sparsity.py`)
-- **Pytest (`14 passed`):** Bitwise identity (`torch.equal`) holds for `attention_gqa_kernel` causal skipping (`S in {256, 1024, 4096}` vs unskipped dense control) and for `fused_attention_gqa_decode_pos` `dynamic_loop=True` vs `dynamic_loop=False` across `(32,8)` & `(8,8)` at `cur_pos in {127, 4095, 8191}` (`W in {0, 4096}`); sliding-window prefill (`S in {512, 4096, 8192}`, `W in {256, 4096}`), paged prefill (`W=256`), and split-KV (`S=8192, W=4096`) match within `cos >= 0.999999`, `max_diff <= 1e-3` (and in fact **bitwise `max_diff = 0.0`** on every `4K / 16K / 32K` benchmark cell in Section 3).
+### 2. Identity Verification (`tests/test_phase30b3_exact_sparsity.py`: `18 / 18 PASS`)
+- Prefill `attention_gqa_kernel` causal (`256/1024/4096`) and `12/12` `4K/16K/32K` benchmark cells: **`torch.equal` bitwise identity (`max_abs_diff = 0.0`)** against unskipped dense control `_attention_gqa_unskipped_dense_kernel`.
+- Decode `fused_attention_gqa_decode_pos` (`dynamic_loop=True` vs `False`) across `(32,8)` & `(8,8)`, `cur_pos in {127, 4095, 8191}`, `W in {0, 4096}`, across `fp16`, `bf16`, and per-(head, token) `fp8_e4m3fn`: **`torch.equal` bitwise identity (`max_abs_diff = 0.0`)**.
+- Split-KV `flash_decoding_split_kv(..., sliding_window=4096)` vs unskipped masked `W=4096` control (`_flash_decoding_split_kv_unskipped_sw_kernel` scanning from `tile=0` with identical `W=4096` mask): `cos = 1.0`, `max_abs_diff = 8e-6` at `S=8192` (`<= 1e-3` across `4K` & `8K`).
 
 ### 3. Mistral-7B Geometry Benchmark (`H_q = 32, H_kv = 8, D = 128, FP16, W = 4096`, `N = 7`, 95% CI `df = 6`)
+
+> **Verdict Rule:** `CI95_low > 1.0 -> SIGNIFICANT_GAIN`; `CI95_high < 1.0 -> SIGNIFICANT_REGRESSION`; CI crossing `1.0 -> NO_SIGNIFICANT_GAIN`.
 
 #### 3.1 Prefill (`B = 1`, `attention_gqa_kernel` vs unskipped constant-start dense control `_attention_gqa_unskipped_dense_kernel`)
 
 | Mode | `S` | Bitwise Eq / MaxDiff | Dense Mean [95% CI] (Med) ms | Sparse Mean [95% CI] (Med) ms | Speedup Mean [95% CI] (Med) | Disposition |
 |---|---:|---|---:|---:|---:|---|
-| `causal_only_sw0` | 4,096 | `True` / `0.0` | 1.5370 [1.5065, 1.5675] (1.5515) | 2.7955 [2.7609, 2.8300] (2.7928) | **0.5499x** [0.5360, 0.5638] (0.5543x) | **NO_SIGNIFICANT_GAIN** |
-| `causal_only_sw0` | 16,384 | `True` / `0.0` | 22.7971 [22.7158, 22.8783] (22.8249) | 42.4242 [42.1635, 42.6849] (42.2899) | **0.5374x** [0.5323, 0.5425] (0.5405x) | **NO_SIGNIFICANT_GAIN** |
-| `causal_only_sw0` | 32,768 | `True` / `0.0` | 90.7994 [90.5852, 91.0136] (90.7544) | 174.5344 [168.2861, 180.7828] (170.9353) | **0.5209x** [0.5034, 0.5384] (0.5307x) | **NO_SIGNIFICANT_GAIN** |
-| `causal_plus_sw4096` | 4,096 | `True` / `0.0` | 1.5791 [1.5783, 1.5799] (1.5792) | 2.8961 [2.8740, 2.9182] (2.8913) | **0.5453x** [0.5412, 0.5494] (0.5462x) | **NO_SIGNIFICANT_GAIN** |
-| `causal_plus_sw4096` | 16,384 | `True` / `0.0` | 24.2395 [23.2912, 25.1879] (23.7168) | 22.1313 [22.0190, 22.2436] (22.1308) | **1.0951x** [1.0561, 1.1342] (1.0744x) | **SIGNIFICANT_GAIN** |
-| `causal_plus_sw4096` | 32,768 | `True` / `0.0` | 97.4604 [93.4494, 101.4715] (95.6954) | 43.3178 [43.2679, 43.3676] (43.3390) | **2.2498x** [2.1585, 2.3412] (2.2097x) | **SIGNIFICANT_GAIN** |
+| `causal_only_sw0` | 4,096 | `True` / `0.0` | 1.4636 [1.4623, 1.4648] (1.4633) | 2.7774 [2.7659, 2.7889] (2.7792) | **0.5270x** [0.5250, 0.5289] (0.5272x) | **SIGNIFICANT_REGRESSION** |
+| `causal_only_sw0` | 16,384 | `True` / `0.0` | 22.8566 [22.8429, 22.8703] (22.8545) | 42.4270 [42.2715, 42.5826] (42.4065) | **0.5387x** [0.5367, 0.5408] (0.5393x) | **SIGNIFICANT_REGRESSION** |
+| `causal_only_sw0` | 32,768 | `True` / `0.0` | 90.7163 [90.5829, 90.8497] (90.6836) | 186.3751 [185.0418, 187.7084] (186.2514) | **0.4868x** [0.4833, 0.4903] (0.4868x) | **SIGNIFICANT_REGRESSION** |
+| `causal_plus_sw4096` | 4,096 | `True` / `0.0` | 1.5485 [1.5446, 1.5524] (1.5474) | 2.9100 [2.8933, 2.9267] (2.9140) | **0.5321x** [0.5297, 0.5346] (0.5310x) | **SIGNIFICANT_REGRESSION** |
+| `causal_plus_sw4096` | 16,384 | `True` / `0.0` | 25.6450 [25.5394, 25.7505] (25.5971) | 22.2301 [22.1796, 22.2805] (22.1927) | **1.1536x** [1.1478, 1.1595] (1.1531x) | **SIGNIFICANT_GAIN** |
+| `causal_plus_sw4096` | 32,768 | `True` / `0.0` | 95.1330 [93.3711, 101.2469] (95.1330) | 43.3416 [43.2998, 43.3834] (43.3505) | **2.2451x** [2.1555, 2.3347] (2.1963x) | **SIGNIFICANT_GAIN** |
 
-**Honest Pre-Registered Observation:** On `causal_only_sw0` (and `4K` `W=4096`), `attention_gqa_kernel` is **slower (`0.52x–0.55x`)** than the unskipped dense control because variable `start_tile` plus the inner-loop `if is_causal and sliding_window > 0:` branch in `attention_gqa_kernel` inhibits CuTile `latency=3` loop pipelining relative to a fixed-0 loop bound. Once `S` exceeds `W=4096`, skipping out-of-window blocks overcomes that overhead (**`1.10x`** at `16K` and **`2.25x`** at `32K` vs dense control; `1.92x` at `16K` and `4.03x` at `32K` relative to `causal_only_sw0` of the same kernel).
+**Audit Note on Shipped Kernel:** Because B3 did not modify `attention_gqa_kernel`, these `0.49x–0.54x` (`1.85x–2.05x` slower) `causal_only_sw0` and `4K sw=4096` figures measure a pre-existing property of the shipped kernel: variable `start_tile` plus the inner-loop `if is_causal and sliding_window > 0:` branch inhibits CuTile `latency=3` loop pipelining relative to a fixed-0 loop bound.
 
 #### 3.2 Decode (`attention_gqa_grouped_decode_pos_kernel`, `dynamic_loop=True` vs `dynamic_loop=False`, `W = 4096`)
 
 | `B` | `S_kv` | Tiles Skipped | Bitwise Eq / MaxDiff | Full-Scan Mean [95% CI] (Med) ms | SW-Skip Mean [95% CI] (Med) ms | Speedup Mean [95% CI] (Med) | Disposition |
 |---:|---:|---:|---|---:|---:|---:|---|
-| 1 | 4,096 | 0% | `True` / `0.0` | 0.1037 [0.1032, 0.1042] (0.1037) | 0.1026 [0.1013, 0.1040] (0.1017) | **1.0106x** [0.9931, 1.0282] (1.0192x) | **NO_SIGNIFICANT_GAIN** |
-| 1 | 16,384 | 75.0% | `True` / `0.0` | 0.3692 [0.3688, 0.3697] (0.3689) | 0.1019 [0.1008, 0.1030] (0.1015) | **3.6225x** [3.5862, 3.6587] (3.6354x) | **SIGNIFICANT_GAIN** |
-| 1 | 32,768 | 87.5% | `True` / `0.0` | 0.9148 [0.9134, 0.9163] (0.9152) | 0.1020 [0.1014, 0.1027] (0.1018) | **8.9664x** [8.9088, 9.0240] (8.9789x) | **SIGNIFICANT_GAIN** |
-| 16 | 4,096 | 0% | `True` / `0.0` | 0.1757 [0.1749, 0.1766] (0.1759) | 0.1769 [0.1752, 0.1785] (0.1765) | **0.9937x** [0.9841, 1.0033] (0.9906x) | **NO_SIGNIFICANT_GAIN** |
-| 16 | 16,384 | 75.0% | `True` / `0.0` | 0.6527 [0.6513, 0.6542] (0.6520) | 0.1766 [0.1752, 0.1779] (0.1762) | **3.6964x** [3.6710, 3.7218] (3.6949x) | **SIGNIFICANT_GAIN** |
-| 16 | 32,768 | 87.5% | `True` / `0.0` | 1.2881 [1.2850, 1.2912] (1.2868) | 0.1759 [0.1750, 0.1767] (0.1760) | **7.3246x** [7.2903, 7.3590] (7.3176x) | **SIGNIFICANT_GAIN** |
+| 1 | 4,096 | 0% | `True` / `0.0` | 0.1033 [0.1027, 0.1039] (0.1031) | 0.1033 [0.1022, 0.1043] (0.1026) | **1.0000x** [0.9910, 1.0090] (1.0016x) | **NO_SIGNIFICANT_GAIN** |
+| 1 | 16,384 | 75.0% | `True` / `0.0` | 0.3704 [0.3693, 0.3716] (0.3699) | 0.1026 [0.1019, 0.1034] (0.1026) | **3.6097x** [3.5790, 3.6405] (3.5996x) | **SIGNIFICANT_GAIN** |
+| 1 | 32,768 | 87.5% | `True` / `0.0` | 0.9238 [0.9223, 0.9252] (0.9243) | 0.1029 [0.1018, 0.1040] (0.1028) | **8.9783x** [8.8937, 9.0630] (9.0100x) | **SIGNIFICANT_GAIN** |
+| 16 | 4,096 | 0% | `True` / `0.0` | 0.1764 [0.1745, 0.1783] (0.1760) | 0.1771 [0.1758, 0.1784] (0.1772) | **0.9959x** [0.9855, 1.0063] (0.9930x) | **NO_SIGNIFICANT_GAIN** |
+| 16 | 16,384 | 75.0% | `True` / `0.0` | 0.6502 [0.6486, 0.6517] (0.6500) | 0.1762 [0.1750, 0.1773] (0.1759) | **3.6907x** [3.6653, 3.7161] (3.6956x) | **SIGNIFICANT_GAIN** |
+| 16 | 32,768 | 87.5% | `True` / `0.0` | 1.2813 [1.2799, 1.2827] (1.2814) | 0.1766 [0.1751, 0.1782] (0.1766) | **7.2542x** [7.1860, 7.3223] (7.2430x) | **SIGNIFICANT_GAIN** |
 
-#### 3.3 Split-KV Decode (`flash_decoding_split_kv`, `B = 1`, `W = 4096` vs `W = 0`)
+#### 3.3 Split-KV Decode (`flash_decoding_split_kv`, `B = 1`, `W = 4096` vs `W = 0`, Latency-Only Above 4K)
+Above `4K`, `W=4096` and `W=0` evaluate different attention spans; equivalence of the `base_tile` skip itself is established against the unskipped masked `W=4096` kernel above (`cos = 1.0`, `max_abs_diff = 8e-6` at `S=8192`).
 
-| `S_kv` | Semantics | Full Causal Mean [95% CI] (Med) ms | SW-4096 Mean [95% CI] (Med) ms | Speedup Mean [95% CI] (Med) | Disposition |
+| `S_kv` | Comparison Type | Full Causal Mean [95% CI] (Med) ms | SW-4096 Mean [95% CI] (Med) ms | Speedup Mean [95% CI] (Med) | Disposition |
 |---:|---|---:|---:|---:|---|
-| 4,096 | Identical (`<= 4K`) | 0.0398 [0.0389, 0.0408] (0.0396) | 0.0431 [0.0409, 0.0452] (0.0423) | **0.9264x** [0.8976, 0.9552] (0.9236x) | **NO_SIGNIFICANT_GAIN** |
-| 16,384 | SW-4096 (`base_tile` skip) | 0.0771 [0.0762, 0.0780] (0.0769) | 0.0408 [0.0391, 0.0425] (0.0407) | **1.8907x** [1.8138, 1.9675] (1.8604x) | **SIGNIFICANT_GAIN** |
-| 32,768 | SW-4096 (`base_tile` skip) | 0.1310 [0.1293, 0.1327] (0.1306) | 0.0412 [0.0401, 0.0424] (0.0414) | **3.1786x** [3.1066, 3.2505] (3.1747x) | **SIGNIFICANT_GAIN** |
+| 4,096 | Identical math (`<= 4K`) | 0.0408 [0.0395, 0.0420] (0.0404) | 0.0430 [0.0403, 0.0457] (0.0413) | **0.9514x** [0.8845, 1.0183] (0.9441x) | **NO_SIGNIFICANT_GAIN** |
+| 16,384 | Latency-only (SW vs causal) | 0.0767 [0.0759, 0.0774] (0.0769) | 0.0427 [0.0408, 0.0445] (0.0426) | **1.8001x** [1.7238, 1.8764] (1.8128x) | **SIGNIFICANT_GAIN** |
+| 32,768 | Latency-only (SW vs causal) | 0.1302 [0.1290, 0.1315] (0.1305) | 0.0421 [0.0403, 0.0440] (0.0415) | **3.0960x** [2.9674, 3.2246] (3.1391x) | **SIGNIFICANT_GAIN** |
