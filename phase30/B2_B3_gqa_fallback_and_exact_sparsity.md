@@ -73,7 +73,7 @@ With `CUTILE_FORCE_UNGROUPED_GQA` unset, all 12 synthetic `G=32` variants (`d_he
 | `causal_plus_sw4096` | 16,384 | `True` / `0.0` | 25.6450 [25.5394, 25.7505] (25.5971) | 22.2301 [22.1796, 22.2805] (22.1927) | **1.1536x** [1.1478, 1.1595] (1.1531x) | **SIGNIFICANT_GAIN** |
 | `causal_plus_sw4096` | 32,768 | `True` / `0.0` | 95.1330 [93.3711, 101.2469] (95.1330) | 43.3416 [43.2998, 43.3834] (43.3505) | **2.2451x** [2.1555, 2.3347] (2.1963x) | **SIGNIFICANT_GAIN** |
 
-**Audit Note on Shipped Kernel:** Because B3 did not modify `attention_gqa_kernel`, these `0.49x–0.54x` (`1.85x–2.05x` slower) `causal_only_sw0` and `4K sw=4096` figures measure a pre-existing property of the shipped kernel: variable `start_tile` plus the inner-loop `if is_causal and sliding_window > 0:` branch inhibits CuTile `latency=3` loop pipelining relative to a fixed-0 loop bound.
+**Audit Note on Shipped Kernel (Pre-Existing Behavior, Not B3-Introduced):** The prefill `SIGNIFICANT_REGRESSION` cells describe pre-existing `attention_gqa_kernel` loop-pipelining behavior (`start_tile` plus the inner-loop `if is_causal and sliding_window > 0:` branch inhibits CuTile `latency=3` loop pipelining relative to a fixed-0 loop bound); B3 made zero kernel edits (auditing the already-shipped prefill and `dynamic_loop=True` decode paths), and the shipped prefill path is unchanged, as confirmed by the non-regressing frozen Mistral `prefill_512` gate.
 
 #### 3.2 Decode (`attention_gqa_grouped_decode_pos_kernel`, `dynamic_loop=True` vs `dynamic_loop=False`, `W = 4096`)
 

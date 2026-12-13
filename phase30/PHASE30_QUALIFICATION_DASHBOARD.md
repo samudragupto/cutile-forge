@@ -1,4 +1,4 @@
-# Phase 30 Qualification Dashboard (`CuTileForge v5.2.0-candidate`)
+# Phase 30 Qualification Dashboard (`CuTileForge v5.2.0`)
 
 > **Immutability Note:** [`phase29/29F_QUALIFICATION_DASHBOARD.md`](../phase29/29F_QUALIFICATION_DASHBOARD.md) is retained untouched as the frozen `v5.1.0` qualification record. This document is the updated `v5.2.0` candidate qualification dashboard.
 
